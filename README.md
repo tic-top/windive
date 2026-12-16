@@ -67,8 +67,8 @@ Both clients can run a full session against a local replay gateway with a synthe
 
 ```bash
 npm ci --prefix replay --ignore-scripts
-node sd-probe.mjs                                              # macOS: dist/OpenSkydive.app
-node sd-probe.mjs Windows/bin/native-x64/OpenSkydive.exe       # Windows
+node scripts/sd-probe.mjs                                              # macOS: dist/OpenSkydive.app
+node scripts/sd-probe.mjs Windows/bin/native-x64/OpenSkydive.exe       # Windows
 ```
 
 ## Configuration
@@ -154,7 +154,7 @@ macOS 和 Windows 都在本地采集、筛帧、编码，再用 WebRTC 传输视
 ```bash
 ./build.sh
 npm ci --prefix replay --ignore-scripts
-node sd-probe.mjs
+node scripts/sd-probe.mjs
 ```
 
 探针会临时启动本机 SD 回放网关，发合成 H.264 视频，检查会话、输入确认、第一批动作回执及第二个目标。可在脚本后指定客户端可执行文件路径。通过回放不代表官方服务已授权或可用。

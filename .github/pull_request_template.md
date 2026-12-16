@@ -17,15 +17,15 @@ macOS:
 
 - [ ] `cd core && cargo test --features c-reference && cargo clippy --all-targets` (0 warnings)
 - [ ] `./build.sh`
-- [ ] `node architecture-check.mjs`
-- [ ] `npm ci --prefix replay --ignore-scripts && node sd-probe.mjs`
+- [ ] `node scripts/architecture-check.mjs`
+- [ ] `npm ci --prefix replay --ignore-scripts && node scripts/sd-probe.mjs`
 - [ ] `dist/OpenSkydive.app/Contents/MacOS/OpenSkydive --mac-probe`
 - [ ] C# changed: `Windows/OpenSkydive.csproj` builds with 0 warnings, relevant `Tests/*` pass
 
 Windows (on a Windows machine, synthetic frames only):
 
 - [ ] `BuildNative.cmd`, `--windows-probe`, `--input-probe`, `--rtc-loopback`
-- [ ] `node sd-probe.mjs Windows/bin/native-x64/OpenSkydive.exe`
+- [ ] `node scripts/sd-probe.mjs Windows/bin/native-x64/OpenSkydive.exe`
 
 ```text
 paste results here

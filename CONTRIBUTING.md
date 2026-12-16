@@ -29,9 +29,9 @@ For C# changes also the .NET 8 SDK.
 ```bash
 (cd core && cargo test --features c-reference && cargo clippy --all-targets)   # 0 warnings
 ./build.sh                       # core/build-apple.sh, doc checks, swift build -> dist/OpenSkydive.app
-node architecture-check.mjs
+node scripts/architecture-check.mjs
 npm ci --prefix replay --ignore-scripts
-node sd-probe.mjs                # full session against the local replay gateway, synthetic frames
+node scripts/sd-probe.mjs                # full session against the local replay gateway, synthetic frames
 dist/OpenSkydive.app/Contents/MacOS/OpenSkydive --mac-probe
 ```
 
@@ -55,7 +55,7 @@ set SKYDIVE_FFMPEG=C:\path\to\ffmpeg.exe
 bin\native-x64\OpenSkydive.exe --rtc-loopback
 :: from the repository root
 npm ci --prefix replay --ignore-scripts
-node sd-probe.mjs Windows/bin/native-x64/OpenSkydive.exe
+node scripts/sd-probe.mjs Windows/bin/native-x64/OpenSkydive.exe
 dotnet run --project Tests/NativeCommands
 dotnet run --project Tests/WindowsSession
 ```

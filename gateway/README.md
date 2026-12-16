@@ -65,6 +65,6 @@ uv run --directory gateway --frozen python server.py
 3. 完整收到动作回执后，等待更新画面。通过缩略图像素差判断变化，短暂稳定后取帧，约 850 ms 未稳定则再观察最新帧。模型响应时画面大幅改变会重新规划。时间戳不能保证页面已加载，局部变化也可能漏检。
 4. 新输入或用户接管会取消当前推理，已发送的命令仍由客户端仲裁。每次任务最多 24 步。支持移动、点击、滚动、按键、文本、等待和结束。未实现拖动、高清检查、多屏切换、历史恢复和官方审核。没有原生连续模型上下文。
 
-本目录用于调用真实模型。只想验证客户端协议时，在仓库根目录运行 `node sd-probe.mjs`，它使用 `replay/` 下的离线回放服务。网关自身的离线回归测试用 `uv run --directory gateway --frozen python -m unittest -v`。
+本目录用于调用真实模型。只想验证客户端协议时，在仓库根目录运行 `node scripts/sd-probe.mjs`，它使用 `replay/` 下的离线回放服务。网关自身的离线回归测试用 `uv run --directory gateway --frozen python -m unittest -v`。
 
 两套测试都读取 `replay/fixtures/official-pattern-1/` 的合成视频，逐帧对照 `events.jsonl` 的采集时间。Python 测试还用 `core/tests/fixtures/` 中的两端信令、会话创建和动作回执样例验证网关。
