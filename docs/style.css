@@ -20,37 +20,30 @@ a{color:inherit;text-decoration:none}
 button{cursor:pointer;color:inherit;font:inherit;background:transparent;border:0;padding:0}
 a,button{transition:background .2s,color .2s,transform .2s}
 :focus-visible{outline:3px solid #ff9a4f;outline-offset:4px}
-header{position:relative;isolation:isolate;overflow:hidden;color:white;height:clamp(530px,46vw,820px);background:#0447a7 url(sky.png) center/100% 100% no-repeat}
-header:before{position:absolute;content:"";inset:0;background:linear-gradient(90deg,#062d7929,transparent 65%),linear-gradient(transparent 87%,var(--bg) 100%);z-index:-1}
+header{color:#092e60;background:#ffefd2 url(rescue.jpg) center bottom/100% auto no-repeat}
 nav,footer,.brand,.links,.github,.actions,.actions a,.label,.options,.toolbar{display:flex;align-items:center}
 nav,footer,.toolbar{justify-content:space-between}
-nav{height:86px;font-size:14px}
+nav{height:72px;font-size:14px}
 .brand{gap:9px;font-size:21px;font-weight:650;letter-spacing:-.9px}
 .brand svg{width:35px;height:34px}
 .links{gap:36px;margin-left:auto;margin-right:46px}
 .links a:hover,footer a:hover{text-decoration:underline;text-underline-offset:6px}
-.github{border:1px solid #ffffff7a;border-radius:100px;padding:6px 16px;gap:8px;font-weight:550}
+.github{border:1px solid #092e607a;border-radius:100px;padding:6px 16px;gap:8px;font-weight:550}
 .github svg{transform:rotate(-45deg);width:16px}
-.intro{position:absolute;inset:46% 0 auto;transform:translateY(-50%)}
+.intro{height:50vw;display:flex;flex-direction:column;justify-content:center;padding-bottom:9vw}
 .label{gap:10px;color:var(--blue);font:600 12px/1.6 var(--mono);letter-spacing:1.3px}
-header .label{color:#f1f8ff;letter-spacing:1px}
+header .label{color:inherit;letter-spacing:1px}
 i{width:8px;height:8px;background:#ff8434;border-radius:50%;box-shadow:0 0 0 4px #ffffff20}
 h1,h2,h3,p{margin:0}
 h1{font-size:min(7.5vw,107px);letter-spacing:-.035em;font-weight:650;line-height:1.12;margin:18px 0 12px -.05em}
-.intro p{font-size:clamp(20px,2.05vw,32px);font-weight:500;letter-spacing:.015em;line-height:1.45}
+.intro p{font-size:clamp(17px,1.8vw,30px);font-weight:500;letter-spacing:.015em;line-height:1.45}
 .actions{gap:14px;margin-top:32px}
 .actions a{gap:10px;border-radius:50px;padding:12px 23px;font-weight:600;font-size:15px}
 .actions svg{width:17px;height:17px}
-.primary{background:white;color:#0643a2;box-shadow:0 5px 20px #003a9222}
+.primary{background:#003bb2;color:white;box-shadow:0 5px 20px #003a9222}
 .primary:hover{transform:translateY(-3px)}
-.secondary{border:1px solid #ffffff85;background:#00399738}
-.secondary:hover,.github:hover{background:#ffffff26}
-.reticle{position:absolute;left:54%;top:33%;width:37%;height:35%;opacity:.8;pointer-events:none}
-.reticle span{font:11px var(--mono);letter-spacing:1px;position:absolute;bottom:calc(100% + 8px)}
-.reticle b{position:absolute;width:18px;height:18px;border:solid white;border-width:1px 0 0 1px}
-.reticle b:nth-of-type(2){right:0;transform:rotate(90deg)}
-.reticle b:nth-of-type(3){right:0;bottom:0;transform:rotate(180deg)}
-.reticle b:nth-of-type(4){bottom:0;transform:rotate(270deg)}
+.secondary{border:1px solid #092e6085;background:#fff5deeb}
+.secondary:hover,.github:hover{background:white}
 main{display:grid;gap:24px;padding:28px 0 0}
 .card{min-width:0;background:var(--card);border-radius:30px;box-shadow:0 10px 42px #12367206;border:1px solid var(--card-line);padding:clamp(32px,4.4vw,62px)}
 .card:not(.wide){display:grid;grid-template-columns:1fr 1.12fr;gap:7%;align-items:center}
@@ -107,13 +100,12 @@ footer svg{color:var(--blue)}
   .steps{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:780px){
-  .links,.reticle{display:none}
-  header{height:clamp(600px,118vw,740px);background-color:#063ea1;background-position:86% bottom;background-size:auto 64%}
-  header:before{background:linear-gradient(#043995 0%,#0446aa 36%,transparent 52%,transparent 90%,var(--bg) 100%)}
+  .links{display:none}
+  header{background-size:190% auto;background-position:right bottom;padding-bottom:95vw}
   nav{height:66px}
-  .intro{transform:none;top:15%;text-align:center}
+  .intro{height:auto;padding:20px 0 28px;text-align:center}
   .intro .label,.actions{justify-content:center}
-  .intro p{font-size:clamp(19px,4.7vw,26px)}
+  .intro p{font-size:clamp(19px,4.7vw,26px);text-wrap:balance}
   h1{font-size:min(14vw,80px);margin:12px 0 6px}
   .label{font-size:10px}
   .actions{margin-top:18px;gap:10px}
@@ -130,14 +122,13 @@ footer svg{color:var(--blue)}
   footer span{order:3;width:100%}
 }
 @media(max-width:480px){
-  header{background-size:min(218%,930px) auto;background-position:90% bottom}
-  header:before{background:linear-gradient(#043995,#0446aa calc(100% - 95vw),transparent calc(100% - 72vw),transparent 91%,var(--bg))}
   .github{font-size:13px;padding:5px 12px}
   main p{font-size:15px}
   .fine{font-size:13px}
   .steps li{padding:22px}
 }
 @media(max-width:370px){
+  header .label{letter-spacing:0;font-size:9px;gap:5px}
   .actions a{padding:9px 13px;font-size:13px}
   h2{font-size:24px}
 }
