@@ -26,6 +26,8 @@ Choose the newest [release](https://github.com/tic-top/windive/releases) that in
 
 **Windows video:** Current source builds try hardware H.264 first, then use the Windows software encoder if no hardware encoder delivers a first frame. A dedicated GPU is not required. Software encoding uses more CPU. Older installers may lack this fallback.
 
+**Windows on Arm:** The installer contains x64 binaries, not a native Arm64 build. Windows 11 on Arm can [emulate x64 apps](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation). Current source builds check Qualcomm Adreno for a compatible H.264 encoder, but capture and encoding on Snapdragon PCs have not been verified.
+
 ## Your first task
 
 1. **Connect.** For the default service, use a ChatGPT or Codex desktop app with its bundled sign-in helper. Choose **Open desktop app**, sign in with an eligible ChatGPT account, then **Check again**. An API key or standalone CLI is not a substitute.

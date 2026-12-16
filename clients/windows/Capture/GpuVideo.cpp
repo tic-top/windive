@@ -490,26 +490,6 @@ UINT monitorDpi(HMONITOR monitor) {
     return x;
 }
 
-ComPtr<IDXGIAdapter1> pickAdapter(DXGI_ADAPTER_DESC1& desc) {
-    ComPtr<IDXGIFactory1> factory;
-    HR(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
-    ComPtr<IDXGIAdapter1> adapter;
-    for (UINT index = 0; ; ++index) {
-        adapter.Reset();
-        auto result = factory->EnumAdapters1(index, &adapter);
-        if (result == DXGI_ERROR_NOT_FOUND) {
-            std::fprintf(stderr, "No %s hardware adapter available\n", gpuOptimus ? "NVIDIA" : "AMD/Intel");
-            throw result;
-        }
-        HR(result);
-        HR(adapter->GetDesc1(&desc));
-        if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
-        if (gpuOptimus ? desc.VendorId == 0x10de
-                       : desc.VendorId == 0x1002 || desc.VendorId == 0x8086) break;
-    }
-    return adapter;
-}
-
 void createDevice(IDXGIAdapter1* adapter, ComPtr<ID3D11Device>& device, ComPtr<ID3D11DeviceContext>& context) {
     HR(D3D11CreateDevice(adapter, adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_WARP, nullptr,
         D3D11_CREATE_DEVICE_BGRA_SUPPORT | (adapter ? D3D11_CREATE_DEVICE_VIDEO_SUPPORT : 0), nullptr, 0,
@@ -528,12 +508,11 @@ void streamVideo(bool pattern) {
     target.select();
     LARGE_INTEGER frequency{};
     if (!QueryPerformanceFrequency(&frequency)) throw E_FAIL;
-    DXGI_ADAPTER_DESC1 desc{};
     const bool software = softwareVideo();
-    auto adapter = software ? ComPtr<IDXGIAdapter1>{} : pickAdapter(desc);
+    auto selected = software ? VideoAdapter{} : pickAdapter();
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
-    createDevice(adapter.Get(), device, context);
+    createDevice(selected.adapter.Get(), device, context);
     Composer composer;
     bool composing = software || (!pattern && (target.strip > 0 || target.composite));
     if (composing) {
@@ -544,7 +523,7 @@ void streamVideo(bool pattern) {
     }
     Encoder encoder;
     encoder.deliver = deliverEncoded;
-    encoder.setup(device.Get(), desc.AdapterLuid, software);
+    encoder.setup(device.Get(), selected);
     ComPtr<ICodecAPI> api;
     HR(encoder.transform.As(&api));
     Source source;
@@ -705,8 +684,8 @@ void probeDeliver(const BYTE* data, DWORD length, const Slot&) {
     if (probeOutput) std::fwrite(data, 1, length, probeOutput);
 }
 
-void writeBitmap(const std::wstring& path, ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* texture,
-                 std::vector<BYTE>& pixels, UINT& w, UINT& h) {
+void readPixels(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* texture,
+                std::vector<BYTE>& pixels, UINT& w, UINT& h) {
     D3D11_TEXTURE2D_DESC desc{};
     texture->GetDesc(&desc);
     desc.BindFlags = 0;
@@ -724,6 +703,9 @@ void writeBitmap(const std::wstring& path, ID3D11Device* device, ID3D11DeviceCon
     for (UINT row = 0; row < h; ++row)
         std::memcpy(&pixels[size_t(row) * w * 4], static_cast<BYTE*>(mapped.pData) + size_t(row) * mapped.RowPitch, size_t(w) * 4);
     context->Unmap(staging.Get(), 0);
+}
+
+void writeBitmap(const std::wstring& path, const std::vector<BYTE>& pixels, UINT w, UINT h) {
     BITMAPFILEHEADER file{};
     BITMAPINFOHEADER info{};
     info.biSize = sizeof(info);
@@ -751,12 +733,11 @@ struct ProbeCase {
 };
 
 int composeProbe(const std::wstring& directory) {
-    DXGI_ADAPTER_DESC1 desc{};
     const bool software = softwareVideo();
-    auto adapter = software ? ComPtr<IDXGIAdapter1>{} : pickAdapter(desc);
+    auto selected = software ? VideoAdapter{} : pickAdapter();
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
-    createDevice(adapter.Get(), device, context);
+    createDevice(selected.adapter.Get(), device, context);
     HMONITOR primary = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO info{sizeof(info)};
     if (!GetMonitorInfoW(primary, &info)) throw E_FAIL;
@@ -772,7 +753,7 @@ int composeProbe(const std::wstring& directory) {
         {L"portrait-active", {main, portrait}, 1, false, {portrait.left + 540, portrait.top + 960}},
         {L"synthetic-window", {left, {0, 0, 640, 480}}, 1, true, {320, 240}},
     };
-    std::printf("adapter=%ls primary=%ld,%ld %ldx%ld dpi=%u\n", software ? L"WARP" : desc.Description, main.left, main.top, mainWidth, mainHeight,
+    std::printf("adapter=%ls primary=%ld,%ld %ldx%ld dpi=%u\n", software ? L"WARP" : selected.desc.Description, main.left, main.top, mainWidth, mainHeight,
         monitorDpi(primary));
     int failures = 0;
     for (auto& entry : cases) {
@@ -820,6 +801,8 @@ int composeProbe(const std::wstring& directory) {
         for (size_t index = 0; index < entry.displays.size(); ++index)
             if (int(index) != entry.active) composer.paint(device.Get(), index, D2D1::ColorF(0, 0, 1));
         Slot& slot = source.slots[0];
+        std::vector<BYTE> pixels;
+        UINT w = 0, h = 0;
         if (entry.window) {
             source.compose = [&](ID3D11DeviceContext* ctx, Slot& target, int) { composer.render(ctx, target, true, entry.pointer); };
             double begin = nowMs();
@@ -829,16 +812,22 @@ int composeProbe(const std::wstring& directory) {
                     TranslateMessage(&message);
                     DispatchMessageW(&message);
                 }
-                if (source.render(0, context.Get(), slot) && nowMs() - begin >= 100) break;
-                if (nowMs() - begin > 3000) throw HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+                if (source.render(0, context.Get(), slot)) {
+                    readPixels(device.Get(), context.Get(), input.Get(), pixels, w, h);
+                    const BYTE* center = pixels.data() + (size_t(h * 7 / 10) * w + w * 3 / 4) * 4;
+                    if (center[0] < 24 && std::abs(int(center[1]) - 128) < 24 && center[2] < 24) break;
+                }
+                if (nowMs() - begin > 3000) {
+                    std::fprintf(stderr, "Timed out waiting for the synthetic window source card\n");
+                    throw HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+                }
                 Sleep(10);
             }
         } else {
             composer.render(context.Get(), slot, true, entry.pointer);
         }
-        std::vector<BYTE> pixels;
-        UINT w = 0, h = 0;
-        writeBitmap(directory + L"\\" + entry.name + L".bmp", device.Get(), context.Get(), composer.canvas.Get(), pixels, w, h);
+        readPixels(device.Get(), context.Get(), composer.canvas.Get(), pixels, w, h);
+        writeBitmap(directory + L"\\" + entry.name + L".bmp", pixels, w, h);
         auto at = [&](double x, double y) {
             size_t index = (size_t(std::clamp<double>(y, 0, h - 1)) * w + size_t(std::clamp<double>(x, 0, w - 1))) * 4;
             return std::array<int, 3>{pixels[index + 2], pixels[index + 1], pixels[index]};
@@ -885,7 +874,7 @@ int composeProbe(const std::wstring& directory) {
         {
             Encoder encoder;
             encoder.deliver = probeDeliver;
-            encoder.setup(device.Get(), desc.AdapterLuid, software);
+            encoder.setup(device.Get(), selected);
             double begin = nowMs();
             while (!encoder.credits && nowMs() - begin < 2000) { encoder.pump(); Sleep(1); }
             if (!encoder.credits) throw HRESULT_FROM_WIN32(ERROR_TIMEOUT);
