@@ -26,6 +26,8 @@
 
 **Windows 视频：** 当前源码构建的版本优先使用 H.264 硬件编码。如果硬件编码器都无法输出首帧，程序会自动使用 Windows 软件编码器，不要求独立显卡。软件编码会增加 CPU 负载。旧安装包可能不支持这一功能。
 
+**Windows on Arm：** 安装包是 x64 版，不是原生 ARM64 版。Windows 11 on Arm 可以[模拟运行 x64 应用](https://learn.microsoft.com/zh-cn/windows/arm/apps-on-arm-x86-emulation)。当前源码会检查高通 Adreno 是否提供兼容的 H.264 编码器，但尚未在骁龙电脑上实测采集与编码。
+
 ## 第一个任务
 
 1. **连接服务。** 默认服务需要带登录助手的 ChatGPT 或 Codex 桌面版。点击 **Open desktop app**，用有服务权限的 ChatGPT 账号登录，再点 **Check again**。单独安装 CLI 或配置 API 密钥不能替代这一步。

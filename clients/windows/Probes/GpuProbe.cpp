@@ -300,6 +300,53 @@ double percentile(std::vector<double> values, int percent) {
     return values[(values.size()*percent-1)/100];
 }
 
+constexpr bool acceptsAdapter(bool optimus, UINT vendor, UINT flags) {
+    return !(flags & DXGI_ADAPTER_FLAG_SOFTWARE) && optimus == (vendor == 0x10de);
+}
+
+static_assert(acceptsAdapter(false, 0x4d4f4351, 0) && acceptsAdapter(false, 0x17cb, 0), "Qualcomm Adreno");
+static_assert(acceptsAdapter(false, 0x8086, 0) && acceptsAdapter(false, 0x1002, 0));
+static_assert(acceptsAdapter(true, 0x10de, 0) && !acceptsAdapter(false, 0x10de, 0));
+static_assert(!acceptsAdapter(true, 0x4d4f4351, 0) && !acceptsAdapter(false, 0x1414, DXGI_ADAPTER_FLAG_SOFTWARE));
+
+struct VideoAdapter {
+    ComPtr<IDXGIAdapter1> adapter;
+    DXGI_ADAPTER_DESC1 desc{};
+    ComPtr<IMFActivate> encoder;
+};
+
+VideoAdapter pickAdapter() {
+    ComPtr<IDXGIFactory1> factory;
+    HR(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
+    MFT_REGISTER_TYPE_INFO input{MFMediaType_Video, MFVideoFormat_NV12};
+    MFT_REGISTER_TYPE_INFO output{MFMediaType_Video, MFVideoFormat_H264};
+    for (UINT index = 0; ; ++index) {
+        VideoAdapter candidate;
+        auto result = factory->EnumAdapters1(index, &candidate.adapter);
+        if (result == DXGI_ERROR_NOT_FOUND) break;
+        HR(result);
+        HR(candidate.adapter->GetDesc1(&candidate.desc));
+        if (!acceptsAdapter(gpuOptimus, candidate.desc.VendorId, candidate.desc.Flags)) continue;
+        ComPtr<IMFAttributes> filter;
+        HR(MFCreateAttributes(&filter, 1));
+        HR(filter->SetBlob(MFT_ENUM_ADAPTER_LUID, reinterpret_cast<const UINT8*>(&candidate.desc.AdapterLuid), sizeof(LUID)));
+        IMFActivate** list = nullptr;
+        UINT32 count = 0;
+        result = MFTEnum2(MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER,
+            &input, &output, filter.Get(), &list, &count);
+        if (FAILED(result)) {
+            std::fprintf(stderr, "H264 MFT enumeration hr=%08lx\n", result);
+            continue;
+        }
+        if (count) candidate.encoder = list[0];
+        for (UINT32 entry = 0; entry < count; ++entry) list[entry]->Release();
+        CoTaskMemFree(list);
+        if (candidate.encoder) return candidate;
+    }
+    std::fprintf(stderr, "No %s adapter with a hardware H264 MFT\n", gpuOptimus ? "NVIDIA" : "non-NVIDIA");
+    throw DXGI_ERROR_NOT_FOUND;
+}
+
 struct Encoder {
     void (*deliver)(const BYTE*, DWORD, const Slot&) = nullptr;
     ComPtr<IMFActivate> activation;
@@ -316,23 +363,11 @@ struct Encoder {
     ComPtr<ID3D11Texture2D> readback;
     ComPtr<ID3D11DeviceContext> context;
 
-    void setupHardware(ID3D11Device* device, LUID luid) {
-        ComPtr<IMFAttributes> filter;
-        HR(MFCreateAttributes(&filter, 1));
-        HR(filter->SetBlob(MFT_ENUM_ADAPTER_LUID, reinterpret_cast<const UINT8*>(&luid), sizeof(luid)));
-        MFT_REGISTER_TYPE_INFO input{MFMediaType_Video, MFVideoFormat_NV12};
-        MFT_REGISTER_TYPE_INFO output{MFMediaType_Video, MFVideoFormat_H264};
-        IMFActivate** list = nullptr;
-        UINT32 count = 0;
-        HR(MFTEnum2(MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER,
-            &input, &output, filter.Get(), &list, &count));
-        if (count) activation = list[0];
-        for (UINT32 index=0; index<count; ++index) list[index]->Release();
-        CoTaskMemFree(list);
-        if (!activation) { std::fprintf(stderr, "No same-adapter H264 hardware MFT\n"); throw E_FAIL; }
+    void setupHardware(ID3D11Device* device, IMFActivate* selected) {
+        activation = selected;
         wchar_t name[256]{};
         activation->GetString(MFT_FRIENDLY_NAME_Attribute, name, 256, nullptr);
-        if (!deliver) std::printf("encoder=%ls candidates=%u\n", name, count);
+        if (!deliver) std::printf("encoder=%ls\n", name);
         HR(activation->ActivateObject(IID_PPV_ARGS(&transform)));
         ComPtr<IMFAttributes> attributes;
         HR(transform->GetAttributes(&attributes));
@@ -344,8 +379,8 @@ struct Encoder {
         HR(transform->ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, reinterpret_cast<ULONG_PTR>(manager.Get())));
     }
 
-    void setup(ID3D11Device* device, LUID luid, bool software = false) {
-        if (software) {
+    void setup(ID3D11Device* device, const VideoAdapter& selected) {
+        if (!selected.adapter) {
             HR(CoCreateInstance(CLSID_CMSH264EncoderMFT, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&transform)));
             D3D11_TEXTURE2D_DESC desc{};
             desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -357,7 +392,7 @@ struct Encoder {
             HR(device->CreateTexture2D(&desc, nullptr, &readback));
             device->GetImmediateContext(&context);
             credits = 1;
-        } else setupHardware(device, luid);
+        } else setupHardware(device, selected.encoder.Get());
         ComPtr<ICodecAPI> api;
         HR(transform.As(&api));
         VARIANT low{}, pictures{};
@@ -524,21 +559,12 @@ struct Encoder {
 };
 
 #ifndef NATIVE_VIDEO
-int measure(UINT vendor, bool useWindow) {
-    ComPtr<IDXGIFactory1> factory;
-    HR(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
-    ComPtr<IDXGIAdapter1> adapter;
-    DXGI_ADAPTER_DESC1 desc{};
-    for (UINT index = 0; ; ++index) {
-        adapter.Reset();
-        HR(factory->EnumAdapters1(index, &adapter));
-        HR(adapter->GetDesc1(&desc));
-        if (desc.VendorId == vendor && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) break;
-    }
-    std::printf("adapter=%ls source=%s\n", desc.Description, useWindow ? "own-window" : "texture");
+int measure(bool useWindow) {
+    auto selected = pickAdapter();
+    std::printf("adapter=%ls source=%s\n", selected.desc.Description, useWindow ? "own-window" : "texture");
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
-    HR(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr,
+    HR(D3D11CreateDevice(selected.adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr,
         D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
         &device, nullptr, &context));
     ComPtr<ID3D11Multithread> threads;
@@ -547,7 +573,7 @@ int measure(UINT vendor, bool useWindow) {
     Source source;
     source.setup(device.Get(), context.Get(), useWindow);
     Encoder encoder;
-    encoder.setup(device.Get(), desc.AdapterLuid);
+    encoder.setup(device.Get(), selected);
     winrt::handle timer(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS));
     if (!timer) throw E_FAIL;
     int late = 0, blocked = 0, noFrame = 0, tick = 0;
@@ -603,7 +629,6 @@ int measure(UINT vendor, bool useWindow) {
 }
 
 int wmain(int argc, wchar_t** argv) {
-    const UINT vendor = gpuOptimus ? 0x10de : 0x1002;
     if (argc > 2 || (argc == 2 && wcscmp(argv[1], L"--window"))) {
         std::fprintf(stderr, "Usage: %ls [--window]\n", argv[0]);
         return 2;
@@ -612,7 +637,7 @@ int wmain(int argc, wchar_t** argv) {
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
     if (FAILED(MFStartup(MF_VERSION))) return 1;
     int result = 1;
-    try { result = measure(vendor, argc == 2); }
+    try { result = measure(argc == 2); }
     catch (HRESULT error) { std::fprintf(stderr, "failed=0x%08lx\n", error); }
     catch (const winrt::hresult_error& error) { std::fprintf(stderr, "WinRT=%08lx %ls\n", long(error.code()), error.message().c_str()); }
     MFShutdown();
