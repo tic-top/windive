@@ -9,7 +9,8 @@ swift build "${build_args[@]}"
 bin_path=$(swift build "${build_args[@]}" --show-bin-path)
 app="$PWD/dist/OpenSkydive.app"
 
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
+install -m 644 Brand/SkydiveAppIcon.icns "$app/Contents/Resources/"
 install -m 755 "$bin_path/OpenSkydive" "$app/Contents/MacOS/OpenSkydive"
 fixture="$app/Contents/Helpers/CaptureBackdrop.app"
 mkdir -p "$fixture/Contents/MacOS"
@@ -38,6 +39,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>OpenSkydive</string>
     <key>CFBundleIdentifier</key><string>local.openskydive.desktop</string>
     <key>CFBundleName</key><string>OpenSkydive</string>
+    <key>CFBundleIconFile</key><string>SkydiveAppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.2.0</string>
     <key>CFBundleVersion</key><string>2</string>
