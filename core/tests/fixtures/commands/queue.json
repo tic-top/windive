@@ -1,0 +1,3872 @@
+{
+ "name": "queue",
+ "source": "MacSessionProbe.swift:104-142, RealtimeInputProbe.swift:240-450 (checkQueue, checkHeldWithdrawals, checkTiming), RealtimeProbe.swift:52-62, Tests/NativeCommands TestBatchesAsync",
+ "steps": [
+  {
+   "on": "b",
+   "request": {
+    "op": "batch",
+    "seq": 17
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "b",
+   "request": {
+    "op": "batch",
+    "seq": 17
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "b",
+   "request": {
+    "op": "batch",
+    "seq": 19
+   },
+   "expect": {
+    "error": "missingBatch"
+   }
+  },
+  {
+   "on": "b",
+   "request": {
+    "op": "batch",
+    "seq": true
+   },
+   "expect": {
+    "error": "invalidBatch"
+   }
+  },
+  {
+   "on": "b",
+   "request": {
+    "op": "batch",
+    "seq": 18
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "b2",
+   "request": {
+    "op": "batch",
+    "seq": false
+   },
+   "expect": {
+    "error": "invalidBatch"
+   }
+  },
+  {
+   "on": "b2",
+   "request": {
+    "op": "batch",
+    "seq": -1
+   },
+   "expect": {
+    "error": "invalidBatch"
+   }
+  },
+  {
+   "on": "b2",
+   "request": {
+    "op": "batch",
+    "seq": 0.5
+   },
+   "expect": {
+    "error": "invalidBatch"
+   }
+  },
+  {
+   "on": "b2",
+   "request": {
+    "op": "batch",
+    "seq": "1"
+   },
+   "expect": {
+    "error": "invalidBatch"
+   }
+  },
+  {
+   "on": "b2",
+   "request": {
+    "op": "batch",
+    "seq": null
+   },
+   "expect": {
+    "error": "invalidBatch"
+   }
+  },
+  {
+   "on": "b2",
+   "request": {
+    "op": "batch",
+    "seq": 18446744073709551616
+   },
+   "expect": {
+    "error": "invalidBatch"
+   }
+  },
+  {
+   "on": "b2",
+   "request": {
+    "op": "batch"
+   },
+   "expect": {
+    "error": "invalidBatch"
+   }
+  },
+  {
+   "on": "b3",
+   "request": {
+    "op": "batch",
+    "seq": 18446744073709551613
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "b3",
+   "request": {
+    "op": "batch",
+    "seq": 18446744073709551615
+   },
+   "expect": {
+    "error": "missingBatch"
+   }
+  },
+  {
+   "on": "b3",
+   "request": {
+    "op": "batch",
+    "seq": 18446744073709551614
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "b3",
+   "request": {
+    "op": "batch",
+    "seq": 18446744073709551615
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "b3",
+   "request": {
+    "op": "batch",
+    "seq": 18446744073709551615
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "b3",
+   "request": {
+    "op": "batch",
+    "seq": 0
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "m",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "first",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "first",
+      "field": "text",
+      "append": "test"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "m",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "empty": true,
+     "previewCount": 1,
+     "previewLabel": "Preparing text"
+    }
+   }
+  },
+  {
+   "on": "m",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "first",
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "first",
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "second",
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "second",
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "third",
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "cancelled",
+      "command_id": "third",
+      "command": {
+       "type": "computer.click"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "m",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "previewCount": 0
+    }
+   }
+  },
+  {
+   "on": "m",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "second"
+    }
+   }
+  },
+  {
+   "on": "m",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "m",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "second",
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "fourth",
+      "command": {
+       "type": "computer.click"
+      }
+     }
+    ],
+    "gate": {
+     "input": false,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": true,
+     "invalidatePointer": true,
+     "skipped": [
+      {
+       "id": "fourth"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "m",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "m",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "empty": true,
+     "previewLabel": null
+    }
+   }
+  },
+  {
+   "on": "m",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "move",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 10
+       },
+       "y": {
+        "absolute": 20
+       }
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "click",
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "cancelled",
+      "command_id": "move",
+      "command": {
+       "type": "computer.click"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "m",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "click"
+    }
+   }
+  },
+  {
+   "on": "m",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "k",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.started",
+     "check_id": "one"
+    }
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "k",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.started",
+     "check_id": "two"
+    }
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "k",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.finished",
+     "check_id": "two",
+     "outcome": "allowed"
+    }
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "k",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "checking": true
+    }
+   }
+  },
+  {
+   "on": "k",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.finished",
+     "check_id": "one",
+     "outcome": "blocked"
+    }
+   },
+   "expect": {
+    "ok": "blocked"
+   }
+  },
+  {
+   "on": "k",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "checking": false
+    }
+   }
+  },
+  {
+   "on": "k",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.started",
+     "check_id": "a"
+    }
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "k",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.finished",
+     "check_id": "a",
+     "outcome": "cancelled"
+    }
+   },
+   "expect": {
+    "ok": "incomplete"
+   }
+  },
+  {
+   "on": "k",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.started",
+     "check_id": "b"
+    }
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "k",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.finished",
+     "check_id": "b"
+    }
+   },
+   "expect": {
+    "ok": "incomplete"
+   }
+  },
+  {
+   "on": "k",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.started",
+     "check_id": "c"
+    }
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "k",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.finished",
+     "check_id": "c",
+     "outcome": "unavailable"
+    }
+   },
+   "expect": {
+    "ok": "incomplete"
+   }
+  },
+  {
+   "on": "k",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.started",
+     "check_id": ""
+    }
+   },
+   "expect": {
+    "error": "invalidSafetyId"
+   }
+  },
+  {
+   "on": "k",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.started",
+     "check_id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   },
+   "expect": {
+    "error": "tooManySafetyChecks"
+   }
+  },
+  {
+   "on": "k2",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.started",
+     "check_id": "c{i}"
+    }
+   },
+   "expect": {
+    "ok": null
+   },
+   "each": 64
+  },
+  {
+   "on": "k2",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.started",
+     "check_id": "c64"
+    }
+   },
+   "expect": {
+    "error": "tooManySafetyChecks"
+   }
+  },
+  {
+   "on": "k2",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.finished",
+     "check_id": "c0",
+     "outcome": "allowed"
+    }
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "k2",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.started",
+     "check_id": "c64"
+    }
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "k2",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "checking": true
+    }
+   }
+  },
+  {
+   "on": "k2",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.started",
+     "check_id": 5
+    }
+   },
+   "expect": {
+    "error": "invalidSafetyId"
+   }
+  },
+  {
+   "on": "w0",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "target",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 100
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "cancelled",
+      "command_id": "target"
+     },
+     {
+      "op": "ready",
+      "command_id": "prior",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 99
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 99
+     },
+     {
+      "op": "ready",
+      "command_id": "prior",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 99
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 99
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "w0",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "prior"
+    }
+   }
+  },
+  {
+   "on": "w0",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "w0",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "prior"
+     },
+     {
+      "op": "cancelled",
+      "command_id": "prior"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": true,
+     "invalidatePointer": true,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "w0",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "prior"
+     },
+     {
+      "op": "ready",
+      "command_id": "prior",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 99
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 99
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "w0",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "w0",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "w1",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "target"
+     },
+     {
+      "op": "ready",
+      "command_id": "target",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 100
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "ready",
+      "command_id": "prior",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 99
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 99
+     },
+     {
+      "op": "ready",
+      "command_id": "prior",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 99
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 99
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "w1",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "prior"
+    }
+   }
+  },
+  {
+   "on": "w1",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "w1",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "prior"
+     },
+     {
+      "op": "cancelled",
+      "command_id": "prior"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": true,
+     "invalidatePointer": true,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "w1",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "prior"
+     },
+     {
+      "op": "ready",
+      "command_id": "prior",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 99
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 99
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "w1",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "w1",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "w2",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "target",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 100
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "cancelled",
+      "command_id": "target"
+     },
+     {
+      "op": "ready",
+      "command_id": "target",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 100
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "cancelled",
+      "command_id": "target"
+     },
+     {
+      "op": "ready",
+      "command_id": "prior",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 99
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 99
+     },
+     {
+      "op": "ready",
+      "command_id": "prior",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 99
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 99
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "w2",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "prior"
+    }
+   }
+  },
+  {
+   "on": "w2",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "w2",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "prior"
+     },
+     {
+      "op": "cancelled",
+      "command_id": "prior"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": true,
+     "invalidatePointer": true,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "w2",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "prior"
+     },
+     {
+      "op": "ready",
+      "command_id": "prior",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 99
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 99
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "w2",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "w2",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "refused",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "target",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 100
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "cancelled",
+      "command_id": "target"
+     },
+     {
+      "op": "ready",
+      "command_id": "prior",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 99
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 99
+     }
+    ],
+    "gate": {
+     "input": false,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true,
+     "skipped": [
+      {
+       "id": "prior"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "refused",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "invalid",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "draft",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "ready",
+      "command_id": "prior",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 99
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 99
+     },
+     {
+      "op": "ready",
+      "command_id": "bad"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "error": "incompleteCommand"
+   }
+  },
+  {
+   "on": "invalid",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "invalid",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "previewCount": 0
+    }
+   }
+  },
+  {
+   "on": "invalid",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": " \n"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "error": "invalidCommandId"
+   }
+  },
+  {
+   "on": "invalid2",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "error": "invalidCommandId"
+   }
+  },
+  {
+   "on": "invalid3",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": 5
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "error": "invalidCommandId"
+   }
+  },
+  {
+   "on": "invalid4",
+   "request": {
+    "op": "apply",
+    "updates": [
+     1
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "error": "invalidUpdates"
+   }
+  },
+  {
+   "on": "invalid4",
+   "request": {
+    "op": "apply",
+    "updates": {},
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "error": "invalidUpdates"
+   }
+  },
+  {
+   "on": "split0",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "prior",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 99
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 99
+     },
+     {
+      "op": "ready",
+      "command_id": "target",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 100
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "ready",
+      "command_id": "click",
+      "command": {
+       "type": "computer.click"
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "ready",
+      "command_id": "scroll",
+      "command": {
+       "type": "computer.scroll"
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "cancelled",
+      "command_id": "target"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true,
+     "skipped": [
+      {
+       "id": "click"
+      },
+      {
+       "id": "scroll"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "split0",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "prior"
+    }
+   }
+  },
+  {
+   "on": "split0",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "split0",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "split0",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "relative",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "relative": 1
+       },
+       "y": {
+        "absolute": 1
+       }
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "ready",
+      "command_id": "drag",
+      "command": {
+       "type": "computer.drag"
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "ready",
+      "command_id": "new",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 101
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 101
+     },
+     {
+      "op": "ready",
+      "command_id": "new-click",
+      "command": {
+       "type": "computer.click"
+      },
+      "input_video_capture_ntp_ms": 101
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true,
+     "skipped": [
+      {
+       "id": "relative"
+      },
+      {
+       "id": "drag"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "split0",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "new"
+    }
+   }
+  },
+  {
+   "on": "split0",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "split0",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "new-click"
+    }
+   }
+  },
+  {
+   "on": "split0",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "split0",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "split1",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "prior",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 99
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 99
+     },
+     {
+      "op": "ready",
+      "command_id": "target",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 100
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "ready",
+      "command_id": "click",
+      "command": {
+       "type": "computer.click"
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "ready",
+      "command_id": "scroll",
+      "command": {
+       "type": "computer.scroll"
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "split1",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "target"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true,
+     "skipped": [
+      {
+       "id": "click"
+      },
+      {
+       "id": "scroll"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "split1",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "prior"
+    }
+   }
+  },
+  {
+   "on": "split1",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "split1",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "split1",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "relative",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "relative": 1
+       },
+       "y": {
+        "absolute": 1
+       }
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "ready",
+      "command_id": "drag",
+      "command": {
+       "type": "computer.drag"
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "ready",
+      "command_id": "new",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 101
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 101
+     },
+     {
+      "op": "ready",
+      "command_id": "new-click",
+      "command": {
+       "type": "computer.click"
+      },
+      "input_video_capture_ntp_ms": 101
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true,
+     "skipped": [
+      {
+       "id": "relative"
+      },
+      {
+       "id": "drag"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "split1",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "new"
+    }
+   }
+  },
+  {
+   "on": "split1",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "split1",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "new-click"
+    }
+   }
+  },
+  {
+   "on": "split1",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "split1",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "takeover",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "draft",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "ready",
+      "command_id": "prior",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 99
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 99
+     },
+     {
+      "op": "ready",
+      "command_id": "target",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 100
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "ready",
+      "command_id": "click",
+      "command": {
+       "type": "computer.click"
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "takeover",
+   "request": {
+    "op": "drain"
+   },
+   "expect": {
+    "ok": [
+     {
+      "id": "prior"
+     },
+     {
+      "id": "target"
+     },
+     {
+      "id": "click"
+     }
+    ]
+   }
+  },
+  {
+   "on": "takeover",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "previewCount": 0
+    }
+   }
+  },
+  {
+   "on": "takeover",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "prior",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 99
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 99
+     },
+     {
+      "op": "ready",
+      "command_id": "target",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 100
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "ready",
+      "command_id": "click",
+      "command": {
+       "type": "computer.click"
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "begin",
+      "command_id": "draft",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "ready",
+      "command_id": "draft",
+      "command": {
+       "type": "computer.text",
+       "text": "late"
+      },
+      "input_video_capture_ntp_ms": 101
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "takeover",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "empty": true,
+     "previewCount": 0
+    }
+   }
+  },
+  {
+   "on": "hidden",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "draft",
+      "command_type": "computer.text"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "hidden",
+   "request": {
+    "op": "clearPreviews"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "hidden",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "draft",
+      "command": {
+       "type": "computer.text",
+       "text": "late"
+      },
+      "input_video_capture_ntp_ms": 101
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "hidden",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "draft"
+    }
+   }
+  },
+  {
+   "on": "held0",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "hold",
+      "command": {
+       "type": "computer.hold",
+       "key": "cmd"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "chord",
+      "command": {
+       "type": "computer.press",
+       "key": "tab"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "drag",
+      "command": {
+       "type": "computer.drag"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "up",
+      "command": {
+       "type": "computer.release"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "tail",
+      "command": {
+       "type": "computer.press",
+       "key": "a"
+      }
+     },
+     {
+      "op": "cancelled",
+      "command_id": "up"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true,
+     "skipped": [
+      {
+       "id": "hold"
+      },
+      {
+       "id": "chord"
+      },
+      {
+       "id": "drag"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "held0",
+   "request": {
+    "op": "drain"
+   },
+   "expect": {
+    "ok": [
+     {
+      "id": "tail"
+     }
+    ]
+   }
+  },
+  {
+   "on": "held1",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "hold",
+      "command": {
+       "type": "computer.hold",
+       "key": "cmd"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "chord",
+      "command": {
+       "type": "computer.press",
+       "key": "tab"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "drag",
+      "command": {
+       "type": "computer.drag"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "up",
+      "command": {
+       "type": "computer.release"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "tail",
+      "command": {
+       "type": "computer.press",
+       "key": "a"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "held1",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "up"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true,
+     "skipped": [
+      {
+       "id": "hold"
+      },
+      {
+       "id": "chord"
+      },
+      {
+       "id": "drag"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "held1",
+   "request": {
+    "op": "drain"
+   },
+   "expect": {
+    "ok": [
+     {
+      "id": "tail"
+     }
+    ]
+   }
+  },
+  {
+   "on": "revoked-up",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "hold",
+      "command": {
+       "type": "computer.hold",
+       "key": "cmd"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "drag",
+      "command": {
+       "type": "computer.drag"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "revoked-up",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "hold"
+    }
+   }
+  },
+  {
+   "on": "revoked-up",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "revoked-up",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "drag"
+    }
+   }
+  },
+  {
+   "on": "revoked-up",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "revoked-up",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "up",
+      "command": {
+       "type": "computer.release"
+      }
+     },
+     {
+      "op": "cancelled",
+      "command_id": "up"
+     },
+     {
+      "op": "ready",
+      "command_id": "tail",
+      "command": {
+       "type": "computer.press",
+       "key": "a"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "revoked-up",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "tail"
+    }
+   }
+  },
+  {
+   "on": "revoked-up",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "revoked-up",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "up"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "revoked-hold",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "hold",
+      "command": {
+       "type": "computer.hold",
+       "key": "cmd"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "drag",
+      "command": {
+       "type": "computer.drag"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "revoked-hold",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "hold"
+    }
+   }
+  },
+  {
+   "on": "revoked-hold",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "revoked-hold",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "drag"
+    }
+   }
+  },
+  {
+   "on": "revoked-hold",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "revoked-hold",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "hold"
+     },
+     {
+      "op": "ready",
+      "command_id": "tail",
+      "command": {
+       "type": "computer.press",
+       "key": "a"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "revoked-hold",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "tail"
+    }
+   }
+  },
+  {
+   "on": "revoked-hold",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "revoked-hold",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "hold"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "revoked-drag",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "hold",
+      "command": {
+       "type": "computer.hold",
+       "key": "cmd"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "drag",
+      "command": {
+       "type": "computer.drag"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "revoked-drag",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "hold"
+    }
+   }
+  },
+  {
+   "on": "revoked-drag",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "revoked-drag",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "drag"
+    }
+   }
+  },
+  {
+   "on": "revoked-drag",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "revoked-drag",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "drag"
+     },
+     {
+      "op": "ready",
+      "command_id": "tail",
+      "command": {
+       "type": "computer.press",
+       "key": "a"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "revoked-drag",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "tail"
+    }
+   }
+  },
+  {
+   "on": "revoked-drag",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "revoked-drag",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "drag"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "completed",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "hold",
+      "command": {
+       "type": "computer.hold",
+       "key": "cmd"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "up",
+      "command": {
+       "type": "computer.release"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "new",
+      "command": {
+       "type": "computer.hold",
+       "key": "shift"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "completed",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "hold"
+    }
+   }
+  },
+  {
+   "on": "completed",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "completed",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "up"
+    }
+   }
+  },
+  {
+   "on": "completed",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "completed",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "new"
+    }
+   }
+  },
+  {
+   "on": "completed",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "completed",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "up"
+     },
+     {
+      "op": "cancelled",
+      "command_id": "hold"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "pressing",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "hold",
+      "command": {
+       "type": "computer.hold",
+       "key": "shift"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "chord",
+      "command": {
+       "type": "computer.press",
+       "key": "tab"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "up",
+      "command": {
+       "type": "computer.release"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "pressing",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "hold"
+    }
+   }
+  },
+  {
+   "on": "pressing",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "up"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true,
+     "skipped": [
+      {
+       "id": "chord"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "pressing",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "pressing",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "running",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "move",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 100
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "ready",
+      "command_id": "click",
+      "command": {
+       "type": "computer.click"
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "running",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "move"
+    }
+   }
+  },
+  {
+   "on": "running",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "move"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": true,
+     "invalidatePointer": true,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "running",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "empty": false,
+     "active": "move"
+    }
+   }
+  },
+  {
+   "on": "before",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "future"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "before",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "future",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 150
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 150
+     },
+     {
+      "op": "ready",
+      "command_id": "prior",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 100
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "before",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "prior"
+    }
+   }
+  },
+  {
+   "on": "before",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "crowded",
+   "request": {
+    "op": "apply",
+    "updates": {
+     "$repeat": [
+      {
+       "op": "ready",
+       "command_id": "m{i}",
+       "command": {
+        "type": "computer.move",
+        "x": {
+         "absolute": 100
+        },
+        "y": {
+         "absolute": 8
+        }
+       },
+       "input_video_capture_ntp_ms": 100
+      },
+      256
+     ]
+    },
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "crowded",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "m256",
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 100
+       },
+       "y": {
+        "absolute": 8
+       }
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "error": "tooManyPending"
+   }
+  },
+  {
+   "on": "crowded",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "limit",
+   "request": {
+    "op": "apply",
+    "updates": {
+     "$repeat": [
+      {
+       "op": "cancelled",
+       "command_id": "c{i}"
+      },
+      65536
+     ]
+    },
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "limit",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "c0"
+     },
+     {
+      "op": "cancelled",
+      "command_id": "c65535"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "limit",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "c65536"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "error": "commandLimit"
+   }
+  },
+  {
+   "on": "f1",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "f1",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "f1",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 2208988799999,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "f1",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 2208988799999,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "f1",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 2208988799998,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "f1",
+   "request": {
+    "op": "interrupt",
+    "nowNtp": 2208988800000
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "f1",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "f1",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 2208988800000,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "f1",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.release",
+     "fields": {
+      "type": "computer.release"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "f1",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 2208988800001,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "f1",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 2208988800001,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": null,
+     "invalidCapture": true
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 9223372036854775807,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 2208988800000,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 2208988800000,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 2208988799999,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "interrupt",
+    "nowNtp": 2208988801000
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "interrupt",
+    "nowNtp": 2208988800000
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 2208988801000,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.release",
+     "fields": {
+      "type": "computer.release"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.stop",
+     "fields": {
+      "type": "computer.stop"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 2208988801001,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "interrupt",
+    "nowNtp": 2208988800000
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 2208988801001,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "f",
+   "request": {
+    "op": "fresh",
+    "command": {
+     "id": "probe",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 2208988801002,
+     "invalidCapture": false
+    },
+    "nowNtp": 2208988810000
+   },
+   "expect": {
+    "ok": true
+   }
+  }
+ ]
+}

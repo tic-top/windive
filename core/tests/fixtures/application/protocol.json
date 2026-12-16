@@ -1,0 +1,50 @@
+[
+  {
+    "request": {"version": 1, "op": "endpoint", "signal": ""},
+    "expect": {"official": true, "url": "https://chatgpt.com/realtime/sd"}
+  },
+  {
+    "request": {"version": 1, "op": "endpoint", "signal": "https://chatgpt.com/realtime/sd"},
+    "expect": {"official": true, "url": "https://chatgpt.com/realtime/sd"}
+  },
+  {
+    "request": {"version": 1, "op": "endpoint", "signal": "https://chatgpt.com/realtime/sd?mode=replay"},
+    "expect": {"official": false, "url": "https://chatgpt.com/realtime/sd?mode=replay"}
+  },
+  {
+    "request": {"version": 1, "op": "endpoint", "signal": "https://sd.example.org:8443/path%20name?route=1"},
+    "expect": {"official": false, "url": "https://sd.example.org:8443/path%20name?route=1"}
+  },
+  {
+    "request": {"version": 1, "op": "endpoint", "signal": "http://127.0.0.1:8790/realtime/sd"},
+    "expect": {"official": false, "url": "http://127.0.0.1:8790/realtime/sd"}
+  },
+  {
+    "request": {"version": 1, "op": "endpoint", "signal": "http://localhost:8790/realtime/sd"},
+    "expect": {"official": false, "url": "http://localhost:8790/realtime/sd"}
+  },
+  {
+    "request": {"version": 1, "op": "endpoint", "signal": "http://[::1]:8790/realtime/sd"},
+    "expect": {"official": false, "url": "http://[::1]:8790/realtime/sd"}
+  },
+  {
+    "request": {"version": 1, "op": "result", "id": "click", "status": "succeeded", "timestamp": 1.75, "heldModifiers": ["shift", "ctrl"]},
+    "expect": {"type": "computer.command.results", "held_modifiers": ["shift", "ctrl"], "results": [{"command_id": "click", "status": "succeeded", "timestamp": 1.75}]}
+  },
+  {
+    "request": {"version": 1, "op": "result", "id": "list", "status": "succeeded", "timestamp": 3.2, "output": {"canvases": []}, "heldModifiers": []},
+    "expect": {"type": "computer.command.results", "held_modifiers": [], "results": [{"command_id": "list", "status": "succeeded", "timestamp": 3.2, "output": {"canvases": []}}]}
+  },
+  {
+    "request": {"version": 1, "op": "result", "id": "typing", "status": "skipped", "code": "user_input", "heldModifiers": []},
+    "expect": {"type": "computer.command.results", "held_modifiers": [], "results": [{"command_id": "typing", "status": "skipped", "code": "user_input"}]}
+  },
+  {
+    "request": {"version": 1, "op": "result", "id": "review", "status": "interrupted", "code": "review_cancelled", "heldModifiers": []},
+    "expect": {"type": "computer.command.results", "held_modifiers": [], "results": [{"command_id": "review", "status": "interrupted", "code": "review_cancelled"}]}
+  },
+  {
+    "request": {"version": 1, "op": "result", "id": "detail", "status": "failed", "code": "capture_failed", "heldModifiers": []},
+    "expect": {"type": "computer.command.results", "held_modifiers": [], "results": [{"command_id": "detail", "status": "failed", "code": "capture_failed"}]}
+  }
+]

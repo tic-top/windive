@@ -1,0 +1,10 @@
+[
+  {"request":{"version":1,"op":"start","voice":false},"expect":{"generation":1}},
+  {"request":{"version":1,"op":"domain","generation":1,"domain":"history","now":1,"request":{"op":"encodeReply","reply":{"type":"memory.attachment.request"},"eventId":"reply"}},"expect":{"ok":"{\"event_id\":\"reply\",\"type\":\"memory.attachment.request\"}"}},
+  {"request":{"version":1,"op":"domain","generation":1,"domain":"history","now":1,"request":{"op":"encodeReply","reply":{"type":"input.text.append"},"eventId":"reply"}},"expect":{"error":"invalidRequest"}},
+  {"request":{"version":1,"op":"domain","generation":1,"domain":"history","now":1,"request":{"op":"receiveBound","event":{"type":"session.created","session":{"id":"first"}}}},"expect":{"error":"sessionMismatch"}},
+  {"request":{"version":1,"op":"domain","generation":1,"domain":"history","now":2,"request":{"op":"receiveBound","expectedSessionId":"first","event":{"type":"session.created","session":{"id":"first"}}}},"expect":{"ok":{"replies":[],"closed":true}}},
+  {"request":{"version":1,"op":"domain","generation":1,"domain":"history","now":3,"request":{"op":"open","mode":"new"}},"expect":{"ok":null}},
+  {"request":{"version":1,"op":"domain","generation":1,"domain":"history","now":4,"request":{"op":"receiveBound","expectedSessionId":"second","event":{"type":"session.created","session":{"id":"second"}}}},"expect":{"ok":{"replies":[],"closed":false}}},
+  {"request":{"version":1,"op":"domain","generation":1,"domain":"history","now":5,"request":{"op":"receiveBound","expectedSessionId":"second","event":{"type":"session.closed"}}},"expect":{"ok":{"replies":[],"closed":true}}}
+]

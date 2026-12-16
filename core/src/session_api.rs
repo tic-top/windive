@@ -1,0 +1,207 @@
+//! JSON request/response surface of [`SessionInfo`], [`offer`] and [`Nack`],
+//! used by the C ABI (`skydive_session_call`, `skydive_nack_call`) and the
+//! fixture runner. A request is `{"op": name, ...fields}`; the response is
+//! `{"ok": value}` or `{"error": name}` (plus `"message"` for malformed
+//! requests).
+//!
+//! Session handle (`skydive_session_call`), every response carries `"state"`
+//! (`{label, windowIndex, totals: {input, output} | null}`):
+//!
+//! | op | fields | ok |
+//! |---|---|---|
+//! | `observe` | `event` | the reply event to send, or `null`; errors `invalidIdentifier`, `tooManyTools` |
+//! | `state` | | `null` |
+//!
+//! Without a handle: `offer` (`platform`: `macos` \| `windows`, `sdp`,
+//! `reasoning`? = `medium`, `ink`? = true, `telemetry`? = false, `minimal`? =
+//! false, `resume`? = `{}`; error `invalidCheckpoint`),
+//! `totals` (`value`: a `frame_token_totals` value; ok `{input, output}` or
+//! `null`) and
+//! `account` (`token`: a ChatGPT session token; ok the account ID it carries,
+//! or `null`).
+//!
+//! NACK handle (`skydive_nack_call`); times are integer nanoseconds relative
+//! to the capture origin, `null` for an invalid host time:
+//!
+//! | op | fields | ok |
+//! |---|---|---|
+//! | `record` | `activity` (`pointer` \| `keyboard` \| `click`), `time`, `quiet`? = 0 | `null` |
+//! | `beforeFrame` | `capturedAt`, `heldModifiers`? (array of names) | `null` (no valid time) or `{observation, event, advertised}`; `event` is the `computer.input.nack` to send or `null` |
+//! | `sent` | `advertised` (from `beforeFrame`) | `null` |
+//! | `didSubmit` | `observation`, `cleaningUp`? (activities), `buttonsDown`? | `null` |
+//! | `reset` | | `null` |
+
+use serde_json::{Map, Value, json};
+
+use crate::nack::{Activity, Nack, Observation};
+use crate::session_info::{OfferOptions, Platform, SessionInfo, Totals, account_id, offer};
+
+fn bad(message: impl Into<String>) -> Value {
+    json!({"error": "badRequest", "message": message.into()})
+}
+
+fn flag(request: &Value, key: &str, default: bool) -> Result<bool, Value> {
+    match request.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(bad(format!("{key} must be a boolean"))),
+    }
+}
+
+fn object(request: &Value, key: &str) -> Result<Option<Map<String, Value>>, Value> {
+    match request.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Object(value)) => Ok(Some(value.clone())),
+        Some(_) => Err(bad(format!("{key} must be an object"))),
+    }
+}
+
+fn offer_request(request: &Value) -> Result<Value, Value> {
+    let platform = request
+        .get("platform")
+        .and_then(Value::as_str)
+        .and_then(Platform::parse)
+        .ok_or_else(|| bad("platform must be macos or windows"))?;
+    let sdp = request.get("sdp").and_then(Value::as_str).ok_or_else(|| bad("sdp must be a string"))?;
+    let reasoning = match request.get("reasoning") {
+        None | Some(Value::Null) => "medium",
+        Some(Value::String(value)) if ["low", "medium", "high"].contains(&value.as_str()) => value,
+        Some(_) => return Err(bad("reasoning must be low, medium or high")),
+    };
+    let options = OfferOptions {
+        platform,
+        sdp: sdp.to_owned(),
+        reasoning: reasoning.to_owned(),
+        ink: flag(request, "ink", true)?,
+        telemetry: flag(request, "telemetry", false)?,
+        minimal: flag(request, "minimal", false)?,
+        resume: object(request, "resume")?.unwrap_or_default(),
+    };
+    Ok(match offer(&options) {
+        Ok(value) => json!({"ok": value}),
+        Err(name) => json!({"error": name}),
+    })
+}
+
+/// One session request. `handle` is `None` for the stateless ops.
+pub fn session_call(handle: Option<&mut SessionInfo>, request: &Value) -> Value {
+    let op = request.get("op").and_then(Value::as_str).unwrap_or("");
+    let Some(info) = handle else {
+        return match op {
+            "offer" => offer_request(request).unwrap_or_else(|error| error),
+            "totals" => json!({"ok": Totals::parse(request.get("value")).map(Totals::to_json)}),
+            "account" => match request.get("token") {
+                Some(Value::String(token)) => json!({"ok": account_id(token)}),
+                _ => bad("token must be a string"),
+            },
+            _ => bad(format!("unknown stateless op {op:?}")),
+        };
+    };
+    let mut response = match op {
+        "observe" => match request.get("event") {
+            Some(Value::Object(event)) => match info.observe(event) {
+                Ok(reply) => json!({"ok": reply}),
+                Err(failure) => json!({"error": failure.name()}),
+            },
+            _ => bad("event must be an object"),
+        },
+        "state" => json!({"ok": null}),
+        _ => bad(format!("unknown op {op:?}")),
+    };
+    response["state"] = info.state();
+    response
+}
+
+/// `null` (an invalid host time) or an integer.
+fn time(request: &Value, key: &str) -> Result<Option<i64>, Value> {
+    match request.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => {
+            value.as_i64().map(Some).ok_or_else(|| bad(format!("{key} must be integer nanoseconds or null")))
+        }
+    }
+}
+
+fn activity(value: &Value) -> Result<Activity, Value> {
+    value.as_str().and_then(Activity::parse).ok_or_else(|| bad("activity must be pointer, keyboard or click"))
+}
+
+fn advertised_json(advertised: &[Option<i64>; 3]) -> Value {
+    let mut object = Map::new();
+    for activity in Activity::ALL {
+        if let Some(latest) = advertised[activity as usize] {
+            object.insert(activity.name().into(), latest.into());
+        }
+    }
+    object.into()
+}
+
+fn nack_request(nack: &mut Nack, request: &Value) -> Result<Value, Value> {
+    match request.get("op").and_then(Value::as_str).unwrap_or("") {
+        "record" => {
+            let activity = activity(request.get("activity").unwrap_or(&Value::Null))?;
+            let at = time(request, "time")?;
+            let quiet = match request.get("quiet") {
+                None => Some(0),
+                Some(_) => time(request, "quiet")?,
+            };
+            if let (Some(at), Some(quiet)) = (at, quiet) {
+                nack.record(activity, at, quiet);
+            }
+            Ok(Value::Null)
+        }
+        "beforeFrame" => {
+            let held = match request.get("heldModifiers") {
+                None | Some(Value::Null) => None,
+                Some(Value::Array(names)) if names.iter().all(Value::is_string) => Some(names.as_slice()),
+                Some(_) => return Err(bad("heldModifiers must be an array of strings or null")),
+            };
+            let Some(captured_at) = time(request, "capturedAt")? else { return Ok(Value::Null) };
+            let (observation, pending) = nack.before_frame(captured_at, held);
+            Ok(json!({
+                "observation": observation.to_json(),
+                "event": pending.as_ref().map(|p| p.event.clone()),
+                "advertised": pending.as_ref().map(|p| advertised_json(&p.advertised)),
+            }))
+        }
+        "sent" => {
+            let fields = request
+                .get("advertised")
+                .and_then(Value::as_object)
+                .ok_or_else(|| bad("advertised must be an object"))?;
+            let mut advertised = [None; 3];
+            for (name, latest) in fields {
+                let activity = activity(&Value::String(name.clone()))?;
+                advertised[activity as usize] =
+                    Some(latest.as_i64().ok_or_else(|| bad("advertised times are integers"))?);
+            }
+            nack.sent(&advertised);
+            Ok(Value::Null)
+        }
+        "didSubmit" => {
+            let observation =
+                request.get("observation").and_then(Observation::parse).ok_or_else(|| bad("invalid observation"))?;
+            let cleaning_up = match request.get("cleaningUp") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Array(names)) => names.iter().map(activity).collect::<Result<_, _>>()?,
+                Some(_) => return Err(bad("cleaningUp must be an array")),
+            };
+            nack.did_submit(&observation, &cleaning_up, flag(request, "buttonsDown", false)?);
+            Ok(Value::Null)
+        }
+        "reset" => {
+            nack.reset();
+            Ok(Value::Null)
+        }
+        op => Err(bad(format!("unknown op {op:?}"))),
+    }
+}
+
+/// One NACK request on a live tracker.
+pub fn nack_call(handle: Option<&mut Nack>, request: &Value) -> Value {
+    let Some(nack) = handle else { return bad("the NACK ops need a handle") };
+    match nack_request(nack, request) {
+        Ok(value) => json!({"ok": value}),
+        Err(error) => error,
+    }
+}

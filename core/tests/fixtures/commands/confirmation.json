@@ -1,0 +1,1344 @@
+{
+ "name": "confirmation",
+ "source": "RealtimeConfirmation.probe (Sources/OpenSkydive/RealtimeConfirmation.swift:297)",
+ "steps": [
+  {
+   "request": {
+    "op": "parse",
+    "update": {
+     "op": "ready",
+     "command_id": "review",
+     "command": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000
+     },
+     "input_video_capture_ntp_ms": 100
+    }
+   },
+   "expect": {
+    "ok": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": {
+     "id": "review",
+     "action": "Send message",
+     "at": [
+      0,
+      399
+     ],
+     "ms": 10000
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": true
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       0
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       1,
+       2,
+       3
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       true,
+       0
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       0,
+       -1
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       640,
+       0
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       0,
+       400
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       32769,
+       0
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": true
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": "500"
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 0
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": -1
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000.1
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": " ",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "a\nb",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "a\rb",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "a‮b",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "1abc",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaá",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000,
+      "approved": true
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       0.5,
+       399.9
+      ]
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Café ’s-x",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 2.5
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": {
+     "action": "Café ’s-x",
+     "ms": 2.5
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       639.99,
+       0
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": {
+     "at": [
+      639,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000
+     },
+     "captureNTP": null,
+     "invalidCapture": true,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "confirmRequest",
+    "command": {
+     "id": "review",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click",
+      "action": "Send message",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": false,
+     "usesPointerTarget": false
+    },
+    "frame": {
+     "width": 640,
+     "height": 400
+    },
+    "holding": false
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "reviewDecide",
+    "outcome": null,
+    "decision": "approved",
+    "deadline": 10.0,
+    "now": 10.0
+   },
+   "expect": {
+    "ok": "timedOut"
+   }
+  },
+  {
+   "request": {
+    "op": "reviewDecide",
+    "outcome": null,
+    "decision": "approved",
+    "deadline": 10.0,
+    "now": 10.000001
+   },
+   "expect": {
+    "ok": "timedOut"
+   }
+  },
+  {
+   "request": {
+    "op": "reviewCheck",
+    "outcome": null,
+    "deadline": 10.0,
+    "now": 0.0,
+    "current": true
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "reviewDecide",
+    "outcome": null,
+    "decision": "approved",
+    "deadline": 10.0,
+    "now": 0.0
+   },
+   "expect": {
+    "ok": "approved"
+   }
+  },
+  {
+   "request": {
+    "op": "reviewCheck",
+    "outcome": "approved",
+    "deadline": 10.0,
+    "now": 0.0,
+    "current": true
+   },
+   "expect": {
+    "ok": {
+     "outcome": "approved",
+     "status": "succeeded",
+     "code": null
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "reviewCheck",
+    "outcome": "approved",
+    "deadline": 10.0,
+    "now": 0.0,
+    "current": false
+   },
+   "expect": {
+    "ok": {
+     "outcome": "cancelled",
+     "status": "interrupted",
+     "code": "review_cancelled"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "reviewCheck",
+    "outcome": "approved",
+    "deadline": 10.0,
+    "now": 10.0,
+    "current": true
+   },
+   "expect": {
+    "ok": {
+     "outcome": "timedOut",
+     "status": "interrupted",
+     "code": "review_cancelled"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "reviewDecide",
+    "outcome": "approved",
+    "decision": "cancelled",
+    "deadline": 10.0,
+    "now": 0.0
+   },
+   "expect": {
+    "ok": "cancelled"
+   }
+  },
+  {
+   "request": {
+    "op": "reviewDecide",
+    "outcome": "approved",
+    "decision": "approved",
+    "deadline": 10.0,
+    "now": 0.0
+   },
+   "expect": {
+    "ok": "approved"
+   }
+  },
+  {
+   "request": {
+    "op": "reviewDecide",
+    "outcome": null,
+    "decision": "cancelled",
+    "deadline": 10.0,
+    "now": 0.0
+   },
+   "expect": {
+    "ok": "cancelled"
+   }
+  },
+  {
+   "request": {
+    "op": "reviewDecide",
+    "outcome": "cancelled",
+    "decision": "approved",
+    "deadline": 10.0,
+    "now": 0.0
+   },
+   "expect": {
+    "ok": "cancelled"
+   }
+  },
+  {
+   "request": {
+    "op": "reviewCheck",
+    "outcome": "cancelled",
+    "deadline": 10.0,
+    "now": 0.0,
+    "current": true
+   },
+   "expect": {
+    "ok": {
+     "outcome": "cancelled",
+     "status": "interrupted",
+     "code": "review_cancelled"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "reviewDecide",
+    "outcome": null,
+    "decision": "denied",
+    "deadline": 10.0,
+    "now": 0.0
+   },
+   "expect": {
+    "ok": "denied"
+   }
+  },
+  {
+   "request": {
+    "op": "reviewDecide",
+    "outcome": "denied",
+    "decision": "approved",
+    "deadline": 10.0,
+    "now": 0.0
+   },
+   "expect": {
+    "ok": "denied"
+   }
+  },
+  {
+   "request": {
+    "op": "reviewCheck",
+    "outcome": "denied",
+    "deadline": 10.0,
+    "now": 0.0,
+    "current": true
+   },
+   "expect": {
+    "ok": {
+     "outcome": "denied",
+     "status": "interrupted",
+     "code": "review_cancelled"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "reviewDecide",
+    "outcome": null,
+    "decision": "timedOut",
+    "deadline": 10.0,
+    "now": 0.0
+   },
+   "expect": {
+    "ok": "timedOut"
+   }
+  },
+  {
+   "request": {
+    "op": "reviewDecide",
+    "outcome": "timedOut",
+    "decision": "approved",
+    "deadline": 10.0,
+    "now": 0.0
+   },
+   "expect": {
+    "ok": "timedOut"
+   }
+  },
+  {
+   "request": {
+    "op": "reviewCheck",
+    "outcome": "timedOut",
+    "deadline": 10.0,
+    "now": 0.0,
+    "current": true
+   },
+   "expect": {
+    "ok": {
+     "outcome": "timedOut",
+     "status": "interrupted",
+     "code": "review_cancelled"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "reviewDecide",
+    "outcome": null,
+    "decision": "invalid",
+    "deadline": 10.0,
+    "now": 0.0
+   },
+   "expect": {
+    "ok": "invalid"
+   }
+  },
+  {
+   "request": {
+    "op": "reviewDecide",
+    "outcome": "invalid",
+    "decision": "approved",
+    "deadline": 10.0,
+    "now": 0.0
+   },
+   "expect": {
+    "ok": "invalid"
+   }
+  },
+  {
+   "request": {
+    "op": "reviewCheck",
+    "outcome": "invalid",
+    "deadline": 10.0,
+    "now": 0.0,
+    "current": true
+   },
+   "expect": {
+    "ok": {
+     "outcome": "invalid",
+     "status": "interrupted",
+     "code": "review_cancelled"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "parse",
+    "update": {
+     "op": "ready",
+     "command_id": "review",
+     "command": {
+      "type": "computer.confirm.cancel"
+     },
+     "input_video_capture_ntp_ms": -1
+    }
+   },
+   "expect": {
+    "ok": {
+     "id": "review",
+     "type": "computer.confirm.cancel",
+     "fields": {
+      "type": "computer.confirm.cancel"
+     },
+     "captureNTP": null,
+     "invalidCapture": true,
+     "setsPointerTarget": false,
+     "usesPointerTarget": false
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "confirmCancelValid",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm.cancel",
+     "fields": {
+      "type": "computer.confirm.cancel"
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": false,
+     "usesPointerTarget": false
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "request": {
+    "op": "confirmCancelValid",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "action": "Send message",
+      "at": [
+       0.5,
+       399.9
+      ],
+      "ms": 10000
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": true,
+     "usesPointerTarget": false
+    }
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "request": {
+    "op": "confirmCancelValid",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm.cancel",
+     "fields": {
+      "type": "computer.confirm.cancel",
+      "approved": true
+     },
+     "captureNTP": 100,
+     "invalidCapture": false,
+     "setsPointerTarget": false,
+     "usesPointerTarget": false
+    }
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "request": {
+    "op": "confirmCancelValid",
+    "command": {
+     "id": "review",
+     "type": "computer.confirm.cancel",
+     "fields": {
+      "type": "computer.confirm.cancel"
+     },
+     "captureNTP": null,
+     "invalidCapture": true,
+     "setsPointerTarget": false,
+     "usesPointerTarget": false
+    }
+   },
+   "expect": {
+    "ok": false
+   }
+  }
+ ]
+}

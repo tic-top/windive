@@ -1,0 +1,22 @@
+[
+  {"request":{"version":1,"op":"handshake","expectedSessionId":"one","event":{"type":"session.created","session":{"id":"one"}}},"expect":{"kind":"created","sessionId":"one"}},
+  {"request":{"version":1,"op":"handshake","expectedSessionId":"one","event":{"type":"session.created","session":{"id":"two"}}},"expect":{"kind":"mismatch"}},
+  {"request":{"version":1,"op":"handshake","expectedSessionId":"one","event":{"type":"session.created","session":{}}},"expect":{"kind":"mismatch"}},
+  {"request":{"version":1,"op":"handshake","expectedSessionId":null,"event":{"type":"session.created","session":{"id":"one"}}},"expect":{"kind":"mismatch"}},
+  {"request":{"version":1,"op":"handshake","expectedSessionId":"","event":{"type":"session.created","session":{"id":""}}},"expect":{"kind":"mismatch"}},
+  {"request":{"version":1,"op":"handshake","event":{"type":"error","error":{"code":"denied","message":"Not available"}}},"expect":{"kind":"failure","code":"denied","message":"Not available"}},
+  {"request":{"version":1,"op":"handshake","event":{"type":"error"}},"expect":{"kind":"failure","code":null,"message":null}},
+  {"request":{"version":1,"op":"handshake","event":{"type":"session.closed","frame_token_totals":{"input_tokens":5,"output_tokens":2}}},"expect":{"kind":"closed"}},
+  {"request":{"version":1,"op":"handshake","event":{"type":"telemetry.frame"}},"expect":{"kind":"other"}},
+  {"request":{"version":1,"op":"handshake","event":{}},"expect":{"error":"badRequest"}},
+  {"request":{"version":1,"op":"start","voice":false},"expect":{"connection":"connecting"}},
+  {"request":{"version":1,"op":"server","generation":1,"expectedSessionId":"one","event":{"type":"session.created","session":{"id":"two"}}},"expect":{"error":"sessionMismatch"}},
+  {"request":{"version":1,"op":"disconnect","generation":1},"expect":{"connection":"idle"}},
+  {"request":{"version":1,"op":"start","voice":false},"expect":{"generation":2,"connection":"connecting"}},
+  {"request":{"version":1,"op":"server","generation":2,"expectedSessionId":"one","event":{"type":"session.created","session":{"id":"one"}}},"expect":{"connection":"ready","effects":["bind","observe","history","ready"]}},
+  {"request":{"version":1,"op":"server","generation":2,"event":{"type":"error"}},"expect":{"connection":"closing","effects":["preserve","observe","history","failure"]}},
+  {"request":{"version":1,"op":"disconnect","generation":2},"expect":{"connection":"idle"}},
+  {"request":{"version":1,"op":"start","voice":true},"expect":{"generation":3,"connection":"connecting"}},
+  {"request":{"version":1,"op":"server","generation":3,"event":{"type":"session.created","session":{"id":"unbound"}}},"expect":{"error":"sessionMismatch"}},
+  {"request":{"version":1,"op":"server","generation":3,"expectedSessionId":"unbound","event":{"type":"session.created","session":{"id":"unbound"}}},"expect":{"connection":"closing","ignored":true,"effects":[]}}
+]

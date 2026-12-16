@@ -1,0 +1,81 @@
+{
+  "name": "Commands allowed at the approved target",
+  "source": "MacSessionProbe.checkReviewedTarget and Tests/NativeCommands target binding",
+  "steps": [
+    {
+      "request": {"op":"reviewPermits", "targetX":480, "targetY":337, "atTarget":false,
+                  "command":{"id":"move", "type":"computer.move", "fields":{"x":{"absolute":480},"y":{"absolute":337}}}},
+      "expect": {"ok":true}
+    },
+    {
+      "request": {"op":"reviewPermits", "targetX":480, "targetY":337, "atTarget":true,
+                  "command":{"id":"other-x", "type":"computer.move", "fields":{"x":{"absolute":481},"y":{"absolute":337}}}},
+      "expect": {"ok":false}
+    },
+    {
+      "request": {"op":"reviewPermits", "targetX":480, "targetY":337, "atTarget":true,
+                  "command":{"id":"other-y", "type":"computer.move", "fields":{"x":{"absolute":480},"y":{"absolute":336}}}},
+      "expect": {"ok":false}
+    },
+    {
+      "request": {"op":"reviewPermits", "targetX":480, "targetY":337, "atTarget":true,
+                  "command":{"id":"relative", "type":"computer.move", "fields":{"x":{"relative":0},"y":{"absolute":337}}}},
+      "expect": {"ok":false}
+    },
+    {
+      "request": {"op":"reviewPermits", "targetX":480, "targetY":337, "atTarget":true,
+                  "command":{"id":"ambiguous", "type":"computer.move", "fields":{"x":{"absolute":480},"y":{"absolute":337,"relative":0}}}},
+      "expect": {"ok":false}
+    },
+    {
+      "request": {"op":"reviewPermits", "targetX":0, "targetY":0, "atTarget":true,
+                  "command":{"id":"click", "type":"computer.click", "fields":{}}},
+      "expect": {"ok":true}
+    },
+    {
+      "request": {"op":"reviewPermits", "targetX":0, "targetY":0, "atTarget":false,
+                  "command":{"id":"unbound", "type":"computer.click", "fields":{}}},
+      "expect": {"ok":false}
+    },
+    {
+      "request": {"op":"reviewPermits", "targetX":20, "targetY":10, "atTarget":true,
+                  "command":{"id":"drag", "type":"computer.drag", "fields":{}}},
+      "expect": {"ok":true}
+    },
+    {
+      "request": {"op":"reviewPermits", "targetX":20, "targetY":10, "atTarget":false,
+                  "command":{"id":"redirect", "type":"computer.drag", "fields":{}}},
+      "expect": {"ok":false}
+    },
+    {
+      "request": {"op":"reviewPermits", "targetX":20, "targetY":10, "atTarget":false,
+                  "command":{"id":"wait", "type":"computer.wait", "fields":{"timestamp":1}}},
+      "expect": {"ok":true}
+    },
+    {
+      "request": {"op":"reviewPermits", "targetX":20, "targetY":10, "atTarget":false,
+                  "command":{"id":"sleep", "type":"computer.sleep", "fields":{"ms":50}}},
+      "expect": {"ok":true}
+    },
+    {
+      "request": {"op":"reviewPermits", "targetX":20, "targetY":10, "atTarget":true,
+                  "command":{"id":"press", "type":"computer.press", "fields":{"key":"enter"}}},
+      "expect": {"ok":false}
+    },
+    {
+      "request": {"op":"reviewPermits", "targetX":20, "targetY":10, "atTarget":true,
+                  "command":{"id":"stale", "type":"computer.click", "fields":{}, "invalidCapture":true}},
+      "expect": {"ok":false}
+    },
+    {
+      "request": {"op":"reviewPermits", "targetX":-1, "targetY":10, "atTarget":true,
+                  "command":{"id":"invalid-target", "type":"computer.click", "fields":{}}},
+      "expect": {"ok":false}
+    },
+    {
+      "request": {"op":"reviewPermits", "targetX":20, "targetY":10,
+                  "command":{"id":"missing-position", "type":"computer.click", "fields":{}}},
+      "expect": {"error":"badRequest"}
+    }
+  ]
+}

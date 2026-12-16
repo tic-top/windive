@@ -1,0 +1,51 @@
+import CoreGraphics
+import Foundation
+import SkydiveCore
+
+struct RealtimeEventBuffer {
+    private var events: [[String: Any]] = []
+    private var byteCount = 0
+
+    mutating func append(_ event: [String: Any], bytes: Int) throws {
+        guard events.count < 256, bytes <= 2_097_152 - byteCount else {
+            throw OpenSkydiveError.message("采屏就绪前收到过多会话事件，已断开。")
+        }
+        byteCount += bytes
+        events.append(event)
+    }
+
+    mutating func drain() -> [[String: Any]] {
+        defer { self = Self() }
+        return events
+    }
+}
+
+/// 缩略图预看与切屏。状态机在共享 core（`skydive_display_route`），Windows 用同一实现。
+struct DisplayPointer {
+    enum Destination: Equatable {
+        case input, preview, select(CGDirectDisplayID)
+    }
+
+    private var preview = SkydiveDisplayPreview()
+    var isPreviewing: Bool { preview.active != 0 }
+
+    mutating func route(_ command: RealtimeCommand, layout: MultiDisplayLayout?,
+                        pointer: (x: Int, y: Int), holding: Bool) throws -> Destination {
+        guard let layout else {
+            preview = SkydiveDisplayPreview()
+            return .input
+        }
+        let origin = isPreviewing ? (Int(preview.x), Int(preview.y)) : pointer
+        let intent = try CommandCore.displayIntent(command, pointer: origin)
+        let result = layout.route(&preview, command: intent.command, x: intent.x, y: intent.y,
+                                  absolute: intent.absolute, holding: holding)
+        switch result.code {
+        case 0: return .input
+        case 1: return .preview
+        case 2:
+            guard let id = result.selected else { throw command.unsupported }
+            return .select(id)
+        default: throw command.unsupported
+        }
+    }
+}

@@ -1,0 +1,457 @@
+{
+ "name": "tasks",
+ "source": "RealtimeHistory.swift probeTasks",
+ "let": {
+  "active": {
+   "id": 1,
+   "title": "First",
+   "state": "active",
+   "hidden": false
+  },
+  "queued": {
+   "id": 2,
+   "title": "Second",
+   "state": "queued",
+   "hidden": false
+  },
+  "hidden": {
+   "id": 3,
+   "title": "Third",
+   "state": "active",
+   "hidden": true
+  }
+ },
+ "steps": [
+  {
+   "op": "new",
+   "as": "h"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 1,
+   "result": false
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "tasks"
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 1,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 1,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.dismiss",
+   "task_id": 99,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 2,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 1,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.dismiss",
+   "task_id": 2,
+   "result": true
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.dismiss",
+   "task_id": 2,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 1,
+   "result": false
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "probe-0",
+     "base_revision": 0,
+     "upsert_tasks": [
+      {
+       "$let": "active"
+      },
+      {
+       "$let": "queued"
+      },
+      {
+       "$let": "hidden"
+      }
+     ],
+     "delete_task_ids": []
+    }
+   },
+   "replies": [],
+   "issue": null
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 0,
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": -1,
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": true,
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 2.000001,
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 1.5,
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": "1",
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.dismiss",
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.dismiss",
+   "task_id": 0,
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.dismiss",
+   "task_id": -1,
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.dismiss",
+   "task_id": true,
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.dismiss",
+   "task_id": 1.5,
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.dismiss",
+   "task_id": "1",
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 0,
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": -1,
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": true,
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 1.5,
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": "1",
+   "error": "unsupportedCommand"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 99,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 3,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.dismiss",
+   "task_id": 3,
+   "result": false
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "task_states": [
+    "active",
+    "queued"
+   ]
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 2,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 1,
+   "result": false
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "task_states": [
+    "done",
+    "active"
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "probe-0",
+     "base_revision": 0,
+     "upsert_tasks": [
+      {
+       "$let": "active"
+      },
+      {
+       "$let": "queued"
+      },
+      {
+       "$let": "hidden"
+      }
+     ],
+     "delete_task_ids": []
+    }
+   },
+   "replies": [],
+   "issue": null
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 2,
+   "result": true
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 2,
+   "result": false
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "probe-1",
+     "base_revision": 1,
+     "upsert_tasks": [
+      {
+       "$let": "active"
+      },
+      {
+       "$let": "queued"
+      }
+     ],
+     "delete_task_ids": []
+    }
+   },
+   "replies": [],
+   "issue": null
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 2,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.dismiss",
+   "task_id": 1,
+   "result": false
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": [
+    [
+     2,
+     "Second",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "probe-2",
+     "base_revision": 2,
+     "upsert_tasks": [
+      {
+       "$let": "active"
+      }
+     ],
+     "delete_task_ids": [
+      2
+     ]
+    }
+   },
+   "replies": [],
+   "issue": null
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 2,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.dismiss",
+   "task_id": 1.0,
+   "result": true
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": []
+  },
+  {
+   "op": "close",
+   "on": "h"
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 1,
+   "result": false
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": []
+  }
+ ]
+}

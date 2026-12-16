@@ -1,0 +1,127 @@
+{
+  "name": "batch-policy",
+  "source": "OpenSkydiveApp.swift commands and NativeCommands.Apply: preview visibility, review and inspection withdrawal",
+  "steps": [
+    {
+      "on": "drafts",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": []},
+        "updates": [{"op": "begin", "command_id": "typed", "command_type": "computer.text"}]},
+      "expect": {"ok": {"cancelReview": false, "reviewCancellation": null, "invalidateReview": false, "cancelInspection": false}, "state": {"previewCount": 1}}
+    },
+    {
+      "on": "drafts",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": false, "frame": true, "stale": []}, "updates": []},
+      "expect": {"state": {"previewCount": 0}}
+    },
+    {
+      "on": "drafts",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": false, "stale": []},
+        "updates": [{"op": "begin", "command_id": "no-frame", "command_type": "computer.text"}]},
+      "expect": {"state": {"previewCount": 0}}
+    },
+    {
+      "on": "drafts",
+      "request": {"op": "safety", "event": {"type": "computer.safety.started", "check_id": "pending"}},
+      "expect": {"state": {"checking": true}}
+    },
+    {
+      "on": "drafts",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": []},
+        "updates": [{"op": "begin", "command_id": "blocked", "command_type": "computer.text"}]},
+      "expect": {"state": {"previewCount": 0}}
+    },
+    {
+      "on": "review",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": [], "reviewing": false},
+        "updates": [
+          {"op": "ready", "command_id": "ask", "command": {"type": "computer.confirm"}},
+          {"op": "ready", "command_id": "early", "command": {"type": "computer.confirm.cancel"}}
+        ]},
+      "expect": {"ok": {"cancelReview": false, "reviewCancellation": null}}
+    },
+    {"on": "review", "request": {"op": "startNext"}, "expect": {"ok": {"id": "ask"}}},
+    {"on": "review", "request": {"op": "takeReviewCancellation"}, "expect": {"ok": {"id": "early"}}},
+    {
+      "on": "review",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": [], "reviewing": true},
+        "updates": [
+          {"op": "begin", "command_id": "hidden", "command_type": "computer.text"},
+          {"op": "ready", "command_id": "revoked", "command": {"type": "computer.confirm.cancel"}},
+          {"op": "cancelled", "command_id": "revoked"}
+        ]},
+      "expect": {"ok": {"cancelReview": false, "reviewCancellation": null}, "state": {"previewCount": 0}}
+    },
+    {
+      "on": "review",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": false, "frame": false, "stale": [], "reviewing": true},
+        "updates": [
+          {"op": "ready", "command_id": "bad", "command": {"type": "computer.confirm.cancel"}, "input_video_capture_ntp_ms": -1},
+          {"op": "ready", "command_id": "next", "command": {"type": "computer.confirm.cancel"}},
+          {"op": "ready", "command_id": "end", "command": {"type": "computer.stop"}}
+        ]},
+      "expect": {"ok": {"cancelReview": true, "reviewCancellation": {"id": "bad", "invalidCapture": true}}, "state": {"hasStop": true}}
+    },
+    {"on": "review", "request": {"op": "takeReviewCancellation"}, "expect": {"ok": {"id": "next"}}},
+    {"on": "review", "request": {"op": "takeReviewCancellation"}, "expect": {"ok": null}},
+    {
+      "on": "withdrawal",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": []},
+        "updates": [{"op": "ready", "command_id": "ask", "command": {"type": "computer.confirm"}}]},
+      "expect": {"ok": {"cancelReview": false}}
+    },
+    {"on": "withdrawal", "request": {"op": "startNext"}, "expect": {"ok": {"id": "ask"}}},
+    {
+      "on": "withdrawal",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": [], "reviewing": true},
+        "updates": [{"op": "cancelled", "command_id": "ask"}]},
+      "expect": {"ok": {"cancelReview": true, "cancelActive": true, "invalidatePointer": true, "reviewCancellation": null}}
+    },
+    {
+      "on": "withdrawal",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": [], "reviewing": true},
+        "updates": [{"op": "cancelled", "command_id": "ask"}]},
+      "expect": {"ok": {"cancelReview": false, "cancelActive": false}}
+    },
+    {
+      "on": "stop",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": [], "reviewing": true},
+        "updates": [{"op": "ready", "command_id": "end", "command": {"type": "computer.hangup"}}]},
+      "expect": {"ok": {"cancelReview": true, "invalidateReview": false, "reviewCancellation": null}}
+    },
+    {
+      "on": "approved",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": [], "reviewed": true}, "updates": []},
+      "expect": {"ok": {"invalidateReview": false}}
+    },
+    {
+      "on": "approved",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": ["late"], "reviewed": true},
+        "updates": [{"op": "ready", "command_id": "late", "command": {"type": "computer.text"}}]},
+      "expect": {"ok": {"invalidateReview": true, "invalidatePointer": false, "skipped": [{"id": "late"}]}}
+    },
+    {
+      "on": "approved",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": [], "reviewed": true},
+        "updates": [{"op": "ready", "command_id": "end", "command": {"type": "computer.stop"}}]},
+      "expect": {"ok": {"invalidateReview": true, "cancelReview": false, "skipped": []}}
+    },
+    {
+      "on": "inspection",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": [], "inspectionID": "detail"},
+        "updates": [{"op": "cancelled", "command_id": "unrelated"}]},
+      "expect": {"ok": {"cancelInspection": false}}
+    },
+    {
+      "on": "inspection",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": [], "inspectionID": "detail"},
+        "updates": [{"op": "cancelled", "command_id": "detail"}]},
+      "expect": {"ok": {"cancelInspection": true, "cancelActive": false}}
+    },
+    {
+      "on": "invalid",
+      "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": [], "reviewing": "yes"},
+        "updates": [{"op": "ready", "command_id": "ignored", "command": {"type": "computer.stop"}}]},
+      "expect": {"error": "badRequest", "state": {"empty": true}}
+    }
+  ]
+}

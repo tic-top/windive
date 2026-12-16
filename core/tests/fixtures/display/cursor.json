@@ -1,0 +1,8 @@
+{"name": "cursor", "source": "RealtimeCursorCompositor arrow placement (src/display/mod.rs cursor_rect): hotspot, negative origin, per-axis scale, half-away rounding, bottom-left and top-left origins",
+ "steps": [
+  {"request": {"op": "cursorRect", "pointer": [10, 60], "bounds": [-100, 50, 200, 100], "frame": [400, 300], "arrow": [17, 23], "hotspot": [4, 4]}, "expect": {"ok": [212, 213, 34, 69]}},
+  {"request": {"op": "cursorRect", "pointer": [10, 60], "bounds": [-100, 50, 200, 100], "frame": [400, 300], "arrow": [17, 23], "hotspot": [4, 4], "topLeft": true}, "expect": {"ok": [212, 18, 34, 69]}},
+  {"request": {"op": "cursorRect", "pointer": [-100, 149.5], "bounds": [-100, 50, 200, 100], "frame": [400, 300], "arrow": [17, 23], "hotspot": [1, 0]}, "expect": {"ok": [-2, -68, 34, 69]}},
+  {"request": {"op": "cursorRect", "pointer": [100, 60], "bounds": [-100, 50, 200, 100], "frame": [400, 300], "arrow": [17, 23], "hotspot": [4, 4]}, "expect": {"ok": null}},
+  {"request": {"op": "cursorRect", "pointer": [0, 60], "bounds": [-100, 50, 0, 100], "frame": [400, 300], "arrow": [17, 23], "hotspot": [4, 4]}, "expect": {"ok": null}}
+ ]}

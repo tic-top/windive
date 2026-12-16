@@ -1,0 +1,262 @@
+{
+ "name": "probe",
+ "source": "Sources/OpenSkydive/RealtimeSessionInfo.swift probe() before batch 4",
+ "steps": [
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "tool.call",
+     "call_id": "example"
+    }
+   },
+   "response": {
+    "ok": {
+     "type": "tool.result.submit",
+     "call_id": "example",
+     "status": "failed",
+     "output": "Tool not declared by Skydive."
+    },
+    "state": {
+     "label": null,
+     "windowIndex": null,
+     "totals": null
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "tool.call",
+     "call_id": "example"
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": null,
+     "totals": null
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "tool.call"
+    }
+   },
+   "response": {
+    "error": "invalidIdentifier",
+    "state": {
+     "label": null,
+     "windowIndex": null,
+     "totals": null
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "session.created",
+     "session": {
+      "window_index": 4
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 4,
+     "totals": null
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "computer.label.updated",
+     "label_id": "now",
+     "title": " Test "
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": "Test",
+     "windowIndex": 4,
+     "totals": null
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "computer.label.updated",
+     "label_id": "old",
+     "title": ""
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": "Test",
+     "windowIndex": 4,
+     "totals": null
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "computer.label.updated",
+     "label_id": "now"
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": "Test",
+     "windowIndex": 4,
+     "totals": null
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "telemetry.frame",
+     "frame_id": 12,
+     "metrics": {},
+     "frame_token_totals": {
+      "input_tokens": 12,
+      "output_tokens": 1
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": "Test",
+     "windowIndex": 4,
+     "totals": {
+      "input": 12,
+      "output": 1
+     }
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "telemetry.frame",
+     "frame_id": 11,
+     "metrics": {},
+     "frame_token_totals": {
+      "input_tokens": 11,
+      "output_tokens": 1
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": "Test",
+     "windowIndex": 4,
+     "totals": {
+      "input": 12,
+      "output": 1
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "totals",
+    "value": {
+     "input_tokens": true,
+     "output_tokens": 0
+    }
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "totals",
+    "value": {
+     "input_tokens": 3,
+     "output_tokens": 0
+    }
+   },
+   "response": {
+    "ok": {
+     "input": 3,
+     "output": 0
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "session.closed",
+     "frame_token_totals": {
+      "input_tokens": 14,
+      "output_tokens": 2
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": "Test",
+     "windowIndex": 4,
+     "totals": {
+      "input": 14,
+      "output": 2
+     }
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "state"
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": "Test",
+     "windowIndex": 4,
+     "totals": {
+      "input": 14,
+      "output": 2
+     }
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,28 @@
+[
+  {"request":{"version":1,"op":"start","voice":false},"expect":{"generation":1}},
+  {"request":{"version":1,"op":"server","generation":1,"expectedSessionId":"frames","event":{"type":"session.created","session":{"id":"frames"}}},"expect":{"connection":"ready"}},
+  {
+    "request":{"version":1,"op":"domain","generation":1,"domain":"commands","request":{"op":"captures","updates":[
+      {"op":"ready","command_id":"release","command":{"type":"computer.release"}},
+      {"op":"ready","command_id":"finish","command":{"type":"computer.task.finish"}},
+      {"op":"ready","command_id":"confirm","command":{"type":"computer.confirm"},"input_video_capture_ntp_ms":123},
+      {"op":"ready","command_id":"move","command":{"type":"computer.move"},"input_video_capture_ntp_ms":124}
+    ]}},
+    "expect":{"ok":[
+      {"id":"release","type":"computer.release","captureNTP":null,"invalidCapture":false,"needsFrame":false,"requireRecordedFrame":false},
+      {"id":"finish","type":"computer.task.finish","captureNTP":null,"invalidCapture":false,"needsFrame":false,"requireRecordedFrame":false},
+      {"id":"confirm","type":"computer.confirm","captureNTP":123,"invalidCapture":false,"needsFrame":true,"requireRecordedFrame":true},
+      {"id":"move","type":"computer.move","captureNTP":124,"invalidCapture":false,"needsFrame":true,"requireRecordedFrame":false}
+    ]}
+  },
+  {"request":{"version":1,"op":"execute","generation":1,"kind":"computer.release"},"expect":{"operation":1,"needsFrame":false,"requireRecordedFrame":false}},
+  {"request":{"version":1,"op":"complete","generation":1,"operation":1},"expect":{"execution":"idle"}},
+  {"request":{"version":1,"op":"execute","generation":1,"kind":"computer.task.finish"},"expect":{"operation":2,"needsFrame":false,"requireRecordedFrame":false}},
+  {"request":{"version":1,"op":"complete","generation":1,"operation":2},"expect":{"execution":"idle"}},
+  {"request":{"version":1,"op":"execute","generation":1,"kind":"computer.task.activate"},"expect":{"operation":3,"needsFrame":true,"requireRecordedFrame":false}},
+  {"request":{"version":1,"op":"complete","generation":1,"operation":3},"expect":{"execution":"idle"}},
+  {"request":{"version":1,"op":"execute","generation":1,"kind":"computer.confirm"},"expect":{"operation":4,"needsFrame":true,"requireRecordedFrame":true,"review":"pending"}},
+  {"request":{"version":1,"op":"interrupt","generation":1,"operation":4},"expect":{"execution":"idle","review":"none"}},
+  {"request":{"version":1,"op":"execute","generation":1,"kind":"computer.move"},"expect":{"operation":5,"needsFrame":true,"requireRecordedFrame":false}},
+  {"request":{"version":1,"op":"complete","generation":1,"operation":5},"expect":{"execution":"idle"}}
+]

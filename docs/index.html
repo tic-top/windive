@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#063d9a">
+  <title>Windive · Skydive on Windows and macOS</title>
+  <meta name="description" content="Windive (OpenSkydive) is an open-source Skydive client for Windows and macOS. Sign in to Codex once, then let it see your screen and work the mouse and keyboard for you.">
+  <meta property="og:title" content="Windive · Skydive on Windows and macOS">
+  <meta property="og:description" content="Sign in to Codex once, then run Skydive on Windows or macOS. Open source, Apache-2.0.">
+  <meta property="og:image" content="https://tic-top.github.io/windive/sky.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="page.js" defer></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="wing" viewBox="0 0 44 36">
+      <path fill="currentColor" d="M0 5h15L25 26 17 34ZM19 5h8l3 8-4 8ZM31 5h13L32 16Z"/>
+    </symbol>
+    <symbol id="arrow" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12h16m-7-7 7 7-7 7"/>
+    </symbol>
+    <symbol id="download" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>
+    </symbol>
+    <symbol id="github" viewBox="0 0 16 16">
+      <path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+    </symbol>
+  </svg>
+
+  <header id="top">
+    <nav class="wrap" aria-label="Main">
+      <a href="#top" class="brand"><svg><use href="#wing"/></svg>Windive</a>
+      <div class="links">
+        <a href="#how">How it works</a><a href="#features">Features</a><a href="#source">Open source</a><a href="#faq">FAQ</a>
+      </div>
+      <a class="github" href="https://github.com/tic-top/windive">GitHub <svg><use href="#arrow"/></svg></a>
+    </nav>
+    <div class="wrap intro">
+      <div class="label"><i></i> COMPUTER-USE AGENT &nbsp; / &nbsp; WINDOWS + macOS</div>
+      <h1>Windive</h1>
+      <p>Skydive, now on Windows. And on your Mac.<br>Sign in to Codex once, then just ask.</p>
+      <div class="actions">
+        <a class="primary" href="https://github.com/tic-top/windive/releases/latest"><svg><use href="#download"/></svg>Download</a>
+        <a class="secondary" href="https://github.com/tic-top/windive"><svg><use href="#github"/></svg>View on GitHub</a>
+      </div>
+    </div>
+    <div class="reticle" aria-hidden="true">
+      <span>01 / TRACK</span><b></b><b></b><b></b><b></b>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section id="how" class="card wide">
+      <div class="label">01 &nbsp; / &nbsp; HOW IT WORKS</div>
+      <h2>Three steps, no API key.</h2>
+      <p>Skydive is a computer-use agent: it watches your screen and moves the mouse and keyboard to finish a task. Windive (OpenSkydive) brings it to Windows and macOS, using the ChatGPT sign-in you already have in Codex.</p>
+      <ol class="steps">
+        <li>
+          <span class="num">01</span>
+          <h3>Sign in to Codex</h3>
+          <p>Install Codex and sign in with ChatGPT. On Windows, use the Codex app or the Codex CLI. On macOS, use the ChatGPT desktop app, which ships with Codex.</p>
+        </li>
+        <li>
+          <span class="num">02</span>
+          <h3>Download Windive</h3>
+          <p>Get the Windows or macOS build from the <a href="https://github.com/tic-top/windive/releases/latest">latest release</a> and open it. A short setup walks you through the shortcut and the microphone.</p>
+        </li>
+        <li>
+          <span class="num">03</span>
+          <h3>Press the shortcut and ask</h3>
+          <p>Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> on Windows or <kbd>⌃</kbd> <kbd>Space</kbd> on macOS, then type or speak a task.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section id="platforms" class="card wide">
+      <div class="label">02 &nbsp; / &nbsp; SAME APP, TWO PLATFORMS</div>
+      <h2>One experience on Windows and macOS.</h2>
+      <p>Real screenshots of both clients. Both follow the original Mac Skydive step for step.</p>
+      <div class="options" role="group" aria-label="Choose a screen">
+        <button aria-pressed="true" aria-controls="shot-setup">Setup</button>
+        <button aria-pressed="false" aria-controls="shot-ask">Ask</button>
+        <button aria-pressed="false" aria-controls="shot-working">Working</button>
+        <button aria-pressed="false" aria-controls="shot-confirm">Confirm</button>
+      </div>
+      <div class="shots" id="shot-setup">
+        <figure><figcaption>macOS</figcaption><div><img src="img/macos-setup-shortcut.jpg" width="640" height="640" alt="macOS setup: Press Control-Space to open Skydive"></div></figure>
+        <figure><figcaption>Windows</figcaption><div><img src="ui-snapshots/windows/setup-shortcut.png" width="904" height="947" alt="Windows setup: Press Ctrl+Alt+Space to open Skydive"></div></figure>
+      </div>
+      <div class="shots" id="shot-ask" hidden>
+        <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/composer-typing.png" loading="lazy" width="1018" height="232" alt="macOS composer with a typed task"></div></figure>
+        <figure><figcaption>Windows</figcaption><div><img src="ui-snapshots/windows/composer-typing.png" loading="lazy" width="1144" height="347" alt="Windows control window with a typed task, a display picker, Send and Speak to Skydive"></div></figure>
+      </div>
+      <div class="shots" id="shot-working" hidden>
+        <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/composer-working.png" loading="lazy" width="1018" height="308" alt="macOS composer collapsed to Working, with a stop button"></div></figure>
+        <figure><figcaption>Windows</figcaption><div><img src="ui-snapshots/windows/composer-working.png" loading="lazy" width="1144" height="347" alt="Windows control window while working: sharing display 1, press Esc twice to stop"></div></figure>
+      </div>
+      <div class="shots" id="shot-confirm" hidden>
+        <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/confirmation.png" loading="lazy" width="816" height="468" alt="macOS confirmation: Allow this action once? Send message"></div></figure>
+        <figure><figcaption>Windows</figcaption><div><img src="ui-snapshots/windows/confirmation.png" loading="lazy" width="552" height="272" alt="Windows confirmation: Allow this action once? Send message"></div></figure>
+      </div>
+    </section>
+
+    <section id="features" class="card wide">
+      <div class="label">03 &nbsp; / &nbsp; FEATURES</div>
+      <h2>What it does.</h2>
+      <div class="features">
+        <div>
+          <h3>Sees your screen, uses your computer</h3>
+          <p>Your screen streams to Skydive as live video. The actions it sends back, such as clicks, typing, scrolling and drags, run on your machine with the real mouse and keyboard.</p>
+        </div>
+        <div>
+          <h3>Talk or type</h3>
+          <p>Type a task and press Enter, or click the microphone and speak. You can add to a task while it runs. The microphone stays off until you turn it on.</p>
+        </div>
+        <div>
+          <h3>Asks before risky steps</h3>
+          <p>Before something sensitive, Skydive marks the target with an orange ring and waits. Only <b>Allow once</b> lets it go ahead. Deny, or letting the timer run out, stops the task.</p>
+        </div>
+        <div>
+          <h3>Take over at any time</h3>
+          <p>Move the mouse, use the touchpad or press a key, and Skydive steps back. Press <kbd>Esc</kbd> twice to stop.</p>
+        </div>
+        <div>
+          <h3>Multiple displays</h3>
+          <p>Pick which display to share on Windows, or turn on <b>Share all displays</b> in Settings so Skydive can see every screen and switch between them.</p>
+        </div>
+        <div>
+          <h3>Keeps itself out of the video</h3>
+          <p>Windive's own windows, such as the composer and the confirmation, are left out of the shared video by default. Other apps on screen are still visible, so close anything private first.</p>
+        </div>
+        <div>
+          <h3>One shared Rust core</h3>
+          <p>Session handling, the command queue, takeover, frame pacing and settings live in one Rust core, so both clients behave the same. Each client is native: Swift on macOS, C# and C++ on Windows.</p>
+        </div>
+        <div>
+          <h3>Nothing to configure</h3>
+          <p>No API key and no server to run: Windive uses your Codex ChatGPT sign-in. Prompt history is off by default and, when on, stays in memory until you quit.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="source" class="card">
+      <div>
+        <div class="label">04 &nbsp; / &nbsp; OPEN SOURCE</div>
+        <h2>Read it, build it, improve it.</h2>
+        <p>Windive is open source under the <a class="source" href="https://github.com/tic-top/windive/blob/main/LICENSE">Apache-2.0 license</a>. Inside the code the app is still called OpenSkydive.</p>
+        <ul class="links-list">
+          <li><a href="https://github.com/tic-top/windive">Source on GitHub ↗</a></li>
+          <li><a href="https://github.com/tic-top/windive/blob/main/CONTRIBUTING.md">How to contribute ↗</a></li>
+          <li><a href="https://github.com/tic-top/windive/issues">Issues: bugs and questions ↗</a></li>
+          <li><a href="https://github.com/tic-top/windive/pulls">Pull requests ↗</a></li>
+        </ul>
+        <p class="fine">Building needs Rust and Node.js 20+. macOS: macOS 14+ and Xcode with the macOS 15 SDK. Windows: .NET 8 SDK, Windows SDK, C++/WinRT and Visual Studio 2022.</p>
+      </div>
+      <div class="terminal">
+        <div class="options" role="group" aria-label="Choose a platform">
+          <button aria-pressed="true" aria-controls="build-mac">macOS</button>
+          <button aria-pressed="false" aria-controls="build-windows">Windows</button>
+        </div>
+        <pre id="build-mac">git clone https://github.com/tic-top/windive.git
+cd windive
+./build.sh
+open dist/OpenSkydive.app</pre>
+        <pre id="build-windows" hidden>git clone https://github.com/tic-top/windive.git
+cd windive\Windows
+call BuildNative.cmd bin\native-x64
+bin\native-x64\OpenSkydive.exe</pre>
+        <div class="toolbar"><span id="hint">macOS · Terminal</span><button id="copy">Copy</button></div>
+      </div>
+    </section>
+
+    <section id="faq" class="card wide">
+      <div class="label">05 &nbsp; / &nbsp; FAQ</div>
+      <h2>Questions.</h2>
+      <div class="faq">
+        <details open>
+          <summary>Do I need an API key?</summary>
+          <p>No. Windive uses the ChatGPT sign-in of your Codex install. It asks the Codex login helper on your machine for the session, so there is nothing to paste in.</p>
+        </details>
+        <details>
+          <summary>Is my token sent anywhere else?</summary>
+          <p>No. The token goes only to the official Skydive endpoint, <code>chatgpt.com/realtime/sd</code>. Windive never reads a credential file: it asks the Codex helper, keeps the token in memory, and never sends it to any other address, including a custom server you point it at. Check it yourself in <a class="source" href="https://github.com/tic-top/windive/blob/main/Windows/ChatGPTSession.cs"><code>Windows/ChatGPTSession.cs</code></a> and <a class="source" href="https://github.com/tic-top/windive/blob/main/Sources/OpenSkydive/ChatGPTSession.swift"><code>Sources/OpenSkydive/ChatGPTSession.swift</code></a>.</p>
+        </details>
+        <details>
+          <summary>What leaves my computer?</summary>
+          <p>While a task runs: live video of the shared screen, your typed task, and microphone audio if voice is on. The actions themselves run locally. Anything on the shared screen can be seen, so hide private content before you start.</p>
+        </details>
+        <details>
+          <summary>Is this official?</summary>
+          <p>No. Windive is an independent community project. It is not made, endorsed or supported by OpenAI. It relies on an interface that is not public, so it may stop working if the service changes.</p>
+        </details>
+        <details>
+          <summary>Which OS versions are supported?</summary>
+          <p><b>Windows:</b> Windows 10 version 2004 (build 19041) or later, on a normal interactive desktop. The x64 build is the tested one. Live video uses the GPU's H.264 encoder (NVIDIA or AMD; Intel is untested), with no software fallback.</p>
+          <p><b>macOS:</b> macOS 14 Sonoma or later, on Apple silicon or Intel. Grant Screen Recording and Accessibility, plus Microphone for voice.</p>
+        </details>
+        <details>
+          <summary>How do I stop it?</summary>
+          <p>Press <kbd>Esc</kbd> twice, or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>.</kbd> on Windows and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>.</kbd> on macOS. Moving the mouse or pressing a key also interrupts it. Actions already done cannot be undone.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <a class="brand" href="#top"><svg><use href="#wing"/></svg>Windive</a>
+    <span>Windive (OpenSkydive) is an unofficial community project. It is not affiliated with or endorsed by OpenAI. Skydive, Codex and ChatGPT are trademarks of their respective owners.</span>
+    <a href="https://github.com/tic-top/windive">GitHub ↗</a>
+  </footer>
+</body>
+</html>

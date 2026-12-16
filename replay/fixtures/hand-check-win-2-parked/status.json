@@ -1,0 +1,296 @@
+{
+ "commands": [
+  {
+   "id": "cmd_hand_check_1_1",
+   "type": "computer.move",
+   "batch": 1,
+   "sentMs": 14700,
+   "target": "B1",
+   "resultMs": 15060,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_1_2",
+   "type": "computer.sleep",
+   "batch": 1,
+   "sentMs": 14700,
+   "target": null,
+   "resultMs": 15310,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_1_3",
+   "type": "computer.move",
+   "batch": 1,
+   "sentMs": 14700,
+   "target": "B2",
+   "resultMs": 15350,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_1_4",
+   "type": "computer.sleep",
+   "batch": 1,
+   "sentMs": 14700,
+   "target": null,
+   "resultMs": 15600,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_1_5",
+   "type": "computer.move",
+   "batch": 1,
+   "sentMs": 14700,
+   "target": "B3",
+   "resultMs": 15640,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_1_6",
+   "type": "computer.sleep",
+   "batch": 1,
+   "sentMs": 14700,
+   "target": null,
+   "resultMs": 15890,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_1_7",
+   "type": "computer.move",
+   "batch": 1,
+   "sentMs": 14700,
+   "target": "B4",
+   "resultMs": 16010,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_1_8",
+   "type": "computer.sleep",
+   "batch": 1,
+   "sentMs": 14700,
+   "target": null,
+   "resultMs": 16260,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_1_9",
+   "type": "computer.move",
+   "batch": 1,
+   "sentMs": 14700,
+   "target": "scroll",
+   "resultMs": 16360,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_1_10",
+   "type": "computer.scroll",
+   "batch": 1,
+   "sentMs": 14700,
+   "target": null,
+   "resultMs": 16420,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_1_11",
+   "type": "computer.sleep",
+   "batch": 1,
+   "sentMs": 14700,
+   "target": null,
+   "resultMs": 17940,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_1_12",
+   "type": "computer.move",
+   "batch": 1,
+   "sentMs": 14700,
+   "target": "Final",
+   "resultMs": 18045,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_1_13",
+   "type": "computer.sleep",
+   "batch": 1,
+   "sentMs": 14700,
+   "target": null,
+   "resultMs": 19545,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_2_14",
+   "type": "computer.move",
+   "batch": 2,
+   "sentMs": 23640,
+   "target": "T1",
+   "resultMs": 23800,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_2_15",
+   "type": "computer.sleep",
+   "batch": 2,
+   "sentMs": 23640,
+   "target": null,
+   "resultMs": 24725,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_2_16",
+   "type": "computer.move",
+   "batch": 2,
+   "sentMs": 23640,
+   "target": "T2",
+   "resultMs": 24800,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_2_17",
+   "type": "computer.sleep",
+   "batch": 2,
+   "sentMs": 23640,
+   "target": null,
+   "resultMs": 25700,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_2_18",
+   "type": "computer.move",
+   "batch": 2,
+   "sentMs": 23640,
+   "target": "T3",
+   "resultMs": 25760,
+   "status": "succeeded",
+   "code": null
+  },
+  {
+   "id": "cmd_hand_check_2_19",
+   "type": "computer.sleep",
+   "batch": 2,
+   "sentMs": 23640,
+   "target": null,
+   "resultMs": 26291,
+   "status": "skipped",
+   "code": "user_input"
+  },
+  {
+   "id": "cmd_hand_check_2_20",
+   "type": "computer.move",
+   "batch": 2,
+   "sentMs": 23640,
+   "target": "T4",
+   "resultMs": 26291,
+   "status": "skipped",
+   "code": "user_input"
+  },
+  {
+   "id": "cmd_hand_check_2_21",
+   "type": "computer.sleep",
+   "batch": 2,
+   "sentMs": 23640,
+   "target": null,
+   "resultMs": 26291,
+   "status": "skipped",
+   "code": "user_input"
+  },
+  {
+   "id": "cmd_hand_check_2_22",
+   "type": "computer.move",
+   "batch": 2,
+   "sentMs": 23640,
+   "target": "T5",
+   "resultMs": 26291,
+   "status": "skipped",
+   "code": "user_input"
+  },
+  {
+   "id": "cmd_hand_check_2_23",
+   "type": "computer.sleep",
+   "batch": 2,
+   "sentMs": 23640,
+   "target": null,
+   "resultMs": 26291,
+   "status": "skipped",
+   "code": "user_input"
+  },
+  {
+   "id": "cmd_hand_check_2_24",
+   "type": "computer.move",
+   "batch": 2,
+   "sentMs": 23640,
+   "target": "T6",
+   "resultMs": 26291,
+   "status": "skipped",
+   "code": "user_input"
+  },
+  {
+   "id": "cmd_hand_check_2_25",
+   "type": "computer.sleep",
+   "batch": 2,
+   "sentMs": 23640,
+   "target": null,
+   "resultMs": 26291,
+   "status": "skipped",
+   "code": "user_input"
+  },
+  {
+   "id": "cmd_hand_check_2_26",
+   "type": "computer.move",
+   "batch": 2,
+   "sentMs": 23640,
+   "target": "T7",
+   "resultMs": 26291,
+   "status": "skipped",
+   "code": "user_input"
+  },
+  {
+   "id": "cmd_hand_check_2_27",
+   "type": "computer.sleep",
+   "batch": 2,
+   "sentMs": 23640,
+   "target": null,
+   "resultMs": 26291,
+   "status": "skipped",
+   "code": "user_input"
+  },
+  {
+   "id": "cmd_hand_check_2_28",
+   "type": "computer.move",
+   "batch": 2,
+   "sentMs": 23640,
+   "target": "T8",
+   "resultMs": 26291,
+   "status": "skipped",
+   "code": "user_input"
+  }
+ ],
+ "nackMs": [
+  26291
+ ],
+ "batches": {
+  "1": {
+   "succeeded": 13
+  },
+  "2": {
+   "succeeded": 5,
+   "skipped:user_input": 10
+  }
+ }
+}

@@ -1,0 +1,1758 @@
+{
+ "name": "sizes",
+ "source": "RealtimeInspection.swift probe() and probeDisplays(); Tests/WindowsInspection size table; src/inspection/geometry.rs fit, stream_size and detail_size (bit for bit on every host)",
+ "steps": [
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1440,
+     900
+    ],
+    "native": [
+     2880,
+     1800
+    ]
+   },
+   "expect": {
+    "ok": [
+     1024,
+     640
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     1024,
+     640
+    ]
+   },
+   "expect": {
+    "ok": 640
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     1440,
+     900
+    ],
+    "native": [
+     2880,
+     1800
+    ]
+   },
+   "expect": {
+    "ok": [
+     1126,
+     704
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     900,
+     1440
+    ],
+    "native": [
+     1800,
+     2880
+    ]
+   },
+   "expect": {
+    "ok": [
+     640,
+     1024
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     640,
+     1024
+    ]
+   },
+   "expect": {
+    "ok": 640
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     900,
+     1440
+    ],
+    "native": [
+     1800,
+     2880
+    ]
+   },
+   "expect": {
+    "ok": [
+     704,
+     1126
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1512,
+     982
+    ],
+    "native": [
+     3024,
+     1964
+    ]
+   },
+   "expect": {
+    "ok": [
+     1024,
+     664
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     1024,
+     664
+    ]
+   },
+   "expect": {
+    "ok": 672
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     1512,
+     982
+    ],
+    "native": [
+     3024,
+     1964
+    ]
+   },
+   "expect": {
+    "ok": [
+     1182,
+     768
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     982,
+     1512
+    ],
+    "native": [
+     1964,
+     3024
+    ]
+   },
+   "expect": {
+    "ok": [
+     664,
+     1024
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     664,
+     1024
+    ]
+   },
+   "expect": {
+    "ok": 672
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     982,
+     1512
+    ],
+    "native": [
+     1964,
+     3024
+    ]
+   },
+   "expect": {
+    "ok": [
+     768,
+     1182
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     2560,
+     1440
+    ],
+    "native": [
+     5120,
+     2880
+    ]
+   },
+   "expect": {
+    "ok": [
+     1056,
+     594
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     1056,
+     594
+    ]
+   },
+   "expect": {
+    "ok": 627
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     2560,
+     1440
+    ],
+    "native": [
+     5120,
+     2880
+    ]
+   },
+   "expect": {
+    "ok": [
+     1920,
+     1080
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1440,
+     2560
+    ],
+    "native": [
+     2880,
+     5120
+    ]
+   },
+   "expect": {
+    "ok": [
+     594,
+     1056
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     594,
+     1056
+    ]
+   },
+   "expect": {
+    "ok": 627
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     1440,
+     2560
+    ],
+    "native": [
+     2880,
+     5120
+    ]
+   },
+   "expect": {
+    "ok": [
+     1080,
+     1920
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     3840,
+     2160
+    ],
+    "native": [
+     3840,
+     2160
+    ]
+   },
+   "expect": {
+    "ok": [
+     1152,
+     648
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     1152,
+     648
+    ]
+   },
+   "expect": {
+    "ok": 756
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     3840,
+     2160
+    ],
+    "native": [
+     3840,
+     2160
+    ]
+   },
+   "expect": {
+    "ok": [
+     1920,
+     1080
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     2160,
+     3840
+    ],
+    "native": [
+     2160,
+     3840
+    ]
+   },
+   "expect": {
+    "ok": [
+     648,
+     1152
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     648,
+     1152
+    ]
+   },
+   "expect": {
+    "ok": 756
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     2160,
+     3840
+    ],
+    "native": [
+     2160,
+     3840
+    ]
+   },
+   "expect": {
+    "ok": [
+     1080,
+     1920
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1024,
+     1024
+    ],
+    "native": [
+     1024,
+     1024
+    ]
+   },
+   "expect": {
+    "ok": [
+     864,
+     864
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     864,
+     864
+    ]
+   },
+   "expect": {
+    "ok": 729
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     1024,
+     1024
+    ],
+    "native": [
+     1024,
+     1024
+    ]
+   },
+   "expect": {
+    "ok": [
+     800,
+     800
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1024,
+     1024
+    ],
+    "native": [
+     1024,
+     1024
+    ]
+   },
+   "expect": {
+    "ok": [
+     864,
+     864
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     864,
+     864
+    ]
+   },
+   "expect": {
+    "ok": 729
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     1024,
+     1024
+    ],
+    "native": [
+     1024,
+     1024
+    ]
+   },
+   "expect": {
+    "ok": [
+     800,
+     800
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1024,
+     768
+    ],
+    "native": [
+     1024,
+     768
+    ]
+   },
+   "expect": {
+    "ok": [
+     1024,
+     768
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     1024,
+     768
+    ]
+   },
+   "expect": {
+    "ok": 768
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     1024,
+     768
+    ],
+    "native": [
+     1024,
+     768
+    ]
+   },
+   "expect": {
+    "ok": [
+     800,
+     600
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     768,
+     1024
+    ],
+    "native": [
+     768,
+     1024
+    ]
+   },
+   "expect": {
+    "ok": [
+     768,
+     1024
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     768,
+     1024
+    ]
+   },
+   "expect": {
+    "ok": 768
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     768,
+     1024
+    ],
+    "native": [
+     768,
+     1024
+    ]
+   },
+   "expect": {
+    "ok": [
+     600,
+     800
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1280,
+     720
+    ],
+    "native": [
+     2560,
+     1440
+    ]
+   },
+   "expect": {
+    "ok": [
+     1024,
+     576
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     1024,
+     576
+    ]
+   },
+   "expect": {
+    "ok": 576
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     1280,
+     720
+    ],
+    "native": [
+     2560,
+     1440
+    ]
+   },
+   "expect": {
+    "ok": [
+     1024,
+     576
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     720,
+     1280
+    ],
+    "native": [
+     1440,
+     2560
+    ]
+   },
+   "expect": {
+    "ok": [
+     576,
+     1024
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     576,
+     1024
+    ]
+   },
+   "expect": {
+    "ok": 576
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     720,
+     1280
+    ],
+    "native": [
+     1440,
+     2560
+    ]
+   },
+   "expect": {
+    "ok": [
+     576,
+     1024
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     800,
+     600
+    ],
+    "native": [
+     800,
+     600
+    ]
+   },
+   "expect": {
+    "ok": [
+     800,
+     600
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     800,
+     600
+    ]
+   },
+   "expect": {
+    "ok": 475
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     800,
+     600
+    ],
+    "native": [
+     800,
+     600
+    ]
+   },
+   "expect": {
+    "ok": [
+     640,
+     480
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     600,
+     800
+    ],
+    "native": [
+     600,
+     800
+    ]
+   },
+   "expect": {
+    "ok": [
+     600,
+     800
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     600,
+     800
+    ]
+   },
+   "expect": {
+    "ok": 475
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     600,
+     800
+    ],
+    "native": [
+     600,
+     800
+    ]
+   },
+   "expect": {
+    "ok": [
+     480,
+     640
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1920,
+     1080
+    ],
+    "native": [
+     1920,
+     1080
+    ]
+   },
+   "expect": {
+    "ok": [
+     1024,
+     576
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     1920,
+     1080
+    ],
+    "native": [
+     1920,
+     1080
+    ]
+   },
+   "expect": {
+    "ok": [
+     1504,
+     846
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1080,
+     1920
+    ],
+    "native": [
+     1080,
+     1920
+    ]
+   },
+   "expect": {
+    "ok": [
+     576,
+     1024
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     1080,
+     1920
+    ],
+    "native": [
+     1080,
+     1920
+    ]
+   },
+   "expect": {
+    "ok": [
+     846,
+     1504
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     2560,
+     1440
+    ],
+    "native": [
+     2560,
+     1440
+    ]
+   },
+   "expect": {
+    "ok": [
+     1056,
+     594
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     2560,
+     1440
+    ],
+    "native": [
+     2560,
+     1440
+    ]
+   },
+   "expect": {
+    "ok": [
+     1920,
+     1080
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1440,
+     2560
+    ],
+    "native": [
+     1440,
+     2560
+    ]
+   },
+   "expect": {
+    "ok": [
+     594,
+     1056
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     1440,
+     2560
+    ],
+    "native": [
+     1440,
+     2560
+    ]
+   },
+   "expect": {
+    "ok": [
+     1080,
+     1920
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     3840,
+     2160
+    ],
+    "native": [
+     3840,
+     2160
+    ]
+   },
+   "expect": {
+    "ok": [
+     1152,
+     648
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     3840,
+     2160
+    ],
+    "native": [
+     3840,
+     2160
+    ]
+   },
+   "expect": {
+    "ok": [
+     1920,
+     1080
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     2160,
+     3840
+    ],
+    "native": [
+     2160,
+     3840
+    ]
+   },
+   "expect": {
+    "ok": [
+     648,
+     1152
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     2160,
+     3840
+    ],
+    "native": [
+     2160,
+     3840
+    ]
+   },
+   "expect": {
+    "ok": [
+     1080,
+     1920
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1024,
+     1024
+    ],
+    "native": [
+     1024,
+     1024
+    ]
+   },
+   "expect": {
+    "ok": [
+     864,
+     864
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     1024,
+     1024
+    ],
+    "native": [
+     1024,
+     1024
+    ]
+   },
+   "expect": {
+    "ok": [
+     800,
+     800
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1024,
+     1024
+    ],
+    "native": [
+     1024,
+     1024
+    ]
+   },
+   "expect": {
+    "ok": [
+     864,
+     864
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     1024,
+     1024
+    ],
+    "native": [
+     1024,
+     1024
+    ]
+   },
+   "expect": {
+    "ok": [
+     800,
+     800
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     800,
+     600
+    ],
+    "native": [
+     800,
+     600
+    ]
+   },
+   "expect": {
+    "ok": [
+     800,
+     600
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     800,
+     600
+    ],
+    "native": [
+     800,
+     600
+    ]
+   },
+   "expect": {
+    "ok": [
+     640,
+     480
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     600,
+     800
+    ],
+    "native": [
+     600,
+     800
+    ]
+   },
+   "expect": {
+    "ok": [
+     600,
+     800
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     600,
+     800
+    ],
+    "native": [
+     600,
+     800
+    ]
+   },
+   "expect": {
+    "ok": [
+     480,
+     640
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     510,
+     280
+    ],
+    "native": [
+     510,
+     280
+    ],
+    "strip": 112
+   },
+   "expect": {
+    "ok": [
+     510,
+     280
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     510,
+     280
+    ],
+    "extra": [
+     112,
+     0
+    ]
+   },
+   "expect": {
+    "ok": 180
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     280,
+     510
+    ],
+    "native": [
+     280,
+     510
+    ],
+    "strip": 112
+   },
+   "expect": {
+    "ok": [
+     280,
+     510
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     280,
+     510
+    ],
+    "extra": [
+     0,
+     112
+    ]
+   },
+   "expect": {
+    "ok": 180
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     512,
+     288
+    ],
+    "native": [
+     512,
+     288
+    ],
+    "strip": 112
+   },
+   "expect": {
+    "ok": [
+     432,
+     244
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     432,
+     244
+    ],
+    "extra": [
+     112,
+     0
+    ]
+   },
+   "expect": {
+    "ok": 136
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     288,
+     512
+    ],
+    "native": [
+     288,
+     512
+    ],
+    "strip": 112
+   },
+   "expect": {
+    "ok": [
+     244,
+     432
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     244,
+     432
+    ],
+    "extra": [
+     0,
+     112
+    ]
+   },
+   "expect": {
+    "ok": 136
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1280,
+     1200
+    ],
+    "native": [
+     2560,
+     2400
+    ],
+    "strip": 112
+   },
+   "expect": {
+    "ok": [
+     848,
+     796
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     848,
+     796
+    ],
+    "extra": [
+     112,
+     0
+    ]
+   },
+   "expect": {
+    "ok": 750
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1200,
+     1280
+    ],
+    "native": [
+     2400,
+     2560
+    ],
+    "strip": 112
+   },
+   "expect": {
+    "ok": [
+     796,
+     848
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     796,
+     848
+    ],
+    "extra": [
+     0,
+     112
+    ]
+   },
+   "expect": {
+    "ok": 750
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     2560,
+     1440
+    ],
+    "native": [
+     5120,
+     2880
+    ],
+    "strip": 112
+   },
+   "expect": {
+    "ok": [
+     1072,
+     604
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     1072,
+     604
+    ],
+    "extra": [
+     112,
+     0
+    ]
+   },
+   "expect": {
+    "ok": 703
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1440,
+     2560
+    ],
+    "native": [
+     2880,
+     5120
+    ],
+    "strip": 112
+   },
+   "expect": {
+    "ok": [
+     604,
+     1072
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     604,
+     1072
+    ],
+    "extra": [
+     0,
+     112
+    ]
+   },
+   "expect": {
+    "ok": 703
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     3840,
+     2160
+    ],
+    "native": [
+     3840,
+     2160
+    ],
+    "strip": 112
+   },
+   "expect": {
+    "ok": [
+     1104,
+     622
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     1104,
+     622
+    ],
+    "extra": [
+     112,
+     0
+    ]
+   },
+   "expect": {
+    "ok": 760
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     2160,
+     3840
+    ],
+    "native": [
+     2160,
+     3840
+    ],
+    "strip": 112
+   },
+   "expect": {
+    "ok": [
+     622,
+     1104
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "blocks",
+    "size": [
+     622,
+     1104
+    ],
+    "extra": [
+     0,
+     112
+    ]
+   },
+   "expect": {
+    "ok": 760
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1440,
+     900
+    ],
+    "native": [
+     2880,
+     1800
+    ],
+    "strip": 112
+   },
+   "expect": {
+    "ok": [
+     944,
+     590
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     900,
+     1600
+    ],
+    "native": [
+     1800,
+     3200
+    ],
+    "strip": 112
+   },
+   "expect": {
+    "ok": [
+     532,
+     944
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1440,
+     1440
+    ],
+    "native": [
+     2880,
+     2880
+    ],
+    "strip": 112
+   },
+   "expect": {
+    "ok": [
+     816,
+     816
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     1024,
+     1024
+    ],
+    "native": [
+     2048,
+     2048
+    ],
+    "strip": 112
+   },
+   "expect": {
+    "ok": [
+     816,
+     816
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     0,
+     0
+    ],
+    "native": [
+     640,
+     360
+    ]
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": [
+     640,
+     360
+    ],
+    "native": [
+     640,
+     360
+    ],
+    "strip": 257
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     2560,
+     1440
+    ],
+    "native": [
+     5120,
+     2880
+    ]
+   },
+   "expect": {
+    "ok": [
+     1920,
+     1080
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     1080,
+     1920
+    ],
+    "native": [
+     1080,
+     1920
+    ]
+   },
+   "expect": {
+    "ok": [
+     846,
+     1504
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "detailSize",
+    "points": [
+     0,
+     0
+    ],
+    "native": [
+     640,
+     360
+    ]
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "request": {
+    "op": "fit",
+    "native": [
+     1,
+     100
+    ],
+    "budget": 768
+   },
+   "expect": {
+    "ok": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "fit",
+    "native": [
+     640,
+     360
+    ],
+    "budget": 0
+   },
+   "expect": {
+    "ok": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "videoSize",
+    "points": "wide",
+    "native": [
+     640,
+     360
+    ]
+   },
+   "expect": {
+    "error": "badRequest"
+   }
+  }
+ ]
+}

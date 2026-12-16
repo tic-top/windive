@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "function": "skydive_frame_prefix_offset",
+  "cases": [
+    {"label": "empty buffer", "unit": "", "offset": 0},
+    {"label": "4-byte AUD, then 4-byte IDR slice (Media Foundation delta)", "unit": "00000001 09f0 00000001 6588", "offset": 6},
+    {"label": "4-byte AUD, then SPS, PPS and IDR (Media Foundation key frame)", "unit": "00000001 0910 00000001 6742c01f 00000001 68ce3c80 00000001 65888400", "offset": 6},
+    {"label": "4-byte AUD, then 3-byte non-IDR slice", "unit": "00000001 0930 000001 4188", "offset": 6},
+    {"label": "3-byte AUD, then 3-byte non-IDR slice", "unit": "000001 0910 000001 4188", "offset": 5},
+    {"label": "3-byte AUD, then 4-byte SPS", "unit": "000001 09f0 00000001 6742", "offset": 5},
+    {"label": "AUD with a trailing zero byte, then 4-byte start code", "unit": "00000001 09f0 00 00000001 6588", "offset": 7},
+    {"label": "leading zero bytes before the AUD start code", "unit": "0000000001 09f0 00000001 6588", "offset": 7},
+    {"label": "no AUD, 4-byte SPS first (VideoToolbox key frame)", "unit": "00000001 6742c01f 00000001 68ce3c80 00000001 6588", "offset": 0},
+    {"label": "no AUD, 4-byte non-IDR slice (VideoToolbox delta)", "unit": "00000001 419a", "offset": 0},
+    {"label": "no AUD, 3-byte slice", "unit": "000001 0188", "offset": 0},
+    {"label": "no AUD, SEI first", "unit": "00000001 0605 00000001 6588", "offset": 0},
+    {"label": "AUD type later in the unit is not a leading AUD", "unit": "00000001 4188 00000001 09f0", "offset": 0},
+    {"label": "no start code at byte 0", "unit": "09f0 00000001 6588", "offset": 0},
+    {"label": "start code without a NAL header", "unit": "00000001", "offset": 0},
+    {"label": "AUD only, 4-byte start code", "unit": "00000001 09f0", "offset": -1},
+    {"label": "AUD only, 3-byte start code", "unit": "000001 0910", "offset": -1},
+    {"label": "AUD header without payload", "unit": "00000001 09", "offset": -1},
+    {"label": "AUD followed by trailing zero bytes only", "unit": "00000001 09f0 0000", "offset": -1},
+    {"label": "AUD followed by a start code without a NAL header", "unit": "00000001 09f0 000001", "offset": -1}
+  ]
+}

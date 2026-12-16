@@ -1,0 +1,13 @@
+{
+  "name": "openskydive-replay",
+  "private": true,
+  "description": "Replay a recorded /realtime/sd session to OpenSkydive clients and compare the traces",
+  "type": "module",
+  "scripts": {
+    "gateway": "node gateway.mjs",
+    "compare": "node compare.mjs"
+  },
+  "dependencies": {
+    "werift": "0.29.3"
+  }
+}

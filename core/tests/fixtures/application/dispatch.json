@@ -1,0 +1,22 @@
+[
+  {"request":{"version":1,"op":"start","voice":false},"expect":{"generation":1}},
+  {"request":{"version":1,"op":"server","generation":1,"expectedSessionId":"dispatch","event":{"type":"session.created","session":{"id":"dispatch"}}},"expect":{"connection":"ready"}},
+  {"request":{"version":1,"op":"server","generation":1,"event":{"type":"computer.safety.started","check_id":"one"}},"expect":{"checking":true}},
+  {"request":{"version":1,"op":"execute","generation":1,"kind":"computer.click"},"expect":{"ignored":true,"execution":"idle"}},
+  {"request":{"version":1,"op":"server","generation":1,"event":{"type":"computer.safety.finished","check_id":"one","outcome":"allowed"}},"expect":{"checking":false,"safetyFailure":null}},
+  {"request":{"version":1,"op":"execute","generation":1,"kind":"computer.hold"},"expect":{"operation":1}},
+  {"request":{"version":1,"op":"performed","generation":1,"operation":1,"holding":true,"routed":false,"finished":false},"expect":{"execution":"executing","markFrame":false}},
+  {"request":{"version":1,"op":"performed","generation":1,"operation":1,"holding":false,"routed":false,"finished":false},"expect":{"execution":"executing","ignored":true,"markFrame":false}},
+  {"request":{"version":1,"op":"complete","generation":1,"operation":1},"expect":{"execution":"idle","action":null}},
+  {"request":{"version":1,"op":"execute","generation":1,"kind":"computer.click"},"expect":{"operation":2}},
+  {"request":{"version":1,"op":"performed","generation":1,"operation":2,"holding":false,"routed":true,"finished":false},"expect":{"execution":"executing","markFrame":false}},
+  {"request":{"version":1,"op":"complete","generation":1,"operation":2},"expect":{"execution":"idle"}},
+  {"request":{"version":1,"op":"execute","generation":1,"kind":"computer.task.finish"},"expect":{"operation":3,"action":"task"}},
+  {"request":{"version":1,"op":"performed","generation":1,"operation":3,"holding":false,"routed":false,"finished":true},"expect":{"finishTask":true}},
+  {"request":{"version":1,"op":"finish","generation":1,"hangup":false,"interrupted":false},"expect":{"effects":["disconnect"],"task":"idle","connection":"closing"}},
+  {"request":{"version":1,"op":"disconnect","generation":1},"expect":{"connection":"idle"}},
+  {"request":{"version":1,"op":"start","voice":true},"expect":{"generation":2}},
+  {"request":{"version":1,"op":"server","generation":2,"expectedSessionId":"two","event":{"type":"session.created","session":{"id":"two"}}},"expect":{"connection":"ready"}},
+  {"request":{"version":1,"op":"server","generation":2,"event":{"type":"computer.safety.finished","check_id":"two","outcome":"blocked"}},"expect":{"connection":"closing","safetyFailure":"failure.safetyBlocked","effects":["observe","history","safety"]}},
+  {"request":{"version":1,"op":"execute","generation":2,"kind":"computer.click"},"expect":{"ignored":true}}
+]

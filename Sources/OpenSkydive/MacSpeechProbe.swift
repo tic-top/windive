@@ -1,0 +1,50 @@
+import AVFoundation
+import Foundation
+
+@MainActor
+final class MacSpeechProbe {
+    let device: SyntheticAudioDevice
+    private let count: Int
+
+    init() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("test.wav")
+        let speaker = Process()
+        speaker.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        speaker.arguments = ["-v", "Samantha", "-r", "170", "-o", url.path, "--data-format=LEI16@48000",
+                             "Click the green button now. After the screen changes, find the blue button and click it once."]
+        try speaker.run()
+        speaker.waitUntilExit()
+        let failure = OpenSkydiveError.message("无法生成离线测试语音。")
+        guard speaker.terminationStatus == 0 else { throw failure }
+        let source = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: false)
+        guard source.processingFormat.channelCount == 1, source.processingFormat.sampleRate == 48_000,
+              (48_000...720_000).contains(source.length),
+              let buffer = AVAudioPCMBuffer(pcmFormat: source.processingFormat, frameCapacity: 8192)
+        else { throw failure }
+        var samples: [Int16] = []
+        samples.reserveCapacity(Int(source.length))
+        while samples.count < source.length {
+            try source.read(into: buffer)
+            guard let channel = buffer.int16ChannelData?.pointee, buffer.frameLength > 0 else { throw failure }
+            samples.append(contentsOf: UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+        }
+        guard samples.contains(where: { $0.magnitude > 256 }) else { throw failure }
+        count = samples.count
+        device = SyntheticAudioDevice(samples: samples)
+    }
+
+    func start() {
+        print("metric voice.durationMS \(Double(count) / 48)")
+        device.startSample()
+    }
+
+    func checkClick(first: Bool) throws {
+        let sent = device.deliveredSamples
+        guard sent > 0 else { throw OpenSkydiveError.message("尚未送入合成语音，无法确认语音操作。") }
+        print("metric voice.\(first ? "green" : "blue") samples=\(sent) beforeEnd=\(sent < count)")
+    }
+}

@@ -1,0 +1,476 @@
+{
+ "name": "offer",
+ "source": "RealtimeSessionInfo.swift offer; MacSessionProbe.swift checkOffer; Windows/RealtimeSessionInfo.cs Offer",
+ "steps": [
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0"
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      }
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "reasoning": "high",
+    "telemetry": true,
+    "ink": false
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "high",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list"
+        ]
+       }
+      },
+      "frame_telemetry": true
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "windows",
+    "sdp": "v=0 w"
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "windows",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      }
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0 w"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "windows",
+    "sdp": "v=0",
+    "minimal": true
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "windows",
+       "reasoning_effort": "medium",
+       "command_extensions": [],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       }
+      }
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "resume": {
+     "history": {
+      "number": 1
+     },
+     "state_checkpoint": {
+      "revision": 4
+     }
+    }
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "history": {
+       "number": 1
+      },
+      "state_checkpoint": {
+       "revision": 4
+      }
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "resume": {
+     "computer": {
+      "inspect": false
+     }
+    }
+   },
+   "response": {
+    "error": "invalidCheckpoint"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "resume": {
+     "history": {},
+     "state_checkpoint": []
+    }
+   },
+   "response": {
+    "error": "invalidCheckpoint"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "windows",
+    "sdp": "v=0",
+    "minimal": true,
+    "resume": {
+     "history": {
+      "number": 1
+     },
+     "state_checkpoint": {
+      "revision": 4
+     }
+    }
+   },
+   "response": {
+    "error": "invalidCheckpoint"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "resume": {
+     "computer": {
+      "platform": "windows"
+     },
+     "history": {
+      "number": 1
+     },
+     "state_checkpoint": {
+      "revision": 4
+     }
+    }
+   },
+   "response": {
+    "error": "invalidCheckpoint"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "linux",
+    "sdp": "v=0"
+   },
+   "response": {
+    "error": "badRequest",
+    "message": "platform must be macos or windows"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "reasoning": "max"
+   },
+   "response": {
+    "error": "badRequest",
+    "message": "reasoning must be low, medium or high"
+   }
+  }
+ ]
+}

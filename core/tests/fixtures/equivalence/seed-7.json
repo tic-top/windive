@@ -1,0 +1,370 @@
+{
+  "geometry": {
+    "frame": [
+      1600,
+      1000
+    ],
+    "origin": [
+      0,
+      0
+    ],
+    "points": [
+      1600,
+      1000
+    ],
+    "scale": 1.5
+  },
+  "seed": 7,
+  "steps": [
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "absolute": 503
+        },
+        "y": {
+          "absolute": 604
+        }
+      }
+    },
+    {
+      "command": {
+        "button": "middle",
+        "type": "computer.click"
+      }
+    },
+    {
+      "command": {
+        "button": "left",
+        "type": "computer.click"
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "relative": 30
+        },
+        "y": {
+          "absolute": 117
+        }
+      }
+    },
+    {
+      "command": {
+        "button": "left",
+        "type": "computer.click"
+      }
+    },
+    {
+      "command": {
+        "type": "computer.release"
+      }
+    },
+    {
+      "command": {
+        "button": "middle",
+        "type": "computer.click"
+      }
+    },
+    {
+      "command": {
+        "button": "right",
+        "type": "computer.drag"
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "absolute": 1054
+        },
+        "y": {
+          "absolute": 958
+        }
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "relative": -10
+        },
+        "y": {
+          "relative": -26
+        }
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "relative": -25
+        },
+        "y": {
+          "relative": -29
+        }
+      }
+    },
+    {
+      "command": {
+        "type": "computer.release"
+      }
+    },
+    {
+      "command": {
+        "button": "middle",
+        "type": "computer.click"
+      }
+    },
+    {
+      "command": {
+        "type": "computer.release"
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "absolute": 1611
+        },
+        "y": {
+          "absolute": 761
+        }
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "absolute": 607
+        },
+        "y": {
+          "absolute": 14
+        }
+      }
+    },
+    {
+      "command": {
+        "type": "computer.release"
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "absolute": 854
+        },
+        "y": {
+          "absolute": 118
+        }
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "relative": 27
+        },
+        "y": {
+          "absolute": 917
+        }
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "relative": -8
+        },
+        "y": {
+          "absolute": 5
+        }
+      }
+    },
+    {
+      "command": {
+        "type": "computer.release"
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "absolute": 661
+        },
+        "y": {
+          "relative": -8
+        }
+      }
+    },
+    {
+      "command": {
+        "key": "f13",
+        "type": "computer.press"
+      }
+    },
+    {
+      "command": {
+        "character": "a",
+        "type": "computer.press"
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "absolute": 1075
+        },
+        "y": {
+          "absolute": 692
+        }
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "absolute": 728
+        },
+        "y": {
+          "relative": 24
+        }
+      }
+    },
+    {
+      "command": {
+        "ms": 22,
+        "type": "computer.sleep"
+      }
+    },
+    {
+      "command": {
+        "key": "option+backspace",
+        "type": "computer.press"
+      }
+    },
+    {
+      "command": {
+        "key": "pagedown",
+        "type": "computer.press"
+      }
+    },
+    {
+      "command": {
+        "button": "left",
+        "type": "computer.click"
+      }
+    },
+    {
+      "command": {
+        "text": "a+b",
+        "type": "computer.text"
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "absolute": 1350
+        },
+        "y": {
+          "relative": 26
+        }
+      }
+    },
+    {
+      "command": {
+        "button": "right",
+        "type": "computer.drag"
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "absolute": 1382
+        },
+        "y": {
+          "absolute": 985
+        }
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "absolute": 1514
+        },
+        "y": {
+          "relative": 3
+        }
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "relative": 30
+        },
+        "y": {
+          "absolute": 89
+        }
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "absolute": 407
+        },
+        "y": {
+          "absolute": 200
+        }
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "absolute": 1038
+        },
+        "y": {
+          "relative": -29
+        }
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "absolute": 1098
+        },
+        "y": {
+          "absolute": 751
+        }
+      }
+    },
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "absolute": 455
+        },
+        "y": {
+          "absolute": 840
+        }
+      }
+    },
+    {
+      "command": {
+        "type": "computer.release"
+      }
+    },
+    {
+      "command": {
+        "type": "computer.release"
+      }
+    }
+  ]
+}

@@ -1,0 +1,4839 @@
+{
+ "name": "keymap",
+ "source": "core/KEYMAP.md (coordinator baseline for Windows equivalents); Desktop.swift shortcut/keyCodes; RealtimeCommands.swift (press/hotkey/hold read key, name or character)",
+ "steps": [
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+c"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "c"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     8,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+c"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "c"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     67
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+w"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "w"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     13,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+w"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "w"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     87
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "command+v"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "v"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     9,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "command+v"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "v"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     86
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "meta+v"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "v"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     9,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "meta+v"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "v"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     86
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "super+v"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "v"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     9,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "super+v"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "v"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     86
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "CMD+v"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "v"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     9,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "CMD+v"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "v"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     86
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+shift+t"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "shift",
+       "t"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     1179648
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+shift+t"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "shift",
+       "t"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     16,
+     84
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "option+e"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "option",
+       "e"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     14,
+     524288
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "option+e"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "alt",
+       "e"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     18,
+     69
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "alt+f4"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "option",
+       "f4"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     118,
+     524288
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "alt+f4"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "alt",
+       "f4"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     18,
+     115
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "ctrl+c"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "c"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     8,
+     262144
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "ctrl+c"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "c"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     67
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "control+a"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "a"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     0,
+     262144
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "control+a"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "a"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     65
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+ctrl+f"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "ctrl",
+       "f"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     3,
+     1310720
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+ctrl+f"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "fn+delete"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "fn+delete"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "delete"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     46
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "fn"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "fn"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     55,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "option"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "option"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     58,
+     524288
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "option"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "alt"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     18
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "shift"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "shift"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     56,
+     131072
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "shift"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "shift"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     16
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "win+e"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "win+e"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "e"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     69
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+tab"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "tab"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     48,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+tab"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "alt",
+       "tab"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     18,
+     9
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+q"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "q"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     12,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+q"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "alt",
+       "f4"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     18,
+     115
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+space"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "space"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     49,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+space"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "s"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     83
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+left"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "left"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     123,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+left"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "home"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     36
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+right"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "right"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     124,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+right"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "end"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     35
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+up"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "up"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     126,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+up"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "home"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     36
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+down"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "down"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     125,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+down"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "end"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     35
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "option+left"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "option",
+       "left"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     123,
+     524288
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "option+left"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "left"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     37
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "alt+right"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "option",
+       "right"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     124,
+     524288
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "alt+right"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "right"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     39
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "option+backspace"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "option",
+       "backspace"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     51,
+     524288
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "option+backspace"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "backspace"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     8
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+backspace"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "backspace"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     51,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+backspace"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "shift",
+       "home"
+      ],
+      [
+       "delete"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     16,
+     36
+    ],
+    [
+     46
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+shift+3"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "shift",
+       "3"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     20,
+     1179648
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+shift+3"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "shift",
+       "s"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     16,
+     83
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+shift+4"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "shift",
+       "4"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     21,
+     1179648
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+shift+4"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "shift",
+       "s"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     16,
+     83
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+shift+5"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "shift",
+       "5"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     23,
+     1179648
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+shift+5"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "shift",
+       "s"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     16,
+     83
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "shift+cmd+4"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "shift",
+       "cmd",
+       "4"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     21,
+     1179648
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "shift+cmd+4"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "shift",
+       "s"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     16,
+     83
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+h"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "h"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     4,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+h"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "down"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     40
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+m"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "m"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     46,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+m"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "down"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     40
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "ctrl+up"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "up"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     126,
+     262144
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "ctrl+up"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "tab"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     9
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+shift+tab"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "shift",
+       "tab"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     48,
+     1179648
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+shift+tab"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "shift",
+       "tab"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     16,
+     9
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "spotlight"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "spotlight"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "spotlight"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "s"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     83
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "space_left"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "space_left"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "space_left"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "ctrl",
+       "left"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     17,
+     37
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "space_right"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "space_right"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "space_right"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "ctrl",
+       "right"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     17,
+     39
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "name": "spotlight"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "name": "spotlight"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "help"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "help"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     114,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "help"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "insert"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     45
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "insert"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "insert"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "insert"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     45
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f1"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f1"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     122,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f1"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f1"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     112
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f12"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f12"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     111,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f12"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f12"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     123
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f13"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f13"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     105,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f13"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f13"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     124
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f14"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f14"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     107,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f14"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f14"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     125
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f15"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f15"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     113,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f15"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f15"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     126
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f16"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f16"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     106,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f16"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f16"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     127
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f17"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f17"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     64,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f17"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f17"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     128
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f18"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f18"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     79,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f18"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f18"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     129
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f19"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f19"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     80,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f19"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f19"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     130
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f20"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f20"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     90,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f20"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f20"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     131
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f21"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f21"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f21"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     132
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f24"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f24"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f24"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     135
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f25"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "f25"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "Return"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "enter"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     36,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "Return"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "enter"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     13
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "esc"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "escape"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     53,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "esc"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "escape"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     27
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": " "
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "space"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     49,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": " "
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "space"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     32
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "ArrowUp"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "up"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     126,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "ArrowUp"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "up"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     38
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "page_down"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "pagedown"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     121,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "page_down"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "pagedown"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     34
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "Home"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "home"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     115,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "Home"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "home"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     36
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "tab"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "tab"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     48,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "tab"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "tab"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     9
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "delete"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "delete"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     117,
+     0
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "delete"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "delete"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     46
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "+"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "shift",
+       "="
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     24,
+     131072
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "+"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "shift",
+       "="
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     16,
+     187
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd++"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "shift",
+       "="
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     24,
+     1179648
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd++"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "shift",
+       "="
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     16,
+     187
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+-"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd",
+       "-"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     27,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+-"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "-"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     189
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "!"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "shift",
+       "1"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     18,
+     131072
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "!"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "shift",
+       "1"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     16,
+     49
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": " ctrl + a"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "a"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     0,
+     262144
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": " ctrl + a"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl",
+       "a"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17,
+     65
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "shift+!"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "shift+!"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+cmd+a"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "cmd+cmd+a"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "a+b"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "a+b"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "hyper"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "key": "hyper"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "character": "a"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "character": "a"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "character": "a"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "a"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     65
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "character": "A"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "character": "A"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "character": "A"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "shift",
+       "a"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     16,
+     65
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "character": "7"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "character": "7"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "character": "7"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "7"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     55
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "character": "é"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "character": "é"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "character": "é"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "character": "é"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "character": "!"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "character": "!"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.press",
+     "fields": {
+      "type": "computer.press",
+      "character": "!"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "character": "!"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hold",
+     "fields": {
+      "type": "computer.hold",
+      "key": "cmd"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "cmd"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     55,
+     1048576
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hold",
+     "fields": {
+      "type": "computer.hold",
+      "key": "cmd"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "ctrl"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     17
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hold",
+     "fields": {
+      "type": "computer.hold",
+      "key": "shift"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "shift"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     56,
+     131072
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hold",
+     "fields": {
+      "type": "computer.hold",
+      "key": "shift"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "shift"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     16
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hold",
+     "fields": {
+      "type": "computer.hold",
+      "key": "option"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "option"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     58,
+     524288
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hold",
+     "fields": {
+      "type": "computer.hold",
+      "key": "option"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "alt"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     18
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hold",
+     "fields": {
+      "type": "computer.hold",
+      "key": "cmd+backspace"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hold",
+     "fields": {
+      "type": "computer.hold",
+      "key": "cmd+backspace"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hold",
+     "fields": {
+      "type": "computer.hold",
+      "character": "é"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "character": "é"
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hold",
+     "fields": {
+      "type": "computer.hold",
+      "character": "é"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  }
+ ]
+}

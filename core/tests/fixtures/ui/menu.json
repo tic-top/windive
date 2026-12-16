@@ -1,0 +1,45 @@
+{
+ "name": "menu",
+ "source": "Composer.swift:81-130; OpenSkydiveApp.swift:29-33",
+ "steps": [
+  {"request": {"op": "menu"},
+   "expect": {"ok": {"canResume": false, "items": [{"kind": "button", "id": "settings", "title": "Settings…"}]}}},
+  {"request": {"op": "menu", "rememberPrompts": true, "resumeNext": true,
+     "saved": {"canResumeRemotely": true, "hasTaskNotes": true, "historyItemCount": 3},
+     "totals": {"input": 1200, "output": 34},
+     "canvases": [{"title": "Plan", "open": true, "retained": false},
+                  {"title": {"$text": ["ab", 40]}, "open": false, "retained": true}],
+     "previousTasks": [{"title": "Book a table", "state": "completed"}],
+     "tasks": [{"title": {"$text": ["x", 90]}, "state": "active"}],
+     "recentPrompts": ["Open the calendar", {"$text": ["y", 70]}]},
+   "expect": {"ok": {"canResume": true, "items": [
+     {"kind": "toggle", "id": "resumeNext", "title": "Resume checkpoint on next task", "on": true},
+     {"kind": "text", "title": "Resuming can share 3 session history items"},
+     {"kind": "text", "title": "Frame tokens · 1200 in · 34 out"},
+     {"kind": "canvases", "title": "Canvases", "clear": "Clear All Canvases", "canvases": [
+       {"index": 0, "title": "Plan", "actions": [{"id": "show", "title": "Bring to Front"}, {"id": "close", "title": "Close"},
+                                                 {"id": "remove", "title": "Remove", "destructive": true}]},
+       {"index": 1, "title": "abababababababababababababababababababababababababababababababab · In memory",
+        "actions": [{"id": "show", "title": "Reopen"}, {"id": "remove", "title": "Remove", "destructive": true}]}]},
+     {"kind": "list", "id": "previousTasks", "title": "Previous tasks · local only", "entries": ["completed · Book a table"]},
+     {"kind": "list", "id": "sessionTasks", "title": "Session tasks", "entries": ["active · xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]},
+     {"kind": "prompts", "id": "recentPrompts", "title": "Recent prompts", "entries": ["Open the calendar", {"$text": ["y", 64]}]},
+     {"kind": "button", "id": "clearPrompts", "title": "Clear prompts and session history"},
+     {"kind": "button", "id": "settings", "title": "Settings…"}]}}},
+  {"request": {"op": "menu", "rememberPrompts": true,
+     "saved": {"canResumeRemotely": false, "hasTaskNotes": true, "historyItemCount": 0}},
+   "expect": {"ok": {"canResume": true, "items": [
+     {"kind": "toggle", "title": "Show previous task notes on next task", "on": false},
+     {"kind": "button", "id": "clearPrompts"}, {"kind": "button", "id": "settings"}]}}},
+  {"request": {"op": "menu", "connected": true, "rememberPrompts": true,
+     "saved": {"canResumeRemotely": true, "hasTaskNotes": true, "historyItemCount": 2}},
+   "expect": {"ok": {"canResume": false, "items": [{"id": "clearPrompts"}, {"id": "settings"}]}}},
+  {"request": {"op": "menu", "recentPrompts": ["hidden"],
+     "saved": {"canResumeRemotely": true, "hasTaskNotes": true, "historyItemCount": 2}},
+   "expect": {"ok": {"canResume": false, "items": [{"id": "settings"}]}}},
+  {"request": {"op": "menu", "rememberPrompts": true,
+     "saved": {"canResumeRemotely": false, "hasTaskNotes": false, "historyItemCount": 0}},
+   "expect": {"ok": {"canResume": false, "items": [{"id": "clearPrompts"}, {"id": "settings"}]}}},
+  {"request": {"op": "menu", "canvases": [{"open": true}]}, "expect": {"error": "badRequest"}}
+ ]
+}

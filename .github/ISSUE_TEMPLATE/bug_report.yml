@@ -1,0 +1,75 @@
+name: Bug report
+description: Something does not work as described.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **Remove secrets and personal data before posting**: tokens, cookies,
+        `Authorization` headers, account ids, screenshots of your real desktop, and task text you do not
+        want public. Security problems go to [SECURITY.md](https://github.com/tic-top/windive/blob/main/SECURITY.md), not here.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version and hardware
+      description: Windows build or macOS version, CPU architecture, GPU (for Windows video issues).
+      placeholder: "Windows 11 24H2 x64, NVIDIA RTX 4070 / macOS 15.2 arm64"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Windive / OpenSkydive version
+      description: Release name (for example `Windive-windows-x64.zip` from release X) or the commit you built.
+    validations:
+      required: true
+  - type: dropdown
+    id: endpoint
+    attributes:
+      label: Service
+      options:
+        - Official endpoint (signed in through Codex)
+        - Self-hosted SD service (SKYDIVE_SIGNAL)
+        - Local replay gateway / probes only
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start OpenSkydive with ...
+        2. Type the task ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (secrets removed)
+      description: |
+        Console output, the latency log (`%LOCALAPPDATA%\OpenSkydive\Latency\*.jsonl` on Windows), or probe output.
+        `SKYDIVE_TRACE` files may contain your task text and, on macOS, your screen video: check them before attaching.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I removed tokens, cookies, account ids and other personal data from everything above.
+          required: true

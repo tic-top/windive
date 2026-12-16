@@ -1,0 +1,12 @@
+[
+  {"request":{"version":1,"op":"start","voice":false},"expect":{"generation":1}},
+  {"request":{"version":1,"op":"server","generation":1,"expectedSessionId":"failure","event":{"type":"session.created","session":{"id":"failure"}}},"expect":{"connection":"ready"}},
+  {"request":{"version":1,"op":"execute","generation":1,"kind":"computer.click"},"expect":{"operation":1}},
+  {"request":{"version":1,"op":"server","generation":1,"event":{"type":"tool.call","call_id":""}},"expect":{"error":"invalidIdentifier"}},
+  {"request":{"version":1,"op":"submit","generation":1},"expect":{"connection":"closing","execution":"idle","ignored":true,"effects":[]}},
+  {"request":{"version":1,"op":"complete","generation":1,"operation":1},"expect":{"ignored":true,"effects":[]}},
+  {"request":{"version":1,"op":"disconnect","generation":1},"expect":{"connection":"idle"}},
+  {"request":{"version":1,"op":"start","voice":false},"expect":{"generation":2}},
+  {"request":{"version":1,"op":"server","generation":2,"event":{"type":"computer.commands"}},"expect":{"error":"unverifiedSession"}},
+  {"request":{"version":1,"op":"submit","generation":2},"expect":{"ignored":true,"connection":"closing","effects":[]}}
+]

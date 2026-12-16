@@ -1,0 +1,95 @@
+{
+  "about": "Platform differences of the input adapters, as data. equivalence-check.mjs applies only the rules in `compare`; `notes` record differences a dry-run trace cannot show or that are units, not events. Change a rule here, not in the comparer.",
+  "compare": {
+    "names": {
+      "option": "alt",
+      "command": "cmd",
+      "control": "ctrl",
+      "return": "enter",
+      "esc": "escape"
+    },
+    "modifiers": [
+      "cmd",
+      "ctrl",
+      "alt",
+      "shift",
+      "win"
+    ],
+    "collapse_repeated": [
+      "drag_to",
+      "move_to"
+    ],
+    "unordered_in": [
+      "release"
+    ],
+    "character": {
+      "macos": "the core returns {character}; RealtimeInput presses the layout key, with shift for an upper-case letter",
+      "windows": "the core returns chords; Desktop presses those virtual keys"
+    },
+    "wheel": {
+      "windows_points_per_notch": 100,
+      "windows_delta_per_notch": 120,
+      "why": "core/src/commands/wheel.rs: 100 points per notch at 3 lines (Chromium's line on Windows); the Windows probe fixes 3 lines, so its delta is turned back into points before comparing"
+    },
+    "ignore": [
+      "handover_to"
+    ],
+    "ignore_why": "handover_to: the Windows adapter moves the system pointer when it changes hands (back to the user on a takeover or refusal, and to the model position again for the next click, scroll or drag). macOS does that in RealtimePointer.swift (pointer.clear), which the macOS probe (RealtimeInput only) does not run, and its button and wheel events carry their location"
+  },
+  "notes": [
+    {
+      "what": "wheel units",
+      "macos": "pixel scroll events (scrollWheelEvent2, units .pixel): dy=120 scrolls 120 points",
+      "windows": "MOUSEEVENTF_WHEEL delta from the core's wheelDelta: 100 points per notch at the user's SPI_GETWHEELSCROLLLINES (columns: SPI_GETWHEELSCROLLCHARS), fractions carried to the next scroll; the app decides what a line is, so the distance matches in Chromium-based browsers and is close elsewhere",
+      "trace": "macOS records points, Windows records delta; compared in points (compare.wheel)"
+    },
+    {
+      "what": "hover",
+      "macos": "computer.move posts mouseMoved along the motion plan; the system pointer is hidden while the agent drives it, the user's arrow shows where the user left it, and 350 ms after the last pointer action the pointer goes back (returnWhenIdle)",
+      "windows": "the same moves and the same 350 ms handback (RealtimePointer.Borrow/ReturnWhenIdle); Windows cannot hide another process's cursor, so the system cursor stays visible on screen under the model arrow, and only the video leaves it out (NativeVideo.AgentPointer)",
+      "trace": "both record plain moves as move_to (last point per run compared); Windows handover moves are handover_to and ignored"
+    },
+    {
+      "what": "release order",
+      "macos": "the mouse button first, then held keys last-held first",
+      "windows": "one last-in-first-out stack over mouse and keys",
+      "trace": "compared as a set in release steps"
+    },
+    {
+      "what": "chord events",
+      "macos": "one key event carrying modifier flags; a modifier alone is a flagsChanged event",
+      "windows": "each modifier key down, the key, then the ups in reverse",
+      "trace": "compared after folding both into presses {key, mods}"
+    },
+    {
+      "what": "text chunks",
+      "macos": "up to 16 UTF-16 units per key event",
+      "windows": "one KEYEVENTF_UNICODE down/up per UTF-16 unit",
+      "trace": "consecutive text events are joined"
+    },
+    {
+      "what": "same held key under the keymap",
+      "macos": "the core decides in Mac key names (held.rs): hold cmd then press or hold cmd is refused on both platforms; hold cmd then press ctrl is accepted on both and presses ctrl",
+      "windows": "cmd and ctrl are both ctrl, so hold cmd then press ctrl is accepted but the core leaves no key to press; hold ctrl then hold cmd holds ctrl once",
+      "trace": "rules-held.json step 6 and seed 5 step 19 (accepted on both, Windows sends nothing); hold ctrl then hold cmd is not in the fixtures because the held key count differs"
+    },
+    {
+      "what": "error string",
+      "macos": "Chinese user-facing text",
+      "windows": "English exception text",
+      "trace": "compared as failed or not"
+    },
+    {
+      "what": "drag path samples",
+      "macos": "one dragged event every 8 ms along the core's motion plan",
+      "windows": "one system move per motion step, rounded to whole pixels",
+      "trace": "intermediate points differ by a pixel; only the last point of a run is compared"
+    },
+    {
+      "what": "cursor in the video while the agent drives the pointer",
+      "macos": "default (compositeCursor off): SCK showsCursor, but the system pointer is hidden, so only the model pointer panel shows; the user arrow panel is excluded with the app. compositeCursor on: one system arrow drawn at the (hidden) pointer, which is at the model position",
+      "windows": "default: WGC cursor capture is turned off while the agent owns the pointer ('H'/'S' to the helper), so only the model arrow window shows; the user arrow window is excluded (WDA_EXCLUDEFROMCAPTURE). Draw the system pointer into video: the helper draws one arrow at GetCursorPos, which is the model position",
+      "trace": "not in the dry-run traces; NativeVideo and GpuVideo, checked on a Windows test machine with synthetic sources only"
+    }
+  ]
+}

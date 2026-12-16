@@ -1,0 +1,488 @@
+{
+ "name": "probe",
+ "source": "Sources/OpenSkydive/RealtimeNack.swift probe() before batch 4",
+ "steps": [
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "keyboard",
+    "time": null
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "beforeFrame",
+    "capturedAt": 0,
+    "heldModifiers": [
+     "cmd"
+    ]
+   },
+   "response": {
+    "ok": {
+     "observation": {
+      "session": 1,
+      "revision": 0,
+      "capturedAt": 0
+     },
+     "event": null,
+     "advertised": null
+    }
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "click",
+    "time": 300000
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "keyboard",
+    "time": 200000
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "pointer",
+    "time": -1000
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "pointer",
+    "time": 20000,
+    "quiet": 1000000
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "pointer",
+    "time": 19000
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "beforeFrame",
+    "capturedAt": null
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "beforeFrame",
+    "capturedAt": 0,
+    "heldModifiers": [
+     "ctrl",
+     "right_cmd",
+     "cmd",
+     "shift",
+     "right_shift",
+     "option",
+     "right_option",
+     "right_ctrl",
+     "fn"
+    ]
+   },
+   "response": {
+    "ok": {
+     "observation": {
+      "session": 1,
+      "revision": 5,
+      "capturedAt": 0
+     },
+     "event": {
+      "type": "computer.input.nack",
+      "nack": "NACK user-input scope=pointer since=-0.000001 latest=0.000020\nNACK user-input scope=keyboard since=0.000200 latest=0.000200\nNACK user-input scope=all since=0.000300 latest=0.000300",
+      "held_modifiers": [
+       "ctrl",
+       "right_cmd",
+       "cmd",
+       "shift",
+       "right_shift",
+       "option",
+       "right_option",
+       "right_ctrl",
+       "fn"
+      ]
+     },
+     "advertised": {
+      "pointer": 20000,
+      "keyboard": 200000,
+      "click": 300000
+     }
+    }
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "beforeFrame",
+    "capturedAt": 1020000,
+    "heldModifiers": [
+     "ctrl",
+     "right_cmd",
+     "cmd",
+     "shift",
+     "right_shift",
+     "option",
+     "right_option",
+     "right_ctrl",
+     "fn"
+    ]
+   },
+   "response": {
+    "ok": {
+     "observation": {
+      "session": 1,
+      "revision": 5,
+      "capturedAt": 1020000
+     },
+     "event": {
+      "type": "computer.input.nack",
+      "nack": "NACK user-input scope=pointer since=-0.000001 latest=0.000020\nNACK user-input scope=keyboard since=0.000200 latest=0.000200\nNACK user-input scope=all since=0.000300 latest=0.000300",
+      "held_modifiers": [
+       "ctrl",
+       "right_cmd",
+       "cmd",
+       "shift",
+       "right_shift",
+       "option",
+       "right_option",
+       "right_ctrl",
+       "fn"
+      ]
+     },
+     "advertised": {
+      "pointer": 20000,
+      "keyboard": 200000,
+      "click": 300000
+     }
+    }
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "sent",
+    "advertised": {
+     "pointer": 20000,
+     "keyboard": 200000,
+     "click": 300000
+    }
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "beforeFrame",
+    "capturedAt": 1021000,
+    "heldModifiers": []
+   },
+   "response": {
+    "ok": {
+     "observation": {
+      "session": 1,
+      "revision": 5,
+      "capturedAt": 1021000
+     },
+     "event": null,
+     "advertised": null
+    }
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "didSubmit",
+    "observation": {
+     "session": 1,
+     "revision": 5,
+     "capturedAt": 1020000
+    },
+    "cleaningUp": [
+     "keyboard"
+    ],
+    "buttonsDown": true
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "keyboard",
+    "time": 1100000
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "pointer",
+    "time": 1200000
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "click",
+    "time": 1300000
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "beforeFrame",
+    "capturedAt": 2000000,
+    "heldModifiers": []
+   },
+   "response": {
+    "ok": {
+     "observation": {
+      "session": 1,
+      "revision": 8,
+      "capturedAt": 2000000
+     },
+     "event": {
+      "type": "computer.input.nack",
+      "nack": "NACK user-input scope=pointer since=-0.000001 latest=0.001200\nNACK user-input scope=keyboard since=0.000200 latest=0.001100\nNACK user-input scope=all since=0.000300 latest=0.001300",
+      "held_modifiers": []
+     },
+     "advertised": {
+      "pointer": 1200000,
+      "keyboard": 1100000,
+      "click": 1300000
+     }
+    }
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "sent",
+    "advertised": {
+     "pointer": 1200000,
+     "keyboard": 1100000,
+     "click": 1300000
+    }
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "keyboard",
+    "time": 1500000
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "didSubmit",
+    "observation": {
+     "session": 1,
+     "revision": 8,
+     "capturedAt": 2000000
+    }
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "keyboard",
+    "time": 2500000
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "pointer",
+    "time": 2600000
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "click",
+    "time": 1300000
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "beforeFrame",
+    "capturedAt": 3000000
+   },
+   "response": {
+    "ok": {
+     "observation": {
+      "session": 1,
+      "revision": 12,
+      "capturedAt": 3000000
+     },
+     "event": {
+      "type": "computer.input.nack",
+      "nack": "NACK user-input scope=pointer since=0.002600 latest=0.002600\nNACK user-input scope=keyboard since=0.000200 latest=0.002500"
+     },
+     "advertised": {
+      "pointer": 2600000,
+      "keyboard": 2500000
+     }
+    }
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "sent",
+    "advertised": {
+     "pointer": 2600000,
+     "keyboard": 2500000
+    }
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "reset"
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "keyboard",
+    "time": 0
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "didSubmit",
+    "observation": {
+     "session": 1,
+     "revision": 8,
+     "capturedAt": 2000000
+    }
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "keyboard",
+    "time": 1000001500
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "beforeFrame",
+    "capturedAt": 2000000000,
+    "heldModifiers": []
+   },
+   "response": {
+    "ok": {
+     "observation": {
+      "session": 2,
+      "revision": 2,
+      "capturedAt": 2000000000
+     },
+     "event": {
+      "type": "computer.input.nack",
+      "nack": "NACK user-input scope=keyboard since=0.000000 latest=1.000002",
+      "held_modifiers": []
+     },
+     "advertised": {
+      "keyboard": 1000001500
+     }
+    }
+   }
+  }
+ ]
+}

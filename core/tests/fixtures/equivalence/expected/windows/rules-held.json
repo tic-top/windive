@@ -1,0 +1,781 @@
+{
+ "platform": "windows",
+ "seed": "held",
+ "steps": [
+  {
+   "action": {
+    "kind": "move",
+    "x": 400,
+    "y": 300
+   },
+   "error": null,
+   "events": [
+    {
+     "move_to": [
+      34,
+      26
+     ]
+    },
+    {
+     "move_to": [
+      102,
+      77
+     ]
+    },
+    {
+     "move_to": [
+      172,
+      129
+     ]
+    },
+    {
+     "move_to": [
+      232,
+      175
+     ]
+    },
+    {
+     "move_to": [
+      281,
+      211
+     ]
+    },
+    {
+     "move_to": [
+      317,
+      238
+     ]
+    },
+    {
+     "move_to": [
+      343,
+      257
+     ]
+    },
+    {
+     "move_to": [
+      362,
+      272
+     ]
+    },
+    {
+     "move_to": [
+      376,
+      282
+     ]
+    },
+    {
+     "move_to": [
+      384,
+      288
+     ]
+    },
+    {
+     "move_to": [
+      391,
+      293
+     ]
+    },
+    {
+     "move_to": [
+      395,
+      296
+     ]
+    },
+    {
+     "move_to": [
+      397,
+      298
+     ]
+    },
+    {
+     "move_to": [
+      399,
+      299
+     ]
+    },
+    {
+     "move_to": [
+      400,
+      300
+     ]
+    }
+   ],
+   "i": 0,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "key": {
+     "chords": [
+      [
+       "ctrl"
+      ]
+     ]
+    },
+    "kind": "hold",
+    "names": [
+     "cmd"
+    ]
+   },
+   "error": null,
+   "events": [
+    {
+     "down": true,
+     "key": "ctrl",
+     "mods": []
+    }
+   ],
+   "i": 1,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": null,
+   "error": "Unsupported command",
+   "events": [
+    {
+     "down": false,
+     "key": "ctrl"
+    },
+    {
+     "handover_to": [
+      0,
+      0
+     ]
+    }
+   ],
+   "i": 2,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "key": {
+     "chords": [
+      [
+       "ctrl"
+      ]
+     ]
+    },
+    "kind": "hold",
+    "names": [
+     "cmd"
+    ]
+   },
+   "error": null,
+   "events": [
+    {
+     "down": true,
+     "key": "ctrl",
+     "mods": []
+    }
+   ],
+   "i": 3,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": null,
+   "error": "Unsupported command",
+   "events": [
+    {
+     "down": false,
+     "key": "ctrl"
+    }
+   ],
+   "i": 4,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "key": {
+     "chords": [
+      [
+       "ctrl"
+      ]
+     ]
+    },
+    "kind": "hold",
+    "names": [
+     "cmd"
+    ]
+   },
+   "error": null,
+   "events": [
+    {
+     "down": true,
+     "key": "ctrl",
+     "mods": []
+    }
+   ],
+   "i": 5,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "key": {
+     "chords": []
+    },
+    "kind": "key",
+    "names": [
+     "ctrl"
+    ]
+   },
+   "error": null,
+   "events": [],
+   "i": 6,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "key": {
+     "chords": [
+      [
+       "c"
+      ]
+     ]
+    },
+    "kind": "key",
+    "names": [
+     "c"
+    ]
+   },
+   "error": null,
+   "events": [
+    {
+     "down": true,
+     "key": "c",
+     "mods": [
+      "ctrl"
+     ]
+    },
+    {
+     "down": false,
+     "key": "c"
+    }
+   ],
+   "i": 7,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": null,
+   "error": "Unsupported command",
+   "events": [
+    {
+     "down": false,
+     "key": "ctrl"
+    }
+   ],
+   "i": 8,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "key": {
+     "chords": [
+      [
+       "shift"
+      ]
+     ]
+    },
+    "kind": "hold",
+    "names": [
+     "shift"
+    ]
+   },
+   "error": null,
+   "events": [
+    {
+     "down": true,
+     "key": "shift",
+     "mods": []
+    }
+   ],
+   "i": 9,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": null,
+   "error": "Unsupported command",
+   "events": [
+    {
+     "down": false,
+     "key": "shift"
+    }
+   ],
+   "i": 10,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "key": {
+     "chords": [
+      [
+       "shift"
+      ]
+     ]
+    },
+    "kind": "hold",
+    "names": [
+     "shift"
+    ]
+   },
+   "error": null,
+   "events": [
+    {
+     "down": true,
+     "key": "shift",
+     "mods": []
+    }
+   ],
+   "i": 11,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "key": {
+     "chords": [
+      [
+       "1"
+      ]
+     ]
+    },
+    "kind": "key",
+    "names": [
+     "1"
+    ]
+   },
+   "error": null,
+   "events": [
+    {
+     "down": true,
+     "key": "1",
+     "mods": [
+      "shift"
+     ]
+    },
+    {
+     "down": false,
+     "key": "1"
+    }
+   ],
+   "i": 12,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "key": {
+     "chords": [
+      [
+       "a"
+      ]
+     ]
+    },
+    "kind": "key",
+    "names": [
+     "a"
+    ]
+   },
+   "error": null,
+   "events": [
+    {
+     "down": true,
+     "key": "a",
+     "mods": [
+      "shift"
+     ]
+    },
+    {
+     "down": false,
+     "key": "a"
+    }
+   ],
+   "i": 13,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "key": {
+     "chords": [
+      [
+       "tab"
+      ]
+     ]
+    },
+    "kind": "key",
+    "names": [
+     "tab"
+    ]
+   },
+   "error": null,
+   "events": [
+    {
+     "down": true,
+     "key": "tab",
+     "mods": [
+      "shift"
+     ]
+    },
+    {
+     "down": false,
+     "key": "tab"
+    }
+   ],
+   "i": 14,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "kind": "release"
+   },
+   "error": null,
+   "events": [
+    {
+     "down": false,
+     "key": "shift"
+    }
+   ],
+   "i": 15,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "button": "left",
+    "kind": "drag"
+   },
+   "error": null,
+   "events": [
+    {
+     "handover_to": [
+      400,
+      300
+     ]
+    },
+    {
+     "at": [
+      400,
+      300
+     ],
+     "button": "left",
+     "down": true
+    }
+   ],
+   "i": 16,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "key": {
+     "chords": [
+      [
+       "ctrl",
+       "c"
+      ]
+     ]
+    },
+    "kind": "key",
+    "names": [
+     "c"
+    ]
+   },
+   "error": null,
+   "events": [
+    {
+     "down": true,
+     "key": "ctrl",
+     "mods": []
+    },
+    {
+     "down": true,
+     "key": "c",
+     "mods": [
+      "ctrl"
+     ]
+    },
+    {
+     "down": false,
+     "key": "c"
+    },
+    {
+     "down": false,
+     "key": "ctrl"
+    }
+   ],
+   "i": 17,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "kind": "text",
+    "text": "ok"
+   },
+   "error": null,
+   "events": [
+    {
+     "text": "ok"
+    }
+   ],
+   "i": 18,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": null,
+   "error": "Unsupported command",
+   "events": [
+    {
+     "at": [
+      400,
+      300
+     ],
+     "button": "left",
+     "down": false
+    },
+    {
+     "handover_to": [
+      0,
+      0
+     ]
+    }
+   ],
+   "i": 19,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "key": {
+     "chords": [
+      [
+       "ctrl",
+       "a"
+      ]
+     ]
+    },
+    "kind": "key",
+    "names": [
+     "a"
+    ]
+   },
+   "error": null,
+   "events": [
+    {
+     "down": true,
+     "key": "ctrl",
+     "mods": []
+    },
+    {
+     "down": true,
+     "key": "a",
+     "mods": [
+      "ctrl"
+     ]
+    },
+    {
+     "down": false,
+     "key": "a"
+    },
+    {
+     "down": false,
+     "key": "ctrl"
+    }
+   ],
+   "i": 20,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "key": {
+     "chords": [
+      [
+       "a"
+      ]
+     ]
+    },
+    "kind": "hold",
+    "names": [
+     "a"
+    ]
+   },
+   "error": null,
+   "events": [
+    {
+     "down": true,
+     "key": "a",
+     "mods": []
+    }
+   ],
+   "i": 21,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": null,
+   "error": "Unsupported command",
+   "events": [
+    {
+     "down": false,
+     "key": "a"
+    }
+   ],
+   "i": 22,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "key": {
+     "chords": [
+      [
+       "alt"
+      ]
+     ]
+    },
+    "kind": "hold",
+    "names": [
+     "option"
+    ]
+   },
+   "error": null,
+   "events": [
+    {
+     "down": true,
+     "key": "alt",
+     "mods": []
+    }
+   ],
+   "i": 23,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "key": {
+     "chords": [
+      [
+       "ctrl",
+       "left"
+      ]
+     ]
+    },
+    "kind": "key",
+    "names": [
+     "left"
+    ]
+   },
+   "error": null,
+   "events": [
+    {
+     "down": true,
+     "key": "ctrl",
+     "mods": [
+      "alt"
+     ]
+    },
+    {
+     "down": true,
+     "key": "left",
+     "mods": [
+      "ctrl",
+      "alt"
+     ]
+    },
+    {
+     "down": false,
+     "key": "left"
+    },
+    {
+     "down": false,
+     "key": "ctrl"
+    }
+   ],
+   "i": 24,
+   "pointer": [
+    400,
+    300
+   ]
+  },
+  {
+   "action": {
+    "kind": "release"
+   },
+   "error": null,
+   "events": [
+    {
+     "down": false,
+     "key": "alt"
+    }
+   ],
+   "i": 25,
+   "pointer": [
+    400,
+    300
+   ]
+  }
+ ]
+}

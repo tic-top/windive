@@ -1,0 +1,406 @@
+mod protocol;
+
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::{commands, history, session_info::SessionInfo};
+
+const VERSION: u64 = 1;
+type Reply = Result<Value, &'static str>;
+
+#[derive(Clone, Copy, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Connection {
+    #[default]
+    Idle,
+    Connecting,
+    Ready,
+    Closing,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Task {
+    #[default]
+    Idle,
+    Submitting,
+    Working,
+    Paused,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Voice {
+    #[default]
+    Off,
+    Starting,
+    Listening,
+    Paused,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Execution {
+    #[default]
+    Idle,
+    Executing,
+    AwaitingFrame,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Review {
+    #[default]
+    None,
+    Pending,
+    Resolved,
+}
+
+macro_rules! effects {
+    ($($effect:ident),+ $(,)?) => {
+        #[derive(Clone, Copy, Serialize)]
+        #[serde(rename_all = "camelCase")]
+        enum Effect { $($effect),+ }
+        const EFFECTS: &[Effect] = &[$(Effect::$effect),+];
+    };
+}
+
+use Effect::*;
+
+effects! {
+    Bind,
+    Preserve,
+    Observe,
+    History,
+    Ready,
+    Commands,
+    Safety,
+    Inspect,
+    Label,
+    Receipt,
+    Tasks,
+    HistoryRequest,
+    Closed,
+    Failure,
+    Pause,
+    Resume,
+    Disconnect,
+}
+
+#[derive(Default)]
+pub struct Application {
+    generation: u64,
+    operation: u64,
+    connection: Connection,
+    task: Task,
+    voice: Voice,
+    execution: Execution,
+    active: Option<protocol::Policy>,
+    performed: bool,
+    review: Review,
+    info: SessionInfo,
+    commands: commands::Session,
+    history: history::History,
+    prepared_history: bool,
+}
+
+#[derive(Default)]
+struct Transition {
+    effects: Vec<Effect>,
+    ignored: bool,
+    reply: Option<Value>,
+    mark_frame: bool,
+    finish_task: bool,
+    safety_failure: Option<&'static str>,
+}
+
+impl Application {
+    fn snapshot(&self, transition: Transition) -> Value {
+        let mut snapshot = json!({
+            "version": VERSION, "generation": self.generation, "operation": self.operation,
+            "connection": self.connection, "task": self.task, "voice": self.voice,
+            "execution": self.execution, "review": self.review,
+            "checking": self.commands.safety.checking(), "safetyFailure": transition.safety_failure,
+            "markFrame": transition.mark_frame, "finishTask": transition.finish_task,
+            "working": matches!(self.task, Task::Submitting | Task::Working)
+                || (self.connection == Connection::Connecting && self.voice == Voice::Off),
+            "voiceOn": matches!(self.voice, Voice::Listening | Voice::Paused),
+            "voiceStarting": self.voice == Voice::Starting, "suppressCommands": self.voice == Voice::Paused,
+            "info": self.info.state(), "reply": transition.reply, "effects": transition.effects,
+            "ignored": transition.ignored, "action": null, "returnPointer": false,
+            "releaseTarget": false, "waitForChange": false,
+        });
+        if let Some(active) = self.active
+            && let Value::Object(policy) = json!(active)
+        {
+            snapshot.as_object_mut().unwrap().extend(policy);
+        }
+        snapshot
+    }
+
+    fn ignored(&self) -> Value {
+        self.snapshot(Transition { ignored: true, ..Transition::default() })
+    }
+
+    fn end_execution(&mut self) {
+        self.active = None;
+        self.execution = Execution::Idle;
+        self.review = Review::None;
+    }
+
+    fn close(&mut self) {
+        self.connection = Connection::Closing;
+        self.task = Task::Idle;
+        self.end_execution();
+    }
+
+    fn server(&mut self, event: &Value, expected: &Value) -> Reply {
+        use protocol::Event;
+
+        if matches!(self.connection, Connection::Idle | Connection::Closing) {
+            return Ok(self.ignored());
+        }
+        let fields = event.as_object().ok_or("badRequest")?;
+        let kind = protocol::classify(event, expected)?;
+        let mut transition = Transition::default();
+        let terminal = match kind {
+            Event::Mismatch => return Err("sessionMismatch"),
+            Event::Created(_) => {
+                if self.connection != Connection::Connecting {
+                    return Err("duplicateSession");
+                }
+                self.connection = Connection::Ready;
+                if self.voice == Voice::Starting {
+                    self.voice = Voice::Listening;
+                }
+                transition.effects.push(Bind);
+                Some(Ready)
+            }
+            Event::Closed | Event::Failure => {
+                self.close();
+                transition.effects.push(Preserve);
+                Some(if matches!(kind, Event::Failure) { Failure } else { Closed })
+            }
+            _ if self.connection == Connection::Connecting => return Err("unverifiedSession"),
+            Event::Commands => self
+                .commands
+                .queue
+                .accept_batch(fields.get("batch_seq"))
+                .map_err(|error| error.name())?
+                .then_some(Commands),
+            Event::Safety => {
+                transition.safety_failure =
+                    self.commands.safety.update(fields).map_err(|error| error.name())?.map(|stop| match stop {
+                        commands::checks::Stop::Blocked => "failure.safetyBlocked",
+                        commands::checks::Stop::Incomplete => "failure.safetyIncomplete",
+                    });
+                if transition.safety_failure.is_some() {
+                    self.close();
+                }
+                Some(Safety)
+            }
+            Event::Inspect => Some(Inspect),
+            Event::Label => Some(Label),
+            Event::Accepted if self.voice != Voice::Paused && self.commands.receipts.accept(fields, true) => {
+                self.task = Task::Working;
+                Some(Receipt)
+            }
+            Event::Tasks => Some(Tasks),
+            Event::HistoryRequest => Some(HistoryRequest),
+            Event::Accepted | Event::Other => None,
+        };
+        transition.reply = self.info.observe(fields).map_err(|failure| failure.name())?;
+        transition.effects.extend([Observe, History]);
+        transition.effects.extend(terminal);
+        Ok(self.snapshot(transition))
+    }
+
+    fn dispatch(&mut self, op: &str, request: &Value) -> Reply {
+        let flag = |key: &str| request[key].as_bool().ok_or("badRequest");
+        let mut transition = Transition::default();
+        match op {
+            "state" => return Ok(self.snapshot(transition)),
+            "start" => {
+                if self.connection != Connection::Idle {
+                    return Err("alreadyStarted");
+                }
+                let voice = if flag("voice")? { Voice::Starting } else { Voice::Off };
+                let generation = self.generation.checked_add(1).ok_or("generationLimit")?;
+                let history =
+                    if self.prepared_history { std::mem::take(&mut self.history) } else { Default::default() };
+                *self = Self { generation, connection: Connection::Connecting, voice, history, ..Self::default() };
+                return Ok(self.snapshot(transition));
+            }
+            _ => (),
+        }
+        if request["generation"].as_u64().ok_or("badRequest")? != self.generation {
+            return Ok(self.ignored());
+        }
+        match op {
+            "disconnect" => {
+                *self =
+                    Self { generation: self.generation, history: std::mem::take(&mut self.history), ..Self::default() };
+            }
+            "server" => {
+                return self.server(&request["event"], &request["expectedSessionId"]).inspect_err(|_| self.close());
+            }
+            "stop" if self.connection == Connection::Connecting => {
+                self.close();
+                transition.effects.push(Disconnect);
+            }
+            _ if self.connection != Connection::Ready => return Ok(self.ignored()),
+            "submit" | "resume" => {
+                if op == "submit"
+                    && let Some(id) = request.get("id")
+                {
+                    self.commands.receipts.track(id.as_str().ok_or("badRequest")?).map_err(|error| error.name())?;
+                }
+                if self.voice == Voice::Paused {
+                    self.voice = Voice::Listening;
+                    transition.effects.push(Resume);
+                } else if op == "resume" {
+                    return Ok(self.ignored());
+                }
+                self.task = if op == "submit" { Task::Submitting } else { Task::Idle };
+            }
+            "stop" => {
+                if self.voice == Voice::Off {
+                    self.close();
+                    transition.effects.push(Disconnect);
+                } else if self.voice == Voice::Listening {
+                    self.commands.receipts.clear();
+                    self.voice = Voice::Paused;
+                    self.task = Task::Paused;
+                    self.end_execution();
+                    transition.effects.push(Pause);
+                } else {
+                    return Ok(self.ignored());
+                }
+            }
+            "execute" => {
+                let kind = request["kind"].as_str().ok_or("badRequest")?;
+                if self.execution != Execution::Idle
+                    || self.commands.safety.checking()
+                    || self.voice == Voice::Paused && !commands::api::allowed_without_input(kind)
+                {
+                    return Ok(self.ignored());
+                }
+                self.operation = self.operation.checked_add(1).ok_or("operationLimit")?;
+                self.execution = Execution::Executing;
+                let policy = protocol::command(kind);
+                self.review = if policy.action == protocol::Action::Review { Review::Pending } else { Review::None };
+                if self.voice != Voice::Paused {
+                    self.task = Task::Working;
+                }
+                self.active = Some(policy);
+                self.performed = false;
+            }
+            "performed" | "complete" | "interrupt" => {
+                if self.execution == Execution::Idle || (op == "performed" && self.performed) {
+                    return Ok(self.ignored());
+                }
+                if (op != "interrupt" || request.get("operation").is_some())
+                    && request["operation"].as_u64().ok_or("badRequest")? != self.operation
+                {
+                    return Ok(self.ignored());
+                }
+                if op == "performed" {
+                    let policy = self.active.ok_or("badRequest")?;
+                    let (holding, routed, finished) = (flag("holding")?, flag("routed")?, flag("finished")?);
+                    self.performed = true;
+                    let empty = self.commands.queue.is_empty();
+                    transition.finish_task = finished && (policy.action != protocol::Action::Task || empty);
+                    transition.mark_frame = policy.wait_for_change && !holding && !routed && !finished;
+                    if transition.mark_frame && empty {
+                        self.execution = Execution::AwaitingFrame;
+                    }
+                } else {
+                    let resolved = self.review == Review::Pending && op == "complete";
+                    self.end_execution();
+                    if resolved {
+                        self.review = Review::Resolved;
+                    }
+                }
+            }
+            "finish" => {
+                let hangup = flag("hangup")?;
+                let interrupted = flag("interrupted")?;
+                self.commands.receipts.clear();
+                if self.voice == Voice::Off || hangup || interrupted {
+                    self.close();
+                    transition.effects.push(Disconnect);
+                } else {
+                    self.task = if self.voice == Voice::Paused { Task::Paused } else { Task::Idle };
+                    self.end_execution();
+                }
+            }
+            _ => return Err("badRequest"),
+        }
+        Ok(self.snapshot(transition))
+    }
+
+    fn domain(&mut self, envelope: &Value) -> Reply {
+        if envelope["generation"].as_u64().ok_or("badRequest")? != self.generation {
+            return Err("staleSession");
+        }
+        let request = envelope.get("request").filter(|value| value.is_object()).ok_or("badRequest")?;
+        match envelope["domain"].as_str() {
+            Some("commands") => Ok(commands::api::call(Some(&mut self.commands), request)),
+            Some("history") => {
+                let now = envelope["now"].as_f64().filter(|time| time.is_finite()).ok_or("badRequest")?;
+                let reply = history::api::call(Some(&mut self.history), request, now);
+                if self.connection == Connection::Idle && reply.get("ok").is_some() {
+                    match request["op"].as_str() {
+                        Some("open") => self.prepared_history = true,
+                        Some("close") => self.prepared_history = false,
+                        _ => (),
+                    }
+                }
+                Ok(reply)
+            }
+            _ => Err("badRequest"),
+        }
+    }
+}
+
+fn route(application: Option<&mut Application>, request: &Value) -> Reply {
+    if request["version"].as_u64() != Some(VERSION) {
+        return Err("badVersion");
+    }
+    let value = match request["op"].as_str().ok_or("badRequest")? {
+        "effects" => Ok(json!(EFFECTS)),
+        "handshake" => protocol::handshake(request),
+        "text" => protocol::text(request),
+        "closeMessage" => Ok(json!({"type":"session.close"})),
+        "endpoint" => protocol::endpoint(request["signal"].as_str().ok_or("badRequest")?),
+        "result" => protocol::result(request),
+        "domain" => return application.ok_or("badRequest")?.domain(request),
+        op => application.ok_or("badRequest")?.dispatch(op, request),
+    }?;
+    Ok(json!({"ok": value}))
+}
+
+pub fn call(application: Option<&mut Application>, request: &Value) -> Value {
+    route(application, request).unwrap_or_else(|error| json!({"error": error}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_limit_closes_the_session() {
+        let mut app = Application::default();
+        app.dispatch("start", &json!({"voice":false})).unwrap();
+        let created = json!({"type":"session.created","session":{"id":"test"}});
+        app.dispatch("server", &json!({"generation":1,"expectedSessionId":"test","event":created})).unwrap();
+        let tool = |index: usize| json!({"generation":1,"event":{"type":"tool.call","call_id":index.to_string()}});
+        for index in 0..crate::session_info::TOOL_CALL_LIMIT {
+            app.dispatch("server", &tool(index)).unwrap();
+        }
+        assert_eq!(app.dispatch("server", &tool(crate::session_info::TOOL_CALL_LIMIT)), Err("tooManyTools"));
+        let state = app.dispatch("submit", &json!({"generation":1})).unwrap();
+        assert_eq!(state["connection"], "closing");
+        assert_eq!(state["ignored"], true);
+    }
+}

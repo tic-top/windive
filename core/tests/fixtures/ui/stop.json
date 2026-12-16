@@ -1,0 +1,14 @@
+{
+ "name": "stop",
+ "source": "OpenSkydiveApp.swift:1634-1643 (handleEscape), 1690-1693 (⇧⌘. hot key); Windows Ctrl+Shift+. (KEYMAP.md cmd → ctrl)",
+ "steps": [
+  {"request": {"op": "escape", "at": 10.0}, "expect": {"ok": {"stop": false, "previous": 10.0}}},
+  {"request": {"op": "escape", "at": 10.6, "previous": 10.0}, "expect": {"ok": {"stop": true, "previous": null}}},
+  {"request": {"op": "escape", "at": 12.0, "previous": null}, "expect": {"ok": {"stop": false, "previous": 12.0}}},
+  {"request": {"op": "escape", "at": 13.0, "previous": 12.0}, "expect": {"ok": {"stop": false, "previous": 13.0}}},
+  {"request": {"op": "escape", "at": 13.999, "previous": 13.0}, "expect": {"ok": {"stop": true}}},
+  {"request": {"op": "escape", "at": 5.0, "previous": 13.0}, "expect": {"ok": {"stop": false, "previous": 5.0}}},
+  {"request": {"op": "escape"}, "expect": {"error": "badRequest"}},
+  {"request": {"op": "escape", "at": 1.0, "previous": "x"}, "expect": {"error": "badRequest"}}
+ ]
+}

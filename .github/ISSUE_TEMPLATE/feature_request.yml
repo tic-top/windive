@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest a change or a new capability.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: What should happen instead? Mention the platform(s) it affects.
+    validations:
+      required: true
+  - type: textarea
+    id: original
+    attributes:
+      label: How the original Skydive behaves
+      description: The original macOS app is the behaviour baseline. If you know what it does here, describe it (or say it has no such feature).
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

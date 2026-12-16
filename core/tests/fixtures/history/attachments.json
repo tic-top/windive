@@ -1,0 +1,1022 @@
+{
+ "name": "attachments",
+ "source": "RealtimeArchive.swift probeAttachments",
+ "let": {
+  "item": {
+   "id": "session1/window0/item000001",
+   "kind": "observation",
+   "task_ids": [
+    1
+   ],
+   "created": 1,
+   "expires_at": 2,
+   "revision": 1
+  },
+  "task": {
+   "id": 1,
+   "title": "Awaiting validation",
+   "hidden": false,
+   "state": "active"
+  },
+  "jpeg": {
+   "id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+   "media_type": "image/jpeg",
+   "byte_count": 3
+  },
+  "wav": {
+   "id": "0e2e0df514b0bfae0cf35b524de217728761198a13ea2dd25b2874028eaf1a59",
+   "media_type": "audio/wav",
+   "byte_count": 32769
+  },
+  "single": {
+   "type": "memory.update",
+   "update": {
+    "update_id": "test-0",
+    "base_revision": 0,
+    "upsert_tasks": [
+     {
+      "$let": "task"
+     }
+    ],
+    "delete_task_ids": [],
+    "upsert_items": [
+     {
+      "$merge": [
+       {
+        "$let": "item"
+       },
+       {
+        "attachments": [
+         {
+          "$let": "jpeg"
+         }
+        ]
+       },
+       {}
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "steps": [
+  {
+   "op": "new",
+   "as": "h",
+   "account": "test",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "peer"
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "test-0",
+     "base_revision": 0,
+     "upsert_tasks": [
+      {
+       "$let": "task"
+      }
+     ],
+     "delete_task_ids": [],
+     "upsert_items": [
+      {
+       "$merge": [
+        {
+         "$let": "item"
+        },
+        {
+         "attachments": [
+          {
+           "$let": "jpeg"
+          },
+          {
+           "$let": "jpeg"
+          }
+         ]
+        },
+        {}
+       ]
+      }
+     ]
+    }
+   },
+   "replies": [],
+   "issue": "invalidAttachment"
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "test-0",
+     "base_revision": 0,
+     "upsert_tasks": [
+      {
+       "$let": "task"
+      }
+     ],
+     "delete_task_ids": [],
+     "upsert_items": [
+      {
+       "$merge": [
+        {
+         "$let": "item"
+        },
+        {
+         "attachments": [
+          {
+           "$let": "jpeg"
+          }
+         ]
+        },
+        {
+         "id": "session1/window0/item000000"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "replies": [],
+   "issue": "invalidAttachment"
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "test-0",
+     "base_revision": 0,
+     "upsert_tasks": [
+      {
+       "$let": "task"
+      }
+     ],
+     "delete_task_ids": [],
+     "upsert_items": [
+      {
+       "$merge": [
+        {
+         "$let": "item"
+        },
+        {
+         "attachments": [
+          {
+           "$let": "jpeg"
+          }
+         ]
+        },
+        {
+         "id": "session1/window00/item000001"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "replies": [],
+   "issue": "invalidAttachment"
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "test-0",
+     "base_revision": 0,
+     "upsert_tasks": [
+      {
+       "$let": "task"
+      }
+     ],
+     "delete_task_ids": [],
+     "upsert_items": [
+      {
+       "$merge": [
+        {
+         "$let": "item"
+        },
+        {
+         "attachments": [
+          {
+           "$let": "jpeg"
+          }
+         ]
+        },
+        {
+         "task_ids": [
+          true
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "replies": [],
+   "issue": "invalidAttachment"
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "test-0",
+     "base_revision": 0,
+     "upsert_tasks": [
+      {
+       "$let": "task"
+      }
+     ],
+     "delete_task_ids": [],
+     "upsert_items": [
+      {
+       "$merge": [
+        {
+         "$let": "item"
+        },
+        {
+         "attachments": [
+          {
+           "$let": "jpeg"
+          }
+         ]
+        },
+        {
+         "task_ids": [
+          0
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "replies": [],
+   "issue": "invalidAttachment"
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "test-0",
+     "base_revision": 0,
+     "upsert_tasks": [
+      {
+       "$let": "task"
+      }
+     ],
+     "delete_task_ids": [],
+     "upsert_items": [
+      {
+       "$merge": [
+        {
+         "$let": "item"
+        },
+        {
+         "attachments": [
+          {
+           "$let": "jpeg"
+          }
+         ]
+        },
+        {
+         "task_ids": [
+          1,
+          1
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "replies": [],
+   "issue": "invalidAttachment"
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "test-0",
+     "base_revision": 0,
+     "upsert_tasks": [
+      {
+       "$let": "task"
+      }
+     ],
+     "delete_task_ids": [],
+     "upsert_items": [
+      {
+       "$merge": [
+        {
+         "$let": "item"
+        },
+        {
+         "attachments": [
+          {
+           "$let": "jpeg"
+          }
+         ]
+        },
+        {
+         "revision": 0
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "replies": [],
+   "issue": "invalidAttachment"
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "test-0",
+     "base_revision": 0,
+     "upsert_tasks": [
+      {
+       "$let": "task"
+      }
+     ],
+     "delete_task_ids": [],
+     "upsert_items": [
+      {
+       "$merge": [
+        {
+         "$let": "item"
+        },
+        {
+         "attachments": [
+          {
+           "$let": "jpeg"
+          }
+         ]
+        },
+        {
+         "created": true
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "replies": [],
+   "issue": "invalidAttachment"
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "test-0",
+     "base_revision": 0,
+     "upsert_tasks": [
+      {
+       "$let": "task"
+      }
+     ],
+     "delete_task_ids": [],
+     "upsert_items": [
+      {
+       "$merge": [
+        {
+         "$let": "item"
+        },
+        {
+         "attachments": [
+          {
+           "$let": "jpeg"
+          }
+         ]
+        },
+        {
+         "expires_at": 0
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "replies": [],
+   "issue": "invalidAttachment"
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "test-0",
+     "base_revision": 0,
+     "upsert_tasks": [
+      {
+       "$let": "task"
+      }
+     ],
+     "delete_task_ids": [],
+     "upsert_items": [
+      {
+       "$merge": [
+        {
+         "$let": "item"
+        },
+        {
+         "attachments": [
+          {
+           "$let": "jpeg"
+          }
+         ]
+        },
+        {
+         "text": "invalid"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "replies": [],
+   "issue": "invalidAttachment"
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "test-0",
+     "base_revision": 0,
+     "upsert_tasks": [
+      {
+       "$let": "task"
+      }
+     ],
+     "delete_task_ids": [],
+     "upsert_items": [
+      {
+       "$merge": [
+        {
+         "$let": "item"
+        },
+        {
+         "attachments": [
+          {
+           "$let": "jpeg"
+          }
+         ]
+        },
+        {
+         "ciphertext": ""
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "replies": [],
+   "issue": "invalidAttachment"
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": []
+  },
+  {
+   "op": "new",
+   "as": "interrupted"
+  },
+  {
+   "op": "receive",
+   "on": "interrupted",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "interrupt"
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "interrupted",
+   "event": {
+    "$let": "single"
+   },
+   "replies": [
+    {
+     "type": "memory.attachment.request",
+     "transfer_id": "${pending}",
+     "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+     "update_id": "test-0"
+    }
+   ]
+  },
+  {
+   "op": "invalidate",
+   "on": "interrupted"
+  },
+  {
+   "op": "receive",
+   "on": "interrupted",
+   "event": {
+    "type": "memory.attachment.chunk",
+    "transfer_id": "${pending}",
+    "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "index": 0,
+    "count": 1,
+    "data": {
+     "$base64": {
+      "utf8": "abc"
+     }
+    }
+   }
+  },
+  {
+   "op": "check",
+   "on": "interrupted",
+   "issue": "invalidAttachment",
+   "tasks": [],
+   "attachments": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "$let": "single"
+   },
+   "replies": [
+    {
+     "type": "memory.attachment.request",
+     "transfer_id": "${bad0}",
+     "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+     "update_id": "test-0"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.attachment.chunk",
+    "transfer_id": "${bad0}",
+    "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "index": 1,
+    "count": 2,
+    "data": {
+     "$base64": {
+      "utf8": "abc"
+     }
+    }
+   },
+   "replies": [],
+   "issue": "invalidAttachment"
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "attachments": [],
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "$let": "single"
+   },
+   "replies": [
+    {
+     "type": "memory.attachment.request",
+     "transfer_id": "${bad1}",
+     "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+     "update_id": "test-0"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.attachment.chunk",
+    "transfer_id": "${bad1}",
+    "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "index": 0,
+    "count": 257,
+    "data": {
+     "$base64": {
+      "utf8": "abc"
+     }
+    }
+   },
+   "replies": [],
+   "issue": "invalidAttachment"
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "attachments": [],
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "$let": "single"
+   },
+   "replies": [
+    {
+     "type": "memory.attachment.request",
+     "transfer_id": "${bad2}",
+     "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+     "update_id": "test-0"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.attachment.chunk",
+    "transfer_id": "${bad2}",
+    "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "index": 0,
+    "count": 1,
+    "data": {
+     "$base64": {
+      "utf8": "abd"
+     }
+    }
+   },
+   "replies": [],
+   "issue": "invalidAttachment"
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "attachments": [],
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "$let": "single"
+   },
+   "replies": [
+    {
+     "type": "memory.attachment.request",
+     "transfer_id": "${bad3}",
+     "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+     "update_id": "test-0"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.attachment.chunk",
+    "transfer_id": "${bad3}",
+    "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "index": 0,
+    "count": 1,
+    "data": {
+     "$base64": {
+      "byte": 42,
+      "count": 32769
+     }
+    }
+   },
+   "replies": [],
+   "issue": "invalidAttachment"
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "attachments": [],
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "$let": "single"
+   },
+   "replies": [
+    {
+     "type": "memory.attachment.request",
+     "transfer_id": "${unavailable}",
+     "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+     "update_id": "test-0"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.attachment.unavailable",
+    "transfer_id": "${unavailable}",
+    "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+   },
+   "replies": [],
+   "issue": "unavailable"
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "test-0",
+     "base_revision": 0,
+     "upsert_tasks": [
+      {
+       "$let": "task"
+      }
+     ],
+     "delete_task_ids": [],
+     "upsert_items": [
+      {
+       "$merge": [
+        {
+         "$let": "item"
+        },
+        {
+         "attachments": [
+          {
+           "$let": "jpeg"
+          },
+          {
+           "$let": "wav"
+          }
+         ]
+        },
+        {}
+       ]
+      }
+     ]
+    }
+   },
+   "replies": [
+    {
+     "type": "memory.attachment.request",
+     "transfer_id": "${first}",
+     "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+     "update_id": "test-0"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.attachment.chunk",
+    "transfer_id": "${unavailable}",
+    "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "index": 0,
+    "count": 1,
+    "data": {
+     "$base64": {
+      "utf8": "abc"
+     }
+    }
+   },
+   "replies": [],
+   "issue": "invalidAttachment"
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.attachment.chunk",
+    "transfer_id": "${first}",
+    "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "index": 0,
+    "count": 1,
+    "data": {
+     "$base64": {
+      "utf8": "abc"
+     }
+    }
+   },
+   "replies": [
+    {
+     "type": "memory.attachment.request",
+     "transfer_id": "${second}",
+     "attachment_id": "0e2e0df514b0bfae0cf35b524de217728761198a13ea2dd25b2874028eaf1a59",
+     "update_id": "test-0"
+    }
+   ]
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "attachments": [],
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.attachment.chunk",
+    "transfer_id": "${second}",
+    "attachment_id": "0e2e0df514b0bfae0cf35b524de217728761198a13ea2dd25b2874028eaf1a59",
+    "index": 0,
+    "count": 2,
+    "data": {
+     "$base64": {
+      "byte": 42,
+      "count": 32768
+     }
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.attachment.chunk",
+    "transfer_id": "${second}",
+    "attachment_id": "0e2e0df514b0bfae0cf35b524de217728761198a13ea2dd25b2874028eaf1a59",
+    "index": 1,
+    "count": 2,
+    "data": {
+     "$base64": {
+      "byte": 42,
+      "count": 1
+     }
+    }
+   },
+   "replies": [],
+   "issue": null
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "task_ids": [
+    1
+   ],
+   "attachments": [
+    "0e2e0df514b0bfae0cf35b524de217728761198a13ea2dd25b2874028eaf1a59",
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+   ]
+  },
+  {
+   "op": "take_attachment",
+   "on": "h",
+   "id": "0e2e0df514b0bfae0cf35b524de217728761198a13ea2dd25b2874028eaf1a59",
+   "expect": {
+    "$base64": {
+     "byte": 42,
+     "count": 32769
+    }
+   }
+  },
+  {
+   "op": "take_attachment",
+   "on": "h",
+   "id": "0e2e0df514b0bfae0cf35b524de217728761198a13ea2dd25b2874028eaf1a59",
+   "expect": null
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.attachment.request",
+    "transfer_id": "read",
+    "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+   },
+   "replies": [
+    {
+     "type": "memory.attachment.unavailable",
+     "transfer_id": "read",
+     "attachment_id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    }
+   ]
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "attachments": [
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+   ]
+  },
+  {
+   "op": "invalidate",
+   "on": "h"
+  },
+  {
+   "op": "take_attachment",
+   "on": "h",
+   "id": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+   "expect": null
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "attachments": [],
+   "task_ids": [
+    1
+   ]
+  },
+  {
+   "op": "close",
+   "on": "h"
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "attachments": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "$let": "single"
+   },
+   "replies": []
+  }
+ ]
+}

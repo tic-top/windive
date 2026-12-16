@@ -1,0 +1,315 @@
+{
+ "name": "edges",
+ "source": "RealtimeNack.swift record/didSubmit: quiet period, overflow, held buttons, stale revision",
+ "steps": [
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "pointer",
+    "time": 9223372036854775807,
+    "quiet": 1
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "keyboard",
+    "time": 0,
+    "quiet": -1
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "beforeFrame",
+    "capturedAt": 0
+   },
+   "response": {
+    "ok": {
+     "observation": {
+      "session": 1,
+      "revision": 0,
+      "capturedAt": 0
+     },
+     "event": null,
+     "advertised": null
+    }
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "mouse",
+    "time": 0
+   },
+   "response": {
+    "error": "badRequest",
+    "message": "activity must be pointer, keyboard or click"
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "pointer",
+    "time": 1.5
+   },
+   "response": {
+    "error": "badRequest",
+    "message": "time must be integer nanoseconds or null"
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "beforeFrame",
+    "capturedAt": 0,
+    "heldModifiers": [
+     1
+    ]
+   },
+   "response": {
+    "error": "badRequest",
+    "message": "heldModifiers must be an array of strings or null"
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "click",
+    "time": 5000,
+    "quiet": 100000
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "beforeFrame",
+    "capturedAt": 50000
+   },
+   "response": {
+    "ok": {
+     "observation": {
+      "session": 1,
+      "revision": 1,
+      "capturedAt": 50000
+     },
+     "event": {
+      "type": "computer.input.nack",
+      "nack": "NACK user-input scope=all since=0.000005 latest=0.000005"
+     },
+     "advertised": {
+      "click": 5000
+     }
+    }
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "sent",
+    "advertised": {
+     "click": 5000
+    }
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "didSubmit",
+    "observation": {
+     "session": 1,
+     "revision": 1,
+     "capturedAt": 50000
+    }
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "click",
+    "time": 6000
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "beforeFrame",
+    "capturedAt": 200000
+   },
+   "response": {
+    "ok": {
+     "observation": {
+      "session": 1,
+      "revision": 2,
+      "capturedAt": 200000
+     },
+     "event": {
+      "type": "computer.input.nack",
+      "nack": "NACK user-input scope=all since=0.000005 latest=0.000006"
+     },
+     "advertised": {
+      "click": 6000
+     }
+    }
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "didSubmit",
+    "observation": {
+     "session": 1,
+     "revision": 2,
+     "capturedAt": 200000
+    },
+    "buttonsDown": true
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "click",
+    "time": 7000
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "beforeFrame",
+    "capturedAt": 300000
+   },
+   "response": {
+    "ok": {
+     "observation": {
+      "session": 1,
+      "revision": 3,
+      "capturedAt": 300000
+     },
+     "event": {
+      "type": "computer.input.nack",
+      "nack": "NACK user-input scope=all since=0.000005 latest=0.000007"
+     },
+     "advertised": {
+      "click": 7000
+     }
+    }
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "didSubmit",
+    "observation": {
+     "session": 1,
+     "revision": 3,
+     "capturedAt": 300000
+    }
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "record",
+    "activity": "click",
+    "time": 8000
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "beforeFrame",
+    "capturedAt": 400000
+   },
+   "response": {
+    "ok": {
+     "observation": {
+      "session": 1,
+      "revision": 4,
+      "capturedAt": 400000
+     },
+     "event": {
+      "type": "computer.input.nack",
+      "nack": "NACK user-input scope=all since=0.000008 latest=0.000008"
+     },
+     "advertised": {
+      "click": 8000
+     }
+    }
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "didSubmit",
+    "observation": {
+     "session": 1,
+     "revision": 3,
+     "capturedAt": 400000
+    }
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "n",
+   "request": {
+    "op": "beforeFrame",
+    "capturedAt": 500000
+   },
+   "response": {
+    "ok": {
+     "observation": {
+      "session": 1,
+      "revision": 4,
+      "capturedAt": 500000
+     },
+     "event": {
+      "type": "computer.input.nack",
+      "nack": "NACK user-input scope=all since=0.000008 latest=0.000008"
+     },
+     "advertised": {
+      "click": 8000
+     }
+    }
+   }
+  }
+ ]
+}

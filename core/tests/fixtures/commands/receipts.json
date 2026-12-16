@@ -1,0 +1,601 @@
+{
+ "name": "receipts",
+ "source": "RealtimeReceipts.probe (Sources/OpenSkydive/RealtimeEvents.swift:301)",
+ "steps": [
+  {
+   "on": "s",
+   "request": {
+    "op": "track",
+    "id": "single"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "other",
+     "client_event_id": "single"
+    },
+    "latest": false
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "error",
+     "delivery": "inference_transport",
+     "client_event_id": "single"
+    },
+    "latest": false
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "foreign"
+    },
+    "latest": false
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "single",
+     "submission_id": true
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "single",
+     "submission_id": 1
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "single",
+     "submission_id": []
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "single",
+     "submission_id": {
+      "id": "other"
+     }
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "single",
+     "submission_id": ""
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "single",
+     "submission_id": " "
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "single",
+     "submission_id": "bad id"
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "single",
+     "submission_id": "bad\nid"
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "single",
+     "submission_id": "bad\u0000id"
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "single",
+     "submission_id": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "single",
+     "submission_id": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    },
+    "latest": false
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "single"
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "track",
+    "id": "old"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "track",
+    "id": "new"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "track",
+    "id": "old"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "old",
+     "submission_id": "old-submission"
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "old"
+    },
+    "latest": false
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "new",
+     "submission_id": null
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "new"
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "track",
+    "id": "first"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "track",
+    "id": "second"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "second"
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "first"
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "first"
+    },
+    "latest": false
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "track",
+    "id": "stopped"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "clearReceipts"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "stopped"
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "track",
+    "id": "resumed"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "stopped"
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "resumed"
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "track",
+    "id": "queued-{i}"
+   },
+   "expect": {
+    "ok": null
+   },
+   "each": 1024
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "track",
+    "id": "overflow"
+   },
+   "expect": {
+    "error": "receiptBacklog"
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "queued-0"
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "track",
+    "id": "next"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "queued-1023"
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "on": "s",
+   "request": {
+    "op": "accept",
+    "event": {
+     "type": "input.accepted",
+     "delivery": "inference_transport",
+     "client_event_id": "next"
+    },
+    "latest": true
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "on": "t",
+   "request": {
+    "op": "track",
+    "id": ""
+   },
+   "expect": {
+    "error": "invalidInputId"
+   }
+  },
+  {
+   "on": "t",
+   "request": {
+    "op": "track",
+    "id": " "
+   },
+   "expect": {
+    "error": "invalidInputId"
+   }
+  },
+  {
+   "on": "t",
+   "request": {
+    "op": "track",
+    "id": "bad id"
+   },
+   "expect": {
+    "error": "invalidInputId"
+   }
+  },
+  {
+   "on": "t",
+   "request": {
+    "op": "track",
+    "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "expect": {
+    "error": "invalidInputId"
+   }
+  }
+ ]
+}

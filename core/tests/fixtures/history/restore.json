@@ -1,0 +1,1079 @@
+{
+ "name": "restore",
+ "source": "RealtimeHistory.swift probe (selected user text restore part)",
+ "let": {
+  "checkpoint": {
+   "id": "01234567-89ab-4def-8123-456789abcdef",
+   "number": 3,
+   "resume": true,
+   "retention_days": 14,
+   "remaining_items": 0,
+   "last_item_sequence": 2
+  },
+  "fields": {
+   "id": "01234567-89ab-4def-8123-456789abcdef",
+   "number": 3,
+   "resume": true,
+   "retention_days": 14,
+   "remaining_items": 2,
+   "last_item_sequence": 2
+  },
+  "session": {
+   "id": "peer",
+   "state_revision": 7,
+   "window_index": 0,
+   "history": {
+    "$let": "fields"
+   }
+  },
+  "confirmed": {
+   "type": "session.created",
+   "session": {
+    "$let": "session"
+   }
+  },
+  "request": {
+   "type": "memory.history.request",
+   "origin_revision": 7,
+   "page_index": 0
+  },
+  "created": {
+   "type": "session.created",
+   "session": {
+    "id": "first",
+    "type": "skydive",
+    "state_revision": 0,
+    "history": null
+   }
+  },
+  "text": {
+   "$repeat": [
+    "界",
+    45000
+   ]
+  },
+  "older": {
+   "history_id": "01234567-89ab-4def-8123-456789abcdef",
+   "id": "session3/window0/item000001",
+   "task_ids": [
+    1
+   ],
+   "created": 1,
+   "expires_at": 11,
+   "revision": 1,
+   "text": {
+    "$let": "text"
+   }
+  },
+  "newer": {
+   "history_id": "01234567-89ab-4def-8123-456789abcdef",
+   "id": "session3/window0/item000002",
+   "task_ids": [
+    1
+   ],
+   "created": 2,
+   "expires_at": 10,
+   "revision": 2,
+   "text": {
+    "$let": "text"
+   }
+  }
+ },
+ "steps": [
+  {
+   "op": "checkpoint_fields",
+   "history": {
+    "$let": "checkpoint"
+   },
+   "revision": 7,
+   "last_update_id": "update",
+   "expect": {
+    "history": {
+     "$let": "checkpoint"
+    },
+    "state_checkpoint": {
+     "revision": 7,
+     "last_update_id": "update"
+    }
+   }
+  },
+  {
+   "op": "restore",
+   "as": "resumed",
+   "session_id": "peer",
+   "history": {
+    "$let": "checkpoint"
+   },
+   "revision": 7,
+   "user_text": []
+  },
+  {
+   "op": "receive",
+   "on": "resumed",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "peer",
+     "state_revision": 7,
+     "window_index": 0,
+     "history": {
+      "$let": "checkpoint"
+     }
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "resumed",
+   "session_id": "peer"
+  },
+  {
+   "op": "checkpoint_fields",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "error": "invalidArchive"
+  },
+  {
+   "op": "make_pages",
+   "number": 3,
+   "user_text": [
+    {
+     "$merge": [
+      {
+       "$let": "older"
+      },
+      {
+       "text": {
+        "$repeat": [
+         "x",
+         1
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "page_bytes": [
+    124
+   ]
+  },
+  {
+   "op": "make_pages",
+   "number": 3,
+   "user_text": [
+    {
+     "$merge": [
+      {
+       "$let": "older"
+      },
+      {
+       "text": {
+        "$repeat": [
+         "x",
+         262021
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "page_bytes": [
+    2,
+    262144
+   ]
+  },
+  {
+   "op": "make_pages",
+   "number": 3,
+   "user_text": [
+    {
+     "$let": "newer"
+    },
+    {
+     "$merge": [
+      {
+       "$let": "older"
+      },
+      {
+       "text": {
+        "$repeat": [
+         "x",
+         262021
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "page_bytes": [
+    135123,
+    262144
+   ]
+  },
+  {
+   "op": "restore",
+   "as": "exact",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "newer"
+    },
+    {
+     "$merge": [
+      {
+       "$let": "older"
+      },
+      {
+       "text": {
+        "$repeat": [
+         "x",
+         262021
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "exact",
+   "event": {
+    "$let": "confirmed"
+   },
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "exact",
+   "event": {
+    "$let": "request"
+   },
+   "now": 3,
+   "reply_count": 5
+  },
+  {
+   "op": "receive",
+   "on": "exact",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "page_index": 1
+     }
+    ]
+   },
+   "now": 3,
+   "reply_count": 8,
+   "chunk_bytes_each": 32768
+  },
+  {
+   "op": "make_pages",
+   "number": 3,
+   "user_text": [
+    {
+     "$merge": [
+      {
+       "$let": "older"
+      },
+      {
+       "text": {
+        "$repeat": [
+         "x",
+         262022
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "error": "invalidArchive"
+  },
+  {
+   "op": "restore",
+   "as": "cleared",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "newer"
+    }
+   ]
+  },
+  {
+   "op": "invalidate",
+   "on": "cleared"
+  },
+  {
+   "op": "receive",
+   "on": "cleared",
+   "event": {
+    "$let": "confirmed"
+   },
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "cleared",
+   "event": {
+    "$let": "request"
+   },
+   "now": 3,
+   "replies": [],
+   "issue": "unavailable"
+  },
+  {
+   "op": "restore",
+   "as": "revoked",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "newer"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "revoked",
+   "event": {
+    "$let": "confirmed"
+   }
+  },
+  {
+   "op": "receive",
+   "on": "revoked",
+   "event": {
+    "$let": "request"
+   },
+   "now": 3,
+   "reply_count": 5
+  },
+  {
+   "op": "clear_selected_text",
+   "on": "revoked"
+  },
+  {
+   "op": "receive",
+   "on": "revoked",
+   "event": {
+    "$let": "request"
+   },
+   "now": 3,
+   "replies": [],
+   "issue": "unavailable"
+  },
+  {
+   "op": "check",
+   "on": "revoked",
+   "session_id": "peer"
+  },
+  {
+   "op": "restore",
+   "as": "before_echo",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "newer"
+    }
+   ]
+  },
+  {
+   "op": "clear_selected_text",
+   "on": "before_echo"
+  },
+  {
+   "op": "receive",
+   "on": "before_echo",
+   "event": {
+    "$let": "created"
+   },
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "restore",
+   "as": "duplicate",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "older"
+    }
+   ],
+   "error": "invalidArchive"
+  },
+  {
+   "op": "restore",
+   "as": "mismatch",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "newer"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "$merge": [
+      {
+       "$let": "session"
+      },
+      {
+       "id": "wrong"
+      }
+     ]
+    }
+   },
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "$let": "confirmed"
+   },
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "$let": "request"
+   },
+   "now": 3,
+   "replies": []
+  },
+  {
+   "op": "restore",
+   "as": "mismatch",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "newer"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "$merge": [
+      {
+       "$let": "session"
+      },
+      {
+       "state_revision": 8
+      }
+     ]
+    }
+   },
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "$let": "confirmed"
+   },
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "$let": "request"
+   },
+   "now": 3,
+   "replies": []
+  },
+  {
+   "op": "restore",
+   "as": "mismatch",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "newer"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "$merge": [
+      {
+       "$let": "session"
+      },
+      {
+       "history": null
+      }
+     ]
+    }
+   },
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "$let": "confirmed"
+   },
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "$let": "request"
+   },
+   "now": 3,
+   "replies": []
+  },
+  {
+   "op": "restore",
+   "as": "mismatch",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "newer"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "$merge": [
+      {
+       "$let": "session"
+      },
+      {
+       "history": {
+        "$merge": [
+         {
+          "$let": "fields"
+         },
+         {
+          "last_item_sequence": 1
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "$let": "confirmed"
+   },
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "$let": "request"
+   },
+   "now": 3,
+   "replies": []
+  },
+  {
+   "op": "restore",
+   "as": "mismatch",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "newer"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "$merge": [
+      {
+       "$let": "session"
+      },
+      {
+       "window_index": -1
+      }
+     ]
+    }
+   },
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "$let": "confirmed"
+   },
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "$let": "request"
+   },
+   "now": 3,
+   "replies": []
+  },
+  {
+   "op": "restore",
+   "as": "mismatch",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "newer"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "$merge": [
+      {
+       "$let": "session"
+      },
+      {
+       "window_index": null
+      }
+     ]
+    }
+   },
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "$let": "confirmed"
+   },
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "$let": "request"
+   },
+   "now": 3,
+   "replies": []
+  },
+  {
+   "op": "restore",
+   "as": "peer",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "newer"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "peer",
+   "event": {
+    "$let": "request"
+   },
+   "now": 3,
+   "error": "unavailable"
+  },
+  {
+   "op": "receive",
+   "on": "peer",
+   "event": {
+    "$let": "confirmed"
+   }
+  },
+  {
+   "op": "record",
+   "on": "peer",
+   "text": "private",
+   "session_id": "peer"
+  },
+  {
+   "op": "receive",
+   "on": "peer",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "origin_revision": 6
+     }
+    ]
+   },
+   "now": 3,
+   "error": "invalidRequest"
+  },
+  {
+   "op": "receive",
+   "on": "peer",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "page_index": true
+     }
+    ]
+   },
+   "now": 3,
+   "error": "invalidRequest"
+  },
+  {
+   "op": "receive",
+   "on": "peer",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "page_index": -1
+     }
+    ]
+   },
+   "now": 3,
+   "error": "invalidRequest"
+  },
+  {
+   "op": "receive",
+   "on": "peer",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "page_index": 1
+     }
+    ]
+   },
+   "now": 3,
+   "error": "invalidRequest"
+  },
+  {
+   "op": "receive",
+   "on": "peer",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "page_index": 0.5
+     }
+    ]
+   },
+   "now": 3,
+   "error": "invalidRequest"
+  },
+  {
+   "op": "receive",
+   "on": "peer",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "page_index": "0"
+     }
+    ]
+   },
+   "now": 3,
+   "error": "invalidRequest"
+  },
+  {
+   "op": "receive",
+   "on": "peer",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "page_index": 9223372036854775807
+     }
+    ]
+   },
+   "now": 3,
+   "error": "invalidRequest"
+  },
+  {
+   "op": "receive",
+   "on": "peer",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "stream": "gzip-binary-v1"
+     }
+    ]
+   },
+   "now": 3,
+   "error": "unsupportedStream"
+  },
+  {
+   "op": "receive",
+   "on": "peer",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "page_index": 0
+     }
+    ]
+   },
+   "now": 3,
+   "reply_count": 5,
+   "repeat": true,
+   "pages": {
+    "origin_revision": 7,
+    "page_index": 0,
+    "item_keys": 7,
+    "items": [
+     {
+      "id": "session3/window0/item000002",
+      "text": {
+       "$let": "text"
+      },
+      "kind": "user_text",
+      "task_ids": [
+       1
+      ],
+      "expires_at": 10
+     }
+    ]
+   }
+  },
+  {
+   "op": "receive",
+   "on": "peer",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "page_index": 1
+     }
+    ]
+   },
+   "now": 3,
+   "reply_count": 5,
+   "repeat": true,
+   "pages": {
+    "origin_revision": 7,
+    "page_index": 1,
+    "item_keys": 7,
+    "items": [
+     {
+      "id": "session3/window0/item000001",
+      "text": {
+       "$let": "text"
+      },
+      "kind": "user_text",
+      "task_ids": [
+       1
+      ],
+      "expires_at": 11
+     }
+    ]
+   }
+  },
+  {
+   "op": "receive",
+   "on": "peer",
+   "event": {
+    "$let": "request"
+   },
+   "now": 3,
+   "error": "invalidRequest"
+  },
+  {
+   "op": "restore",
+   "as": "expired",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "newer"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "expired",
+   "event": {
+    "$let": "confirmed"
+   }
+  },
+  {
+   "op": "receive",
+   "on": "expired",
+   "event": {
+    "$let": "request"
+   },
+   "now": 10,
+   "error": "unavailable"
+  },
+  {
+   "op": "receive",
+   "on": "expired",
+   "event": {
+    "$let": "request"
+   },
+   "now": 3,
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "peer",
+   "event": {
+    "type": "memory.update"
+   },
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "peer",
+   "event": {
+    "$let": "request"
+   },
+   "now": 3,
+   "replies": []
+  },
+  {
+   "op": "close",
+   "on": "peer"
+  },
+  {
+   "op": "receive",
+   "on": "peer",
+   "event": {
+    "$let": "request"
+   },
+   "now": 3,
+   "replies": []
+  }
+ ]
+}

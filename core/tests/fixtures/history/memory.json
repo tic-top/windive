@@ -1,0 +1,1030 @@
+{
+ "name": "memory",
+ "source": "RealtimeHistory.swift probeMemory",
+ "let": {
+  "first": {
+   "update_id": "u1",
+   "base_revision": 0,
+   "delete_task_ids": [],
+   "upsert_tasks": [
+    {
+     "id": 1,
+     "title": "A",
+     "state": "active",
+     "hidden": false
+    },
+    {
+     "id": 2,
+     "title": "B",
+     "state": "queued",
+     "hidden": true
+    }
+   ]
+  },
+  "second": {
+   "update_id": "u2",
+   "base_revision": 1,
+   "delete_task_ids": [
+    1
+   ],
+   "upsert_tasks": [
+    {
+     "id": 2,
+     "title": "B",
+     "state": "done",
+     "hidden": false
+    }
+   ]
+  },
+  "attachment": {
+   "type": "memory.attachment.request",
+   "transfer_id": "transfer",
+   "attachment_id": "item",
+   "update_id": "update"
+  }
+ },
+ "steps": [
+  {
+   "op": "new",
+   "as": "local"
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "first",
+     "type": "skydive",
+     "state_revision": 0,
+     "history": null
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "record",
+   "on": "local",
+   "text": "仅本地",
+   "session_id": "first"
+  },
+  {
+   "op": "new",
+   "as": "fresh"
+  },
+  {
+   "op": "receive",
+   "on": "fresh",
+   "event": {
+    "$let": "attachment"
+   },
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "$let": "attachment"
+   },
+   "replies": [
+    {
+     "type": "memory.attachment.unavailable",
+     "transfer_id": "transfer",
+     "attachment_id": "item"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "$merge": [
+     {
+      "$let": "attachment"
+     },
+     {
+      "attachment_id": ""
+     }
+    ]
+   },
+   "replies": [],
+   "issue": "invalidRequest"
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "$let": "first"
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "tasks": [
+    [
+     1,
+     "A",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "new",
+   "as": "interrupted"
+  },
+  {
+   "op": "receive",
+   "on": "interrupted",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "interrupted"
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "interrupted",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "$let": "first"
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "interrupted",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "u2",
+     "index": 0,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "invalidate",
+   "on": "interrupted"
+  },
+  {
+   "op": "receive",
+   "on": "interrupted",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "u2",
+     "index": 1,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "check",
+   "on": "interrupted",
+   "issue": "invalidUpdate",
+   "tasks": [
+    [
+     1,
+     "A",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "u2",
+     "index": 0,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "u2",
+     "index": 0,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "issue": "invalidUpdate",
+   "tasks": [
+    [
+     1,
+     "A",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "u2",
+     "index": 0,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "$let": "first"
+    }
+   }
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "issue": "invalidUpdate",
+   "tasks": [
+    [
+     1,
+     "A",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "u2",
+     "index": 0,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "other",
+     "index": 1,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "issue": "invalidUpdate",
+   "tasks": [
+    [
+     1,
+     "A",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "u2",
+     "index": 0,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "$merge": [
+      {
+       "update_id": "u2",
+       "index": 1,
+       "count": 2,
+       "data": {
+        "$chunk_data": {
+         "json": {
+          "$let": "second"
+         },
+         "split": "halves",
+         "index": 1
+        }
+       }
+      },
+      {
+       "count": 3
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "issue": "invalidUpdate",
+   "tasks": [
+    [
+     1,
+     "A",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "u2",
+     "index": 0,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "$merge": [
+      {
+       "update_id": "u2",
+       "index": 1,
+       "count": 2,
+       "data": {
+        "$chunk_data": {
+         "json": {
+          "$let": "second"
+         },
+         "split": "halves",
+         "index": 1
+        }
+       }
+      },
+      {
+       "count": 257
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "issue": "invalidUpdate",
+   "tasks": [
+    [
+     1,
+     "A",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "u2",
+     "index": 0,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "$merge": [
+      {
+       "update_id": "u2",
+       "index": 1,
+       "count": 2,
+       "data": {
+        "$chunk_data": {
+         "json": {
+          "$let": "second"
+         },
+         "split": "halves",
+         "index": 1
+        }
+       }
+      },
+      {
+       "index": true
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "issue": "invalidUpdate",
+   "tasks": [
+    [
+     1,
+     "A",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "u2",
+     "index": 0,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "$merge": [
+      {
+       "update_id": "u2",
+       "index": 1,
+       "count": 2,
+       "data": {
+        "$chunk_data": {
+         "json": {
+          "$let": "second"
+         },
+         "split": "halves",
+         "index": 1
+        }
+       }
+      },
+      {
+       "index": 1.5
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "issue": "invalidUpdate",
+   "tasks": [
+    [
+     1,
+     "A",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "u2",
+     "index": 0,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "$merge": [
+      {
+       "update_id": "u2",
+       "index": 1,
+       "count": 2,
+       "data": {
+        "$chunk_data": {
+         "json": {
+          "$let": "second"
+         },
+         "split": "halves",
+         "index": 1
+        }
+       }
+      },
+      {
+       "data": ""
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "issue": "invalidUpdate",
+   "tasks": [
+    [
+     1,
+     "A",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "u2",
+     "index": 0,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "$merge": [
+      {
+       "update_id": "u2",
+       "index": 1,
+       "count": 2,
+       "data": {
+        "$chunk_data": {
+         "json": {
+          "$let": "second"
+         },
+         "split": "halves",
+         "index": 1
+        }
+       }
+      },
+      {
+       "data": "!"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "issue": "invalidUpdate",
+   "tasks": [
+    [
+     1,
+     "A",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "u2",
+     "index": 0,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "$merge": [
+      {
+       "update_id": "u2",
+       "index": 1,
+       "count": 2,
+       "data": {
+        "$chunk_data": {
+         "json": {
+          "$let": "second"
+         },
+         "split": "halves",
+         "index": 1
+        }
+       }
+      },
+      {
+       "data": {
+        "$base64": {
+         "byte": 0,
+         "count": 32769
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "issue": "invalidUpdate",
+   "tasks": [
+    [
+     1,
+     "A",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "u2",
+     "index": 0,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "$merge": [
+      {
+       "update_id": "u2",
+       "index": 1,
+       "count": 2,
+       "data": {
+        "$chunk_data": {
+         "json": {
+          "$let": "second"
+         },
+         "split": "halves",
+         "index": 1
+        }
+       }
+      },
+      {
+       "page_index": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "issue": "invalidUpdate",
+   "tasks": [
+    [
+     1,
+     "A",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "outer",
+     "index": 0,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "outer",
+     "index": 1,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "issue": "invalidUpdate",
+   "tasks": [
+    [
+     1,
+     "A",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "u2",
+     "index": 0,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "tasks": [
+    [
+     1,
+     "A",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "chunk": {
+     "update_id": "u2",
+     "index": 1,
+     "count": 2,
+     "data": {
+      "$chunk_data": {
+       "json": {
+        "$let": "second"
+       },
+       "split": "halves",
+       "index": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "$let": "first"
+    }
+   }
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "tasks": [
+    [
+     2,
+     "B",
+     "done"
+    ]
+   ],
+   "texts": [
+    "仅本地"
+   ]
+  },
+  {
+   "op": "chunked",
+   "on": "interrupted",
+   "update": {
+    "$let": "second"
+   },
+   "update_id": "u2",
+   "split": {
+    "pad_total": 33023,
+    "first": 32768,
+    "rest": 1
+   },
+   "between": [
+    {
+     "op": "check",
+     "on": "interrupted",
+     "tasks": [
+      [
+       1,
+       "A",
+       "active"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "op": "check",
+   "on": "interrupted",
+   "tasks": [
+    [
+     2,
+     "B",
+     "done"
+    ]
+   ]
+  }
+ ]
+}

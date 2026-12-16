@@ -1,0 +1,456 @@
+{
+ "name": "local",
+ "source": "RealtimeHistory.swift probe (local snapshot part)",
+ "let": {
+  "created": {
+   "type": "session.created",
+   "session": {
+    "id": "first",
+    "type": "skydive",
+    "state_revision": 0,
+    "history": null
+   }
+  },
+  "request": {
+   "type": "memory.history.request",
+   "origin_revision": 7,
+   "page_index": 0
+  },
+  "p0": {
+   "$concat": [
+    "0",
+    {
+     "$repeat": [
+      "字",
+      9000
+     ]
+    }
+   ]
+  },
+  "p1": {
+   "$concat": [
+    "1",
+    {
+     "$repeat": [
+      "字",
+      9000
+     ]
+    }
+   ]
+  },
+  "p2": {
+   "$concat": [
+    "2",
+    {
+     "$repeat": [
+      "字",
+      9000
+     ]
+    }
+   ]
+  },
+  "p3": {
+   "$concat": [
+    "3",
+    {
+     "$repeat": [
+      "字",
+      9000
+     ]
+    }
+   ]
+  },
+  "p4": {
+   "$concat": [
+    "4",
+    {
+     "$repeat": [
+      "字",
+      9000
+     ]
+    }
+   ]
+  },
+  "p5": {
+   "$concat": [
+    "5",
+    {
+     "$repeat": [
+      "字",
+      9000
+     ]
+    }
+   ]
+  },
+  "p6": {
+   "$concat": [
+    "6",
+    {
+     "$repeat": [
+      "字",
+      9000
+     ]
+    }
+   ]
+  },
+  "p7": {
+   "$concat": [
+    "7",
+    {
+     "$repeat": [
+      "字",
+      9000
+     ]
+    }
+   ]
+  },
+  "p8": {
+   "$concat": [
+    "8",
+    {
+     "$repeat": [
+      "字",
+      9000
+     ]
+    }
+   ]
+  },
+  "p9": {
+   "$concat": [
+    "9",
+    {
+     "$repeat": [
+      "字",
+      9000
+     ]
+    }
+   ]
+  },
+  "p10": {
+   "$concat": [
+    "10",
+    {
+     "$repeat": [
+      "字",
+      9000
+     ]
+    }
+   ]
+  },
+  "p11": {
+   "$concat": [
+    "11",
+    {
+     "$repeat": [
+      "字",
+      9000
+     ]
+    }
+   ]
+  }
+ },
+ "steps": [
+  {
+   "op": "new",
+   "as": "local"
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "$let": "created"
+   },
+   "replies": []
+  },
+  {
+   "op": "record",
+   "on": "local",
+   "text": "仅本地",
+   "session_id": "first"
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "$let": "request"
+   },
+   "replies": [],
+   "issue": "unavailable"
+  },
+  {
+   "op": "record",
+   "on": "local",
+   "text": "stale",
+   "session_id": "second",
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "snapshot",
+   "on": "local",
+   "as": "first"
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "type": "session.closed"
+   },
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "texts": null,
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "local",
+   "event": {
+    "$let": "created"
+   },
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "local",
+   "texts": null
+  },
+  {
+   "op": "new",
+   "as": "next"
+  },
+  {
+   "op": "receive",
+   "on": "next",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "second"
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "restore_local",
+   "on": "next",
+   "snapshot": "first",
+   "from": "other",
+   "into": "second",
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "restore_local",
+   "on": "next",
+   "snapshot": "first",
+   "from": "first",
+   "into": "second"
+  },
+  {
+   "op": "check",
+   "on": "next",
+   "texts": [
+    "仅本地"
+   ]
+  },
+  {
+   "op": "record",
+   "on": "next",
+   "text": {
+    "$let": "p0"
+   },
+   "session_id": "second"
+  },
+  {
+   "op": "record",
+   "on": "next",
+   "text": {
+    "$let": "p1"
+   },
+   "session_id": "second"
+  },
+  {
+   "op": "record",
+   "on": "next",
+   "text": {
+    "$let": "p2"
+   },
+   "session_id": "second"
+  },
+  {
+   "op": "record",
+   "on": "next",
+   "text": {
+    "$let": "p3"
+   },
+   "session_id": "second"
+  },
+  {
+   "op": "record",
+   "on": "next",
+   "text": {
+    "$let": "p4"
+   },
+   "session_id": "second"
+  },
+  {
+   "op": "record",
+   "on": "next",
+   "text": {
+    "$let": "p5"
+   },
+   "session_id": "second"
+  },
+  {
+   "op": "record",
+   "on": "next",
+   "text": {
+    "$let": "p6"
+   },
+   "session_id": "second"
+  },
+  {
+   "op": "record",
+   "on": "next",
+   "text": {
+    "$let": "p7"
+   },
+   "session_id": "second"
+  },
+  {
+   "op": "record",
+   "on": "next",
+   "text": {
+    "$let": "p8"
+   },
+   "session_id": "second"
+  },
+  {
+   "op": "record",
+   "on": "next",
+   "text": {
+    "$let": "p9"
+   },
+   "session_id": "second"
+  },
+  {
+   "op": "record",
+   "on": "next",
+   "text": {
+    "$let": "p10"
+   },
+   "session_id": "second"
+  },
+  {
+   "op": "record",
+   "on": "next",
+   "text": {
+    "$let": "p11"
+   },
+   "session_id": "second"
+  },
+  {
+   "op": "check",
+   "on": "next",
+   "texts": [
+    {
+     "$let": "p2"
+    },
+    {
+     "$let": "p3"
+    },
+    {
+     "$let": "p4"
+    },
+    {
+     "$let": "p5"
+    },
+    {
+     "$let": "p6"
+    },
+    {
+     "$let": "p7"
+    },
+    {
+     "$let": "p8"
+    },
+    {
+     "$let": "p9"
+    },
+    {
+     "$let": "p10"
+    },
+    {
+     "$let": "p11"
+    }
+   ]
+  },
+  {
+   "op": "record",
+   "on": "next",
+   "text": {
+    "$let": "p2"
+   },
+   "session_id": "second"
+  },
+  {
+   "op": "check",
+   "on": "next",
+   "texts": [
+    {
+     "$let": "p3"
+    },
+    {
+     "$let": "p4"
+    },
+    {
+     "$let": "p5"
+    },
+    {
+     "$let": "p6"
+    },
+    {
+     "$let": "p7"
+    },
+    {
+     "$let": "p8"
+    },
+    {
+     "$let": "p9"
+    },
+    {
+     "$let": "p10"
+    },
+    {
+     "$let": "p11"
+    },
+    {
+     "$let": "p2"
+    }
+   ]
+  },
+  {
+   "op": "clear_selected_text",
+   "on": "next"
+  },
+  {
+   "op": "check",
+   "on": "next",
+   "texts": [],
+   "session_id": "second"
+  },
+  {
+   "op": "receive",
+   "on": "next",
+   "event": {
+    "$let": "created"
+   },
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "check",
+   "on": "next",
+   "texts": null
+  }
+ ]
+}

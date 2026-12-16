@@ -1,0 +1,36 @@
+# Swift / macOS build
+.build/
+dist/
+*.app/
+.swiftpm/
+DerivedData/
+xcuserdata/
+
+# Rust core
+core/target/
+core/build/
+
+# .NET and native Windows build (also in Windows/.gitignore and Tests/.gitignore)
+bin/
+obj/
+*.user
+.vs/
+
+# Node
+node_modules/
+
+# Python (gateway)
+.venv/
+__pycache__/
+
+# Local session traces, latency logs and probe output (may contain task text or screen video)
+traces/
+*.jsonl
+!core/tests/fixtures/**/*.jsonl
+!replay/fixtures/**/*.jsonl
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

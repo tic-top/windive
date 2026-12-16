@@ -1,0 +1,411 @@
+{
+ "name": "numbers",
+ "source": "RealtimeSessionInfo.swift Totals and frame handling",
+ "steps": [
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "session.created",
+     "session": {
+      "window_index": 2.0
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 2,
+     "totals": null
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "session.created",
+     "session": {
+      "window_index": -1
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 2,
+     "totals": null
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "session.created",
+     "session": {
+      "window_index": true
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 2,
+     "totals": null
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "session.created",
+     "session": {
+      "window_index": 2.5
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 2,
+     "totals": null
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "session.created",
+     "session": {
+      "window_index": 3000000000
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 3000000000,
+     "totals": null
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "session.created"
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 3000000000,
+     "totals": null
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "session.created",
+     "session": {
+      "window_index": 0
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 0,
+     "totals": null
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "no_type": true
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 0,
+     "totals": null
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "telemetry.frame",
+     "frame_id": 3.0,
+     "metrics": {},
+     "frame_token_totals": {
+      "input_tokens": 1,
+      "output_tokens": 1
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 0,
+     "totals": {
+      "input": 1,
+      "output": 1
+     }
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "telemetry.frame",
+     "frame_id": 3,
+     "metrics": {},
+     "frame_token_totals": {
+      "input_tokens": 2,
+      "output_tokens": 2
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 0,
+     "totals": {
+      "input": 1,
+      "output": 1
+     }
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "telemetry.frame",
+     "frame_id": 4,
+     "frame_token_totals": {
+      "input_tokens": 3,
+      "output_tokens": 3
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 0,
+     "totals": {
+      "input": 1,
+      "output": 1
+     }
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "telemetry.frame",
+     "frame_id": 4,
+     "metrics": {},
+     "frame_token_totals": {
+      "input_tokens": 4.0,
+      "output_tokens": 4
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 0,
+     "totals": {
+      "input": 1,
+      "output": 1
+     }
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "telemetry.frame",
+     "frame_id": 4,
+     "metrics": {},
+     "frame_token_totals": {
+      "input_tokens": 5,
+      "output_tokens": 5
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 0,
+     "totals": {
+      "input": 1,
+      "output": 1
+     }
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "telemetry.frame",
+     "frame_id": 5,
+     "metrics": {},
+     "frame_token_totals": {
+      "input_tokens": -1,
+      "output_tokens": 5
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 0,
+     "totals": {
+      "input": 1,
+      "output": 1
+     }
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "telemetry.frame",
+     "frame_id": 6,
+     "metrics": {}
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 0,
+     "totals": {
+      "input": 1,
+      "output": 1
+     }
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "telemetry.frame",
+     "frame_id": 7,
+     "metrics": {},
+     "frame_token_totals": {
+      "input_tokens": 18446744073709551615,
+      "output_tokens": 0
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 0,
+     "totals": {
+      "input": 18446744073709551615,
+      "output": 0
+     }
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "session.closed",
+     "frame_token_totals": {
+      "input_tokens": 9
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 0,
+     "totals": {
+      "input": 18446744073709551615,
+      "output": 0
+     }
+    }
+   }
+  },
+  {
+   "handle": "s",
+   "request": {
+    "op": "observe",
+    "event": {
+     "type": "session.closed",
+     "reason": "client_closed",
+     "frame_token_totals": {
+      "input_tokens": 9,
+      "output_tokens": 1
+     }
+    }
+   },
+   "response": {
+    "ok": null,
+    "state": {
+     "label": null,
+     "windowIndex": 0,
+     "totals": {
+      "input": 9,
+      "output": 1
+     }
+    }
+   }
+  }
+ ]
+}

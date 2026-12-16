@@ -1,0 +1,5 @@
+module SkydiveCore {
+    header "SkydiveCore.h"
+    link "SkydiveCore"
+    export *
+}

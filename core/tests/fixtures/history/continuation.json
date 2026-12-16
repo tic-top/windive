@@ -1,0 +1,788 @@
+{
+ "name": "continuation",
+ "source": "RealtimeHistory.swift probeContinuation",
+ "let": {
+  "update": {
+   "update_id": "u1",
+   "base_revision": 0,
+   "next_task_id": 2,
+   "upsert_tasks": [
+    {
+     "id": 1,
+     "title": "Title",
+     "request": "synthetic",
+     "source": "typed",
+     "created": 1,
+     "state": "active",
+     "hidden": false
+    }
+   ],
+   "delete_task_ids": [],
+   "upsert_files": [],
+   "delete_file_ids": []
+  },
+  "fields": {
+   "id": "01234567-89ab-4def-8123-456789abcdef",
+   "number": 8,
+   "resume": false,
+   "retention_days": 14,
+   "remaining_items": 0,
+   "last_item_sequence": 4
+  },
+  "offered": {
+   "id": "01234567-89ab-4def-8123-456789abcdef",
+   "number": 8,
+   "resume": true,
+   "retention_days": 14,
+   "remaining_items": 0,
+   "last_item_sequence": 4
+  },
+  "echo": {
+   "type": "session.created",
+   "session": {
+    "id": "two",
+    "state_revision": 1,
+    "history": {
+     "$let": "offered"
+    },
+    "window_index": 1
+   }
+  }
+ },
+ "steps": [
+  {
+   "op": "new",
+   "as": "source",
+   "account": "account",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "source",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "first"
+    }
+   }
+  },
+  {
+   "op": "record",
+   "on": "source",
+   "text": "local only",
+   "session_id": "first"
+  },
+  {
+   "op": "receive",
+   "on": "source",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "$let": "update"
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "continuation",
+   "on": "source",
+   "account": null,
+   "target": "offline",
+   "expect": null
+  },
+  {
+   "op": "continuation",
+   "on": "source",
+   "account": "other",
+   "target": "offline",
+   "expect": null
+  },
+  {
+   "op": "continuation",
+   "on": "source",
+   "account": "account",
+   "target": "other",
+   "expect": null
+  },
+  {
+   "op": "continuation",
+   "on": "source",
+   "account": "account",
+   "target": "offline",
+   "as": "local",
+   "expect": {
+    "can_resume": false
+   }
+  },
+  {
+   "op": "session_fields",
+   "continuation": "local",
+   "account": "account",
+   "target": "offline",
+   "expect": {}
+  },
+  {
+   "op": "close",
+   "on": "source"
+  },
+  {
+   "op": "resume",
+   "as": "next",
+   "session_id": "second",
+   "continuation": "local",
+   "account": "account",
+   "target": "offline"
+  },
+  {
+   "op": "check",
+   "on": "next",
+   "texts": null,
+   "previous_task_ids": []
+  },
+  {
+   "op": "receive",
+   "on": "next",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "second"
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "next",
+   "texts": [
+    "local only"
+   ],
+   "task_ids": [],
+   "previous_task_ids": [
+    1
+   ]
+  },
+  {
+   "op": "invalidate",
+   "on": "next"
+  },
+  {
+   "op": "check",
+   "on": "next",
+   "previous_task_ids": [],
+   "texts": []
+  },
+  {
+   "op": "snapshot",
+   "continuation": "local",
+   "as": "local"
+  },
+  {
+   "op": "restore_local",
+   "on": "next",
+   "snapshot": "local",
+   "from": "first",
+   "into": "second",
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "close",
+   "on": "next"
+  },
+  {
+   "op": "resume",
+   "as": "delayed",
+   "session_id": "second",
+   "continuation": "local",
+   "account": "account",
+   "target": "offline"
+  },
+  {
+   "op": "invalidate",
+   "on": "delayed"
+  },
+  {
+   "op": "receive",
+   "on": "delayed",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "second"
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "delayed",
+   "texts": [],
+   "previous_task_ids": []
+  },
+  {
+   "op": "new",
+   "as": "original",
+   "account": "account",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "original",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "one",
+     "state_revision": 0,
+     "history": {
+      "$let": "fields"
+     },
+     "window_index": 0
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "original",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "$let": "update"
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "continuation",
+   "on": "original",
+   "account": "account",
+   "target": "offline",
+   "as": "saved",
+   "expect": {
+    "can_resume": true
+   }
+  },
+  {
+   "op": "invalidate",
+   "on": "original"
+  },
+  {
+   "op": "record",
+   "on": "original",
+   "text": "after clear",
+   "session_id": "one"
+  },
+  {
+   "op": "check",
+   "on": "original",
+   "task_ids": [
+    1
+   ],
+   "texts": [
+    "after clear"
+   ]
+  },
+  {
+   "op": "continuation",
+   "on": "original",
+   "account": "account",
+   "target": "offline",
+   "expect": null
+  },
+  {
+   "op": "close",
+   "on": "original"
+  },
+  {
+   "op": "session_fields",
+   "continuation": "saved",
+   "account": "other",
+   "target": "offline",
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "resume",
+   "as": "rejected",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "other",
+   "target": "offline",
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "session_fields",
+   "continuation": "saved",
+   "account": "account",
+   "target": "other",
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "resume",
+   "as": "rejected",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "account",
+   "target": "other",
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "session_fields",
+   "continuation": "saved",
+   "account": "account",
+   "target": "offline",
+   "expect": {
+    "history": {
+     "$let": "offered"
+    },
+    "state_checkpoint": {
+     "revision": 1,
+     "last_update_id": "u1"
+    }
+   }
+  },
+  {
+   "op": "resume",
+   "as": "replay",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "account",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "replay",
+   "event": {
+    "$let": "echo"
+   },
+   "replies": []
+  },
+  {
+   "op": "chunked",
+   "on": "replay",
+   "update": {
+    "$let": "update"
+   },
+   "update_id": "u1",
+   "split": {
+    "block": 32768
+   }
+  },
+  {
+   "op": "check",
+   "on": "replay",
+   "issue": null
+  },
+  {
+   "op": "continuation",
+   "on": "replay",
+   "account": "account",
+   "target": "offline",
+   "expect": {
+    "can_resume": true
+   }
+  },
+  {
+   "op": "receive",
+   "on": "replay",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "$merge": [
+      {
+       "$let": "update"
+      },
+      {
+       "upsert_tasks": [],
+       "delete_task_ids": [
+        1
+       ]
+      }
+     ]
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "replay",
+   "issue": "invalidUpdate",
+   "task_ids": [
+    1
+   ]
+  },
+  {
+   "op": "continuation",
+   "on": "replay",
+   "account": "account",
+   "target": "offline",
+   "expect": {
+    "can_resume": false
+   }
+  },
+  {
+   "op": "resume",
+   "as": "regression",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "account",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "regression",
+   "event": {
+    "$let": "echo"
+   },
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "regression",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "$merge": [
+      {
+       "$merge": [
+        {
+         "$let": "update"
+        },
+        {
+         "upsert_tasks": [],
+         "delete_task_ids": [
+          1
+         ]
+        }
+       ]
+      },
+      {
+       "update_id": "u2",
+       "base_revision": 1,
+       "next_task_id": 1
+      }
+     ]
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "regression",
+   "issue": "invalidUpdate",
+   "task_ids": [
+    1
+   ]
+  },
+  {
+   "op": "continuation",
+   "on": "regression",
+   "account": "account",
+   "target": "offline",
+   "expect": {
+    "can_resume": false
+   }
+  },
+  {
+   "op": "resume",
+   "as": "empty",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "account",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "empty",
+   "event": {
+    "$let": "echo"
+   },
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "empty",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "$merge": [
+      {
+       "$merge": [
+        {
+         "$merge": [
+          {
+           "$let": "update"
+          },
+          {
+           "upsert_tasks": [],
+           "delete_task_ids": [
+            1
+           ]
+          }
+         ]
+        },
+        {
+         "update_id": "u2",
+         "base_revision": 1,
+         "next_task_id": 1
+        }
+       ]
+      },
+      {
+       "next_task_id": 2
+      }
+     ]
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "empty",
+   "task_ids": []
+  },
+  {
+   "op": "continuation",
+   "on": "empty",
+   "account": "account",
+   "target": "offline",
+   "as": "deleted",
+   "expect": {
+    "can_resume": true
+   }
+  },
+  {
+   "op": "resume",
+   "as": "after_deletion",
+   "session_id": "three",
+   "continuation": "deleted",
+   "account": "account",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "after_deletion",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "three",
+     "state_revision": 2,
+     "history": {
+      "$let": "offered"
+     },
+     "window_index": 2
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "apply_task",
+   "on": "after_deletion",
+   "type": "computer.task.activate",
+   "task_id": 1,
+   "result": false
+  },
+  {
+   "op": "check",
+   "on": "after_deletion",
+   "task_ids": []
+  },
+  {
+   "op": "resume",
+   "as": "discarded",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "account",
+   "target": "offline"
+  },
+  {
+   "op": "invalidate",
+   "on": "discarded"
+  },
+  {
+   "op": "receive",
+   "on": "discarded",
+   "event": {
+    "$let": "echo"
+   },
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "discarded",
+   "task_ids": [],
+   "previous_task_ids": []
+  },
+  {
+   "op": "receive",
+   "on": "discarded",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "$let": "update"
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "discarded",
+   "task_ids": []
+  },
+  {
+   "op": "receive",
+   "on": "discarded",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "$merge": [
+      {
+       "$let": "update"
+      },
+      {
+       "base_revision": 1,
+       "update_id": "u2"
+      }
+     ]
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "discarded",
+   "task_ids": [
+    1
+   ]
+  },
+  {
+   "op": "continuation",
+   "on": "discarded",
+   "account": "account",
+   "target": "offline",
+   "expect": null
+  },
+  {
+   "op": "resume",
+   "as": "resumed",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "account",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "resumed",
+   "event": {
+    "$let": "echo"
+   },
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "resumed",
+   "task_ids": [
+    1
+   ],
+   "session_id": "two"
+  },
+  {
+   "op": "receive",
+   "on": "resumed",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "$merge": [
+      {
+       "$let": "update"
+      },
+      {
+       "base_revision": 3,
+       "update_id": "u4"
+      }
+     ]
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "continuation",
+   "on": "resumed",
+   "account": "account",
+   "target": "offline",
+   "expect": {
+    "can_resume": false
+   }
+  },
+  {
+   "op": "resume",
+   "as": "partial",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "account",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "partial",
+   "event": {
+    "$let": "echo"
+   },
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "partial",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "$without": [
+      {
+       "$merge": [
+        {
+         "$let": "update"
+        },
+        {
+         "base_revision": 1,
+         "update_id": "u2"
+        }
+       ]
+      },
+      [
+       "next_task_id"
+      ]
+     ]
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "continuation",
+   "on": "partial",
+   "account": "account",
+   "target": "offline",
+   "expect": {
+    "can_resume": false
+   }
+  },
+  {
+   "op": "resume",
+   "as": "mismatch",
+   "session_id": "three",
+   "continuation": "saved",
+   "account": "account",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "$let": "echo"
+   },
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "check",
+   "on": "mismatch",
+   "texts": null,
+   "task_ids": []
+  }
+ ]
+}

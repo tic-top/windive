@@ -1,0 +1,20 @@
+{
+  "name": "display-intent",
+  "source": "DisplayPointer.route in RealtimeEvents.swift and skydive_display_route in SkydiveCore.h",
+  "steps": [
+    {"request":{"op":"displayIntent","fields":{"type":"computer.move","x":{"absolute":1000},"y":{"absolute":160}}},"expect":{"ok":{"command":1,"x":1000,"y":160,"absolute":true}}},
+    {"request":{"op":"displayIntent","fields":{"type":"computer.move","x":{"relative":-12},"y":{"relative":5}},"pointer":[1000,160]},"expect":{"ok":{"command":1,"x":988,"y":165,"absolute":false}}},
+    {"request":{"op":"displayIntent","fields":{"type":"computer.move","x":{"absolute":7},"y":{"relative":5}},"pointer":[1000,160]},"expect":{"ok":{"command":1,"x":7,"y":165,"absolute":false}}},
+    {"request":{"op":"displayIntent","fields":{"type":"computer.move","x":{"relative":12},"y":{"absolute":7}},"pointer":null},"expect":{"error":"unsupported"}},
+    {"request":{"op":"displayIntent","fields":{"type":"computer.move","x":{"relative":12},"y":{"absolute":7}},"pointer":[-1,-1]},"expect":{"error":"unsupported"}},
+    {"request":{"op":"displayIntent","fields":{"type":"computer.move","x":{"absolute":2,"relative":4},"y":{"absolute":7}},"pointer":[3,4]},"expect":{"error":"unsupported"}},
+    {"request":{"op":"displayIntent","fields":{"type":"computer.click"}},"expect":{"ok":{"command":2,"x":0,"y":0,"absolute":false}}},
+    {"request":{"op":"displayIntent","fields":{"type":"computer.click","button":"left"}},"expect":{"ok":{"command":2}}},
+    {"request":{"op":"displayIntent","fields":{"type":"computer.click","button":null}},"expect":{"ok":{"command":0}}},
+    {"request":{"op":"displayIntent","fields":{"type":"computer.click","button":"right"}},"expect":{"ok":{"command":0}}},
+    {"request":{"op":"displayIntent","fields":{"type":"computer.sleep"}},"expect":{"ok":{"command":3}}},
+    {"request":{"op":"displayIntent","fields":{"type":"computer.wait"}},"expect":{"ok":{"command":3}}},
+    {"request":{"op":"displayIntent","fields":{"type":"computer.release"}},"expect":{"ok":{"command":3}}},
+    {"request":{"op":"displayIntent","fields":{"type":"computer.drag","button":"left"}},"expect":{"ok":{"command":0}}}
+  ]
+}

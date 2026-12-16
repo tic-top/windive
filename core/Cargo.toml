@@ -1,0 +1,33 @@
+[package]
+name = "skydive-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89" # oldest toolchain verified (Windows)
+publish = false
+description = "Platform-neutral logic shared by the macOS (Swift) and Windows (C#) clients"
+
+[lib]
+name = "SkydiveCore"
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[features]
+# Compiles the earlier C implementation (tests/reference) so tests can compare
+# the Rust port against it bit for bit: `cargo test --features c-reference`.
+c-reference = ["dep:cc"]
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+
+[profile.release]
+lto = true
+codegen-units = 1
+# Unwinding (the default) lets the history ABI turn a panic into an error
+# reply instead of aborting the host app.
+
+[dependencies]
+base64 = "0.23.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+sha2 = "0.11.3"
+regex = { version = "1", default-features = false, features = ["std", "unicode-gencat", "unicode-perl"] }
+unicode-segmentation = "1"

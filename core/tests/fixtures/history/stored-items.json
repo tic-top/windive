@@ -1,0 +1,1077 @@
+{
+ "name": "stored-items",
+ "source": "RealtimeHistory.swift probeStoredItems",
+ "let": {
+  "created": {
+   "type": "session.created",
+   "session": {
+    "id": "one",
+    "state_revision": 7,
+    "window_index": 1,
+    "history": {
+     "id": "12345678-1234-4321-8901-123456789abc",
+     "number": 4,
+     "resume": false,
+     "retention_days": 14,
+     "remaining_items": 0,
+     "last_item_sequence": 6
+    }
+   }
+  },
+  "request": {
+   "type": "memory.history.request",
+   "origin_revision": 9,
+   "page_index": 0
+  },
+  "initial": {
+   "update_id": "update-7",
+   "base_revision": 7,
+   "next_task_id": 2,
+   "upsert_tasks": [],
+   "delete_task_ids": [],
+   "upsert_files": [],
+   "delete_file_ids": [],
+   "upsert_items": [
+    {
+     "id": "session4/window1/item000001",
+     "kind": "user_text",
+     "task_ids": [
+      1
+     ],
+     "revision": 1,
+     "created": 1,
+     "expires_at": 100,
+     "text": "old"
+    },
+    {
+     "id": "session4/window1/item000002",
+     "kind": "user_text",
+     "task_ids": [
+      1
+     ],
+     "revision": 1,
+     "created": 2,
+     "expires_at": 100,
+     "text": "delete"
+    }
+   ],
+   "delete_item_ids": []
+  },
+  "text": {
+   "$repeat": [
+    "界",
+    45000
+   ]
+  },
+  "sealed": {
+   "$merge": [
+    {
+     "$without": [
+      {
+       "id": "session4/window1/item000003",
+       "kind": "user_text",
+       "task_ids": [
+        1
+       ],
+       "revision": 1,
+       "created": 3,
+       "expires_at": 100,
+       "text": "unused"
+      },
+      [
+       "text"
+      ]
+     ]
+    },
+    {
+     "kind": "assistant_text",
+     "ciphertext": {
+      "$repeat": [
+       "a",
+       135000
+      ]
+     }
+    }
+   ]
+  },
+  "echo": {
+   "id": "12345678-1234-4321-8901-123456789abc",
+   "number": 4,
+   "resume": true,
+   "retention_days": 14,
+   "remaining_items": 0,
+   "last_item_sequence": 6
+  },
+  "confirmed": {
+   "type": "session.created",
+   "session": {
+    "id": "two",
+    "state_revision": 9,
+    "window_index": 2,
+    "history": {
+     "$let": "echo"
+    }
+   }
+  }
+ },
+ "steps": [
+  {
+   "op": "new",
+   "as": "first",
+   "account": "fixture",
+   "target": "offline",
+   "retain": true
+  },
+  {
+   "op": "receive",
+   "on": "first",
+   "event": {
+    "$let": "created"
+   },
+   "now": 10,
+   "replies": []
+  },
+  {
+   "op": "record",
+   "on": "first",
+   "text": "local draft",
+   "session_id": "one"
+  },
+  {
+   "op": "receive",
+   "on": "first",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "$let": "initial"
+    }
+   },
+   "now": 10,
+   "replies": []
+  },
+  {
+   "op": "continuation",
+   "on": "first",
+   "account": "fixture",
+   "target": "offline",
+   "now": 10,
+   "expect": {
+    "items": 2
+   }
+  },
+  {
+   "op": "receive",
+   "on": "first",
+   "event": {
+    "$let": "request"
+   },
+   "now": 10,
+   "replies": [],
+   "issue": "unavailable"
+  },
+  {
+   "op": "chunked",
+   "on": "first",
+   "update": {
+    "update_id": "update-8",
+    "base_revision": 8,
+    "next_task_id": 2,
+    "upsert_tasks": [],
+    "delete_task_ids": [],
+    "upsert_files": [],
+    "delete_file_ids": [],
+    "upsert_items": [
+     {
+      "$let": "sealed"
+     },
+     {
+      "id": "session4/window1/item000004",
+      "kind": "user_text",
+      "task_ids": [
+       1
+      ],
+      "revision": 1,
+      "created": 4,
+      "expires_at": 9,
+      "text": "expired"
+     },
+     {
+      "id": "session4/window1/item000001",
+      "kind": "user_text",
+      "task_ids": [
+       1
+      ],
+      "revision": 2,
+      "created": 1,
+      "expires_at": 100,
+      "text": {
+       "$let": "text"
+      }
+     }
+    ],
+    "delete_item_ids": [
+     "session4/window1/item000002"
+    ]
+   },
+   "update_id": "update-8",
+   "split": {
+    "block": 32768
+   },
+   "now": 10,
+   "between": [
+    {
+     "op": "continuation",
+     "on": "first",
+     "account": "fixture",
+     "target": "offline",
+     "now": 10,
+     "expect": {
+      "can_resume": false
+     }
+    }
+   ]
+  },
+  {
+   "op": "check",
+   "on": "first",
+   "issue": null
+  },
+  {
+   "op": "continuation",
+   "on": "first",
+   "account": "fixture",
+   "target": "offline",
+   "now": 10,
+   "as": "saved",
+   "expect": {
+    "items": 2
+   }
+  },
+  {
+   "op": "continuation",
+   "on": "first",
+   "account": "fixture",
+   "target": "offline",
+   "now": 100,
+   "expect": {
+    "items": 0
+   }
+  },
+  {
+   "op": "continuation",
+   "on": "first",
+   "account": "other",
+   "target": "offline",
+   "now": 10,
+   "expect": null
+  },
+  {
+   "op": "close",
+   "on": "first"
+  },
+  {
+   "op": "session_fields",
+   "continuation": "saved",
+   "account": "fixture",
+   "target": "offline",
+   "expect": {
+    "history": {
+     "$let": "echo"
+    },
+    "state_checkpoint": {
+     "revision": 9,
+     "last_update_id": "update-8"
+    }
+   }
+  },
+  {
+   "op": "resume",
+   "as": "rejected",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "other",
+   "target": "offline",
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "resume",
+   "as": "rejected",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "fixture",
+   "target": "elsewhere",
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "resume",
+   "as": "mismatch",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "fixture",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "two",
+     "state_revision": 8,
+     "window_index": 2,
+     "history": {
+      "$let": "echo"
+     }
+    }
+   },
+   "now": 11,
+   "error": "sessionMismatch"
+  },
+  {
+   "op": "check",
+   "on": "mismatch",
+   "texts": null
+  },
+  {
+   "op": "receive",
+   "on": "mismatch",
+   "event": {
+    "$let": "request"
+   },
+   "now": 11,
+   "replies": []
+  },
+  {
+   "op": "resume",
+   "as": "withdrawn",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "fixture",
+   "target": "offline"
+  },
+  {
+   "op": "clear_selected_text",
+   "on": "withdrawn"
+  },
+  {
+   "op": "receive",
+   "on": "withdrawn",
+   "event": {
+    "$let": "confirmed"
+   },
+   "now": 11,
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "withdrawn",
+   "event": {
+    "$let": "request"
+   },
+   "now": 11,
+   "replies": [],
+   "issue": "unavailable"
+  },
+  {
+   "op": "check",
+   "on": "withdrawn",
+   "texts": []
+  },
+  {
+   "op": "resume",
+   "as": "resumed",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "fixture",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "resumed",
+   "event": {
+    "$let": "request"
+   },
+   "now": 11,
+   "replies": [],
+   "issue": "unavailable"
+  },
+  {
+   "op": "receive",
+   "on": "resumed",
+   "event": {
+    "$let": "confirmed"
+   },
+   "now": 11,
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "resumed",
+   "texts": [
+    "local draft"
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "resumed",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "page_index": 0
+     }
+    ]
+   },
+   "now": 11,
+   "reply_count": 5,
+   "repeat": true,
+   "pages": {
+    "origin_revision": 9,
+    "page_index": 0,
+    "absent": [
+     "text"
+    ],
+    "items": [
+     {
+      "id": "session4/window1/item000003",
+      "ciphertext": {
+       "$repeat": [
+        "a",
+        135000
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "op": "receive",
+   "on": "resumed",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "page_index": 1
+     }
+    ]
+   },
+   "now": 11,
+   "reply_count": 5,
+   "repeat": true,
+   "pages": {
+    "origin_revision": 9,
+    "page_index": 1,
+    "items": [
+     {
+      "text": {
+       "$let": "text"
+      },
+      "revision": 2
+     }
+    ]
+   }
+  },
+  {
+   "op": "receive",
+   "on": "resumed",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "update-9",
+     "base_revision": 9,
+     "next_task_id": 2,
+     "upsert_tasks": [],
+     "delete_task_ids": [],
+     "upsert_files": [],
+     "delete_file_ids": [],
+     "upsert_items": [],
+     "delete_item_ids": [
+      "session4/window1/item000001"
+     ]
+    }
+   },
+   "now": 12,
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "resumed",
+   "event": {
+    "$let": "request"
+   },
+   "now": 12,
+   "replies": []
+  },
+  {
+   "op": "continuation",
+   "on": "resumed",
+   "account": "fixture",
+   "target": "offline",
+   "now": 12,
+   "expect": {
+    "items": 1
+   }
+  },
+  {
+   "op": "resume",
+   "as": "cleared",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "fixture",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "cleared",
+   "event": {
+    "$let": "request"
+   },
+   "now": 11,
+   "replies": [],
+   "issue": "unavailable"
+  },
+  {
+   "op": "receive",
+   "on": "cleared",
+   "event": {
+    "$let": "confirmed"
+   },
+   "now": 11,
+   "replies": []
+  },
+  {
+   "op": "invalidate",
+   "on": "cleared"
+  },
+  {
+   "op": "receive",
+   "on": "cleared",
+   "event": {
+    "$let": "request"
+   },
+   "now": 12,
+   "replies": []
+  },
+  {
+   "op": "continuation",
+   "on": "cleared",
+   "account": "fixture",
+   "target": "offline",
+   "now": 12,
+   "expect": null
+  },
+  {
+   "op": "resume",
+   "as": "timed_out",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "fixture",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "timed_out",
+   "event": {
+    "$let": "request"
+   },
+   "now": 11,
+   "replies": [],
+   "issue": "unavailable"
+  },
+  {
+   "op": "receive",
+   "on": "timed_out",
+   "event": {
+    "$let": "confirmed"
+   },
+   "now": 11,
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "timed_out",
+   "event": {
+    "$let": "request"
+   },
+   "now": 100,
+   "error": "unavailable"
+  },
+  {
+   "op": "new",
+   "as": "disabled",
+   "account": "fixture",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "disabled",
+   "event": {
+    "$let": "created"
+   },
+   "now": 10
+  },
+  {
+   "op": "receive",
+   "on": "disabled",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "$let": "initial"
+    }
+   },
+   "now": 10
+  },
+  {
+   "op": "continuation",
+   "on": "disabled",
+   "account": "fixture",
+   "target": "offline",
+   "now": 10,
+   "expect": null
+  },
+  {
+   "op": "new",
+   "as": "plain",
+   "account": "fixture",
+   "target": "offline",
+   "retain": true
+  },
+  {
+   "op": "receive",
+   "on": "plain",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "plain"
+    }
+   },
+   "now": 10
+  },
+  {
+   "op": "receive",
+   "on": "plain",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "$let": "initial"
+    }
+   },
+   "now": 10
+  },
+  {
+   "op": "continuation",
+   "on": "plain",
+   "account": "fixture",
+   "target": "offline",
+   "now": 10,
+   "expect": null
+  },
+  {
+   "op": "receive",
+   "on": "plain",
+   "event": {
+    "$let": "request"
+   },
+   "now": 10,
+   "replies": []
+  },
+  {
+   "op": "resume",
+   "as": "with_files",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "fixture",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "with_files",
+   "event": {
+    "$let": "request"
+   },
+   "now": 11,
+   "replies": [],
+   "issue": "unavailable"
+  },
+  {
+   "op": "receive",
+   "on": "with_files",
+   "event": {
+    "$let": "confirmed"
+   },
+   "now": 11,
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "with_files",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "update-9",
+     "base_revision": 9,
+     "next_task_id": 2,
+     "upsert_tasks": [],
+     "delete_task_ids": [],
+     "upsert_files": [],
+     "delete_file_ids": [],
+     "upsert_items": [
+      {
+       "$merge": [
+        {
+         "$let": "sealed"
+        },
+        {
+         "kind": "image_header"
+        }
+       ]
+      }
+     ],
+     "delete_item_ids": []
+    }
+   },
+   "now": 12,
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "with_files",
+   "event": {
+    "$let": "request"
+   },
+   "now": 12,
+   "replies": []
+  },
+  {
+   "op": "continuation",
+   "on": "with_files",
+   "account": "fixture",
+   "target": "offline",
+   "now": 12,
+   "expect": {
+    "can_resume": false
+   }
+  },
+  {
+   "op": "resume",
+   "as": "rejected",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "fixture",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "rejected",
+   "event": {
+    "$let": "request"
+   },
+   "now": 11,
+   "replies": [],
+   "issue": "unavailable"
+  },
+  {
+   "op": "receive",
+   "on": "rejected",
+   "event": {
+    "$let": "confirmed"
+   },
+   "now": 11,
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "rejected",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "update-9",
+     "base_revision": 9,
+     "next_task_id": 2,
+     "upsert_tasks": [],
+     "delete_task_ids": [],
+     "upsert_files": [],
+     "delete_file_ids": [],
+     "upsert_items": [
+      {
+       "id": "session4/window1/item000001",
+       "kind": "user_text",
+       "task_ids": [
+        1
+       ],
+       "revision": 2,
+       "created": 1,
+       "expires_at": 100,
+       "text": "conflict"
+      }
+     ],
+     "delete_item_ids": []
+    }
+   },
+   "now": 12,
+   "replies": [],
+   "issue": "invalidArchive"
+  },
+  {
+   "op": "receive",
+   "on": "rejected",
+   "event": {
+    "$let": "request"
+   },
+   "now": 12,
+   "replies": []
+  },
+  {
+   "op": "continuation",
+   "on": "rejected",
+   "account": "fixture",
+   "target": "offline",
+   "now": 12,
+   "expect": {
+    "can_resume": false
+   }
+  },
+  {
+   "op": "resume",
+   "as": "rejected",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "fixture",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "rejected",
+   "event": {
+    "$let": "request"
+   },
+   "now": 11,
+   "replies": [],
+   "issue": "unavailable"
+  },
+  {
+   "op": "receive",
+   "on": "rejected",
+   "event": {
+    "$let": "confirmed"
+   },
+   "now": 11,
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "rejected",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "update-9",
+     "base_revision": 9,
+     "next_task_id": 2,
+     "upsert_tasks": [],
+     "delete_task_ids": [],
+     "upsert_files": [],
+     "delete_file_ids": [],
+     "upsert_items": [
+      {
+       "id": "session5/window1/item000001",
+       "kind": "user_text",
+       "task_ids": [
+        1
+       ],
+       "revision": 1,
+       "created": 1,
+       "expires_at": 100,
+       "text": "other"
+      }
+     ],
+     "delete_item_ids": []
+    }
+   },
+   "now": 12,
+   "replies": [],
+   "issue": "invalidArchive"
+  },
+  {
+   "op": "receive",
+   "on": "rejected",
+   "event": {
+    "$let": "request"
+   },
+   "now": 12,
+   "replies": []
+  },
+  {
+   "op": "continuation",
+   "on": "rejected",
+   "account": "fixture",
+   "target": "offline",
+   "now": 12,
+   "expect": {
+    "can_resume": false
+   }
+  },
+  {
+   "op": "resume",
+   "as": "rejected",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "fixture",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "rejected",
+   "event": {
+    "$let": "request"
+   },
+   "now": 11,
+   "replies": [],
+   "issue": "unavailable"
+  },
+  {
+   "op": "receive",
+   "on": "rejected",
+   "event": {
+    "$let": "confirmed"
+   },
+   "now": 11,
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "rejected",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "update-9",
+     "base_revision": 9,
+     "next_task_id": 2,
+     "upsert_tasks": [],
+     "delete_task_ids": [],
+     "upsert_files": [],
+     "delete_file_ids": [],
+     "upsert_items": [
+      {
+       "id": "session4/window1/item000001",
+       "kind": "user_text",
+       "task_ids": [
+        1
+       ],
+       "revision": 3,
+       "created": 7,
+       "expires_at": 100,
+       "text": "rewritten"
+      }
+     ],
+     "delete_item_ids": []
+    }
+   },
+   "now": 12,
+   "replies": [],
+   "issue": "invalidArchive"
+  },
+  {
+   "op": "receive",
+   "on": "rejected",
+   "event": {
+    "$let": "request"
+   },
+   "now": 12,
+   "replies": []
+  },
+  {
+   "op": "continuation",
+   "on": "rejected",
+   "account": "fixture",
+   "target": "offline",
+   "now": 12,
+   "expect": {
+    "can_resume": false
+   }
+  },
+  {
+   "op": "resume",
+   "as": "rejected",
+   "session_id": "two",
+   "continuation": "saved",
+   "account": "fixture",
+   "target": "offline"
+  },
+  {
+   "op": "receive",
+   "on": "rejected",
+   "event": {
+    "$let": "request"
+   },
+   "now": 11,
+   "replies": [],
+   "issue": "unavailable"
+  },
+  {
+   "op": "receive",
+   "on": "rejected",
+   "event": {
+    "$let": "confirmed"
+   },
+   "now": 11,
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "rejected",
+   "event": {
+    "type": "memory.update",
+    "update": {
+     "update_id": "update-9",
+     "base_revision": 9,
+     "next_task_id": 2,
+     "upsert_tasks": [],
+     "delete_task_ids": [],
+     "upsert_files": [],
+     "delete_file_ids": [],
+     "upsert_items": [
+      {
+       "id": "session4/window1/item000005",
+       "kind": "user_text",
+       "task_ids": [
+        1
+       ],
+       "revision": 1,
+       "created": 5,
+       "expires_at": 100,
+       "text": "not allowed",
+       "path": "fixture"
+      }
+     ],
+     "delete_item_ids": []
+    }
+   },
+   "now": 12,
+   "replies": [],
+   "issue": "invalidArchive"
+  },
+  {
+   "op": "receive",
+   "on": "rejected",
+   "event": {
+    "$let": "request"
+   },
+   "now": 12,
+   "replies": []
+  },
+  {
+   "op": "continuation",
+   "on": "rejected",
+   "account": "fixture",
+   "target": "offline",
+   "now": 12,
+   "expect": {
+    "can_resume": false
+   }
+  }
+ ]
+}

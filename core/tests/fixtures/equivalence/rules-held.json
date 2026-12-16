@@ -1,0 +1,179 @@
+{
+  "geometry": {
+    "frame": [
+      1600,
+      900
+    ],
+    "origin": [
+      0,
+      0
+    ],
+    "points": [
+      1920,
+      1080
+    ],
+    "scale": 1.0
+  },
+  "seed": "held",
+  "steps": [
+    {
+      "command": {
+        "type": "computer.move",
+        "x": {
+          "absolute": 400
+        },
+        "y": {
+          "absolute": 300
+        }
+      }
+    },
+    {
+      "command": {
+        "key": "cmd",
+        "type": "computer.hold"
+      }
+    },
+    {
+      "command": {
+        "key": "cmd",
+        "type": "computer.press"
+      }
+    },
+    {
+      "command": {
+        "key": "cmd",
+        "type": "computer.hold"
+      }
+    },
+    {
+      "command": {
+        "key": "cmd",
+        "type": "computer.hold"
+      }
+    },
+    {
+      "command": {
+        "key": "cmd",
+        "type": "computer.hold"
+      }
+    },
+    {
+      "command": {
+        "key": "ctrl",
+        "type": "computer.press"
+      }
+    },
+    {
+      "command": {
+        "key": "cmd+c",
+        "type": "computer.press"
+      }
+    },
+    {
+      "command": {
+        "text": "hi",
+        "type": "computer.text"
+      }
+    },
+    {
+      "command": {
+        "key": "shift",
+        "type": "computer.hold"
+      }
+    },
+    {
+      "command": {
+        "key": "cmd+v",
+        "type": "computer.hotkey"
+      }
+    },
+    {
+      "command": {
+        "key": "shift",
+        "type": "computer.hold"
+      }
+    },
+    {
+      "command": {
+        "key": "!",
+        "type": "computer.press"
+      }
+    },
+    {
+      "command": {
+        "character": "A",
+        "type": "computer.press"
+      }
+    },
+    {
+      "command": {
+        "key": "shift+tab",
+        "type": "computer.press"
+      }
+    },
+    {
+      "command": {
+        "type": "computer.release"
+      }
+    },
+    {
+      "command": {
+        "button": "left",
+        "type": "computer.drag"
+      }
+    },
+    {
+      "command": {
+        "key": "cmd+c",
+        "type": "computer.press"
+      }
+    },
+    {
+      "command": {
+        "text": "ok",
+        "type": "computer.text"
+      }
+    },
+    {
+      "command": {
+        "key": "cmd+c",
+        "type": "computer.hotkey"
+      }
+    },
+    {
+      "command": {
+        "key": "cmd+a",
+        "type": "computer.hotkey"
+      }
+    },
+    {
+      "command": {
+        "key": "a",
+        "type": "computer.hold"
+      }
+    },
+    {
+      "command": {
+        "key": "cmd+a",
+        "type": "computer.press"
+      }
+    },
+    {
+      "command": {
+        "key": "option",
+        "type": "computer.hold"
+      }
+    },
+    {
+      "command": {
+        "key": "option+left",
+        "type": "computer.press"
+      }
+    },
+    {
+      "command": {
+        "type": "computer.release"
+      }
+    }
+  ]
+}
