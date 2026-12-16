@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 core/build-apple.sh
-node architecture-check.mjs
+node scripts/architecture-check.mjs
 build_args=(--configuration release --arch arm64 --arch x86_64)
 swift build "${build_args[@]}"
 bin_path=$(swift build "${build_args[@]}" --show-bin-path)

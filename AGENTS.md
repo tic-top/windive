@@ -5,7 +5,7 @@
 | 规则 | 由什么保证 |
 |---|---|
 | 行为基准：macOS 客户端为准，两端经由 core 得到相同行为。 | `core/*-DIVERGENCES.md` 为每处取舍注明依据 |
-| 与平台无关的逻辑只写在 `core/`，不写在 Swift 或 C# 里。每块逻辑在 core 中只有一份：新增模块前先查有没有现成的函数（例如尺寸、fit、坐标映射在 `core/src/inspection/geometry.rs`）。 | `node architecture-check.mjs` 检查客户端模型路径及实时入口的 SD 分支；其余由 PR 审查 |
+| 与平台无关的逻辑只写在 `core/`，不写在 Swift 或 C# 里。每块逻辑在 core 中只有一份：新增模块前先查有没有现成的函数（例如尺寸、fit、坐标映射在 `core/src/inspection/geometry.rs`）。 | `node scripts/architecture-check.mjs` 检查客户端模型路径及实时入口的 SD 分支；其余由 PR 审查 |
 | 接口分两种：每帧或每步调用的用纯 C 函数，指针进出、不分配；每事件调用的用句柄加一次一个 JSON 请求，时钟由调用方传入，core 内没有回调、线程和 I/O。新接口放在独立的 `core/src/ffi_<name>.rs`，头文件里单独一节，并在 `core/tests/abi/abi_check.c` 里补检查。 | `cargo test --features c-reference`（ABI 检查与旧 C 逐位对照） |
 | 每个 core 模块配语言中立的 JSON 夹具 `core/tests/fixtures/<name>/`，由 cargo test、Swift 探针和一个 C# 测试三处回放。 | 三处回放各自失败即报错 |
 | core 输出固定、带版本号的中性动作集，两端各用一个穷尽的 switch 执行（Swift 不写 default，C# 的 default 抛异常并有测试覆盖每一种）。按键只经 `core/src/commands/keymap.rs` 转换（见 `core/KEYMAP.md`）。 | Swift 编译器；`Tests/NativeCommands` |
@@ -19,9 +19,9 @@
 ```bash
 (cd core && cargo test --features c-reference && cargo clippy --all-targets)   # 0 警告，MSRV 1.89
 ./build.sh                       # 含 core/build-apple.sh
-node architecture-check.mjs
+node scripts/architecture-check.mjs
 npm ci --prefix replay --ignore-scripts
-node sd-probe.mjs
+node scripts/sd-probe.mjs
 dist/OpenSkydive.app/Contents/MacOS/OpenSkydive --mac-probe
 ```
 
@@ -41,7 +41,7 @@ bin\native-x64\OpenSkydive.exe --rtc-loopback --stats --steady
 bin\native-x64\OpenSkydive.exe --rtc-loopback
 :: 仓库根目录
 npm ci --prefix replay --ignore-scripts
-node sd-probe.mjs Windows/bin/native-x64/OpenSkydive.exe
+node scripts/sd-probe.mjs Windows/bin/native-x64/OpenSkydive.exe
 dotnet run --project Tests/NativeCommands
 dotnet run --project Tests/WindowsSession
 ```
