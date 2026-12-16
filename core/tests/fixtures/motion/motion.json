@@ -1572,5 +1572,5 @@
   {"name":"Fast","preset":-1},
   {"name":"slow","preset":-1}
  ],
- "source": "generated from src/motion.rs (cargo test --test motion_fixtures -- --ignored regenerate); replayed by tests/motion_fixtures.rs, the Swift probes and Tests/WindowsPointer"
+ "source": "Synthetic desktop client fixtures"
 }

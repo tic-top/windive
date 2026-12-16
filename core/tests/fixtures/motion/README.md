@@ -3,7 +3,7 @@
 `motion.json` holds rows for the plain C functions of `src/ffi_motion.rs`. The
 Rust core (`tests/motion_fixtures.rs`), Swift (`OpenSkydive --action-probe` and
 `--mac-probe`, `RealtimeInputProbe.replayMotionFixtures`) and .NET
-(`Tests/WindowsPointer`) call the same functions with the same inputs and must
+(`tests/WindowsPointer`) call the same functions with the same inputs and must
 get the same bits.
 
 Every double is written as its IEEE-754 bit pattern, `"0x…"` (16 hex digits),
@@ -26,10 +26,10 @@ codes) are plain JSON numbers.
   past the deadline.
 
 On Apple platforms every double must match bit for bit: the rows are generated
-there, with the libm the Swift client calls. On Windows x64 Rust's `exp` and
+there, with the libm the original calls. On Windows x64 Rust's `exp` and
 `log1p` come from the MSVC UCRT, which differs from Apple's in the last bits
-(on a Windows test machine 5 of the 1,236 steps, positions off by 2 ULP, about 2e-13 points), so
-`tests/motion_fixtures.rs` and `Tests/WindowsPointer` each accept, off macOS,
+(on Windows 5 of the 1,236 steps, positions off by 2 ULP, about 2e-13 points), so
+`tests/motion_fixtures.rs` and `tests/WindowsPointer` each accept, off macOS,
 
     |found − expected| ≤ 16 × ulp(scale)
 
@@ -43,8 +43,4 @@ Swift replay always runs on macOS and is exact.
 
 The rows are generated from `src/motion.rs`
 (`cargo test --test motion_fixtures -- --ignored regenerate`), not written by
-hand, and replayed on all three hosts: the Rust tests, the Swift probes and
-`Tests/WindowsPointer`. A change to `src/motion.rs` that moves any bit shows up
-as a diff of this file when it is regenerated. Plan rows with `pointsPerUnit`
-≠ 1 are the Windows DPI rows. No row produces a NaN, whose bits differ between
-arm64 and x64.
+hand. Both clients replay these rows through the shared core.

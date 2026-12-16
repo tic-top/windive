@@ -1,19 +1,19 @@
 # Keymap: Mac-semantics keys on each platform
 
-The model names keys the Mac way (`press`, `hotkey` and `hold` read one of
-`key`, `name` or `character`; `hotkey name` may be a symbolic hotkey).
-`src/commands/keymap.rs` turns that into what the platform presses. Hosts map
-only the resulting neutral names to key codes (Swift `Desktop.shortcut`, C#
-`Desktop.Key`).
+The model is trained on the original Mac client and names keys the Mac way
+(macOS baseline: `press`, `hotkey` and `hold` read `key`, `name` or
+`character`; `hotkey name` may be a symbolic hotkey). `src/commands/keymap.rs`
+turns that into what the platform presses. Hosts map only the resulting neutral
+names to key codes (Swift `Desktop.shortcut`, C# `Desktop.Key`).
 
 Every row below is in `tests/fixtures/commands/keymap.json`. Each row's `codes`
 are the key codes the host must produce. cargo replays the file, and so do
 `OpenSkydive --commands-probe` (it checks CGKeyCode and key-down flags) and
-`Tests/NativeCommands` (it checks the virtual-key sequence).
+`tests/NativeCommands` (it checks the virtual-key sequence).
 
-The macOS column is the Swift behaviour (`Desktop.swift` shortcut). The Windows
-rows are our own mapping of each Mac shortcut to the Windows action that does
-the same thing.
+The source of these rows is the coordinator's baseline for Windows. None of the
+evidence covers Windows, because the original client is
+Mac-only. The macOS column is the Swift behaviour (`Desktop.swift` shortcut).
 
 ## Output
 

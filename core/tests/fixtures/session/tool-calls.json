@@ -1,6 +1,6 @@
 {
  "name": "tool-calls",
- "source": "RealtimeSessionInfo.swift identifier()",
+ "source": "Synthetic desktop client fixtures",
  "steps": [
   {
    "handle": "s",

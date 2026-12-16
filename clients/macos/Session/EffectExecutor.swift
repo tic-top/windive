@@ -1,0 +1,71 @@
+import Foundation
+
+@MainActor
+enum EffectExecutor {
+    static func apply(_ state: ApplicationCore.Snapshot, event: [String: Any], to session: SessionController) throws {
+        session.view.updateStatus(working: state.working, voiceOn: state.voiceOn,
+                                  voiceStarting: state.voiceStarting, suppressCommands: state.suppressCommands)
+        for effect in state.effects {
+            try execute(effect, state: state, event: event, session: session)
+        }
+    }
+
+    private static func execute(_ effect: ApplicationCore.Effect, state: ApplicationCore.Snapshot,
+                                event: [String: Any], session: SessionController) throws {
+        let view = session.view
+        let history = session.history
+        let runner = session.runner
+        switch effect {
+        case .bind: break
+        case .preserve: session.preserveSession()
+        case .observe:
+            if let reply = state.reply { try session.peer?.send(reply) }
+            view.updateTotals(state.totals)
+        case .history:
+            for reply in try history.receive(event) { try session.peer?.send(reply) }
+        case .ready:
+            view.updateTasks(history.taskSummaries, previous: history.previousTaskSummaries)
+        case .commands:
+            guard let updates = event["updates"] as? [[String: Any]] else {
+                throw OpenSkydiveError.message(UICore.failure("invalidUpdates"))
+            }
+            try runner.apply(updates)
+        case .receipt: break
+        case .inspect:
+            runner.receiveInspection(event)
+        case .tasks:
+            view.updateTasks(history.taskSummaries)
+            if history.lastIssue != nil { view.notice = UICore.text("notice.tasksUnavailable") }
+        case .historyRequest:
+            if history.lastIssue != nil { view.notice = UICore.text("notice.historyUnavailable") }
+        case .label:
+            view.setActivity(state.label)
+        case .safety:
+            if let key = state.safetyFailure {
+                let failure = UICore.text(key)
+                if let reason = event["explanation"] as? String, !reason.isEmpty {
+                    throw OpenSkydiveError.message("\(failure) \(reason.prefix(320))")
+                }
+                throw OpenSkydiveError.message(failure)
+            }
+            runner.updateSafety()
+        case .closed:
+            let notice = UICore.closed(event["reason"] as? String)
+            if notice == nil { runner.completeAnnotationsIfReady() }
+            session.finish(notice)
+        case .failure:
+            session.finish((event["error"] as? [String: Any])?["message"] as? String ?? UICore.text("notice.sessionError"))
+        case .pause:
+            session.peer?.setMicrophoneEnabled(false)
+            runner.pause()
+        case .resume:
+            runner.interruptQueue()
+            session.peer?.setMicrophoneEnabled(true)
+            view.setActivity(nil)
+            session.setCompact(true)
+            session.capture?.updateSubmission(stopped: false, focused: false)
+        case .disconnect:
+            session.disconnect()
+        }
+    }
+}

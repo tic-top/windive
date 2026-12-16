@@ -1,0 +1,76 @@
+{
+ "source": "official-pattern-3/events.jsonl",
+ "geometry": {
+  "origin": [
+   0,
+   0
+  ],
+  "points": [
+   640,
+   480
+  ],
+  "scale": 1,
+  "frame": [
+   640,
+   480
+  ]
+ },
+ "steps": [
+  {
+   "command": {
+    "type": "computer.move",
+    "x": {
+     "absolute": 480
+    },
+    "y": {
+     "absolute": 337
+    }
+   },
+   "expect": {
+    "status": "succeeded"
+   }
+  },
+  {
+   "command": {
+    "button": "left",
+    "type": "computer.click"
+   },
+   "expect": {
+    "status": "succeeded",
+    "click_in": [
+     410,
+     295,
+     140,
+     85
+    ],
+    "held_modifiers": []
+   }
+  },
+  {
+   "command": {
+    "type": "computer.move",
+    "x": {
+     "absolute": 207
+    },
+    "y": {
+     "absolute": 175
+    }
+   },
+   "expect": {}
+  },
+  {
+   "command": {
+    "button": "left",
+    "type": "computer.click"
+   },
+   "expect": {
+    "click_in": [
+     145,
+     130,
+     125,
+     90
+    ]
+   }
+  }
+ ]
+}

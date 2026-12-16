@@ -1,7 +1,12 @@
-name: Feature request
+name: Feature request / 功能建议
 description: Suggest a change or a new capability.
 labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        English and Chinese are welcome. Please use fictional examples, not real session data.
+        欢迎用中文或英文说明需求。请使用虚构示例，不要上传真实会话数据。
   - type: textarea
     id: problem
     attributes:

@@ -1,0 +1,121 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Threading.Channels;
+
+internal sealed class LatencyRecorder : IDisposable
+{
+    internal readonly WindowsLatency Metrics;
+    readonly long start = Stopwatch.GetTimestamp();
+    readonly ISessionTimer timer;
+    readonly Channel<string> lines = Channel.CreateBounded<string>(512);
+    readonly Task writing;
+    readonly ILatencyDisplay? display;
+    volatile bool failed;
+    int dropped;
+    bool closed;
+    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    internal LatencyRecorder(NativePeer peer, bool synthetic, ISessionHost host)
+    {
+        Metrics = new WindowsLatency { Log = Record };
+        Metrics.Attach(peer.Connection);
+        peer.KeyFrameRequested += Metrics.Keyframe;
+        writing = Task.Run(WriteAsync);
+        Record("start", new { synthetic, version = 2 });
+        if (!synthetic) display = host.OpenLatencyDisplay();
+        timer = host.CreateTimer(1000, () => Sample(false));
+        timer.Start();
+    }
+
+    async Task WriteAsync()
+    {
+        try
+        {
+            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "OpenSkydive", "Latency");
+            Directory.CreateDirectory(root);
+            string path = Path.Combine(root, $"{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}.jsonl");
+            await using var file = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write,
+                FileShare.Read, 4096, FileOptions.Asynchronous)) { AutoFlush = true };
+            Console.Error.WriteLine($"Latency: {path}");
+            await foreach (var line in lines.Reader.ReadAllAsync())
+                await file.WriteLineAsync(line);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            failed = true;
+            Console.Error.WriteLine($"Latency log unavailable: {error.Message}");
+        }
+    }
+
+    void Record(string kind, object data)
+    {
+        if (failed || closed) return;
+        var line = JsonSerializer.Serialize(new
+        {
+            kind, elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds, dropped, data
+        }, Json);
+        if (!lines.Writer.TryWrite(line)) dropped++;
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> skipped = new();
+    internal void FrameSkipped(string reason) => skipped.AddOrUpdate(reason, 1, static (_, count) => count + 1);
+
+    string? pausedBy;
+
+    internal void Gate(bool sharingPaused, bool voicePaused, bool composerFocused)
+    {
+        pausedBy = sharingPaused ? "Sharing paused" : voicePaused ? "Voice paused" :
+            composerFocused ? "Input field focused" : null;
+        Record("gate", new { sharingPaused, voicePaused, composerFocused });
+    }
+
+    internal void PointerInterruption() => Record("pointerInterruption", new { });
+
+    internal void Performed(ApplicationCore.Action? action, double queueMs, double executeMs, double frameWaitMs)
+    {
+        Metrics.Performed(queueMs, executeMs, frameWaitMs);
+        Record("action", new { action = action?.ToString(), queueMs, executeMs, frameWaitMs });
+    }
+
+    long? stoppedAt;
+
+    internal void Stopping(StopCause source, bool success, bool interrupted, bool voice, string? reason, Exception? error)
+    {
+        if (stoppedAt != null) return;
+        stoppedAt = Stopwatch.GetTimestamp();
+        Record("stop", new
+        {
+            source = source.ToString(), success, interrupted, voice,
+            reason = WindowsLatency.CloseReason(reason), errorType = error?.GetType().Name
+        });
+    }
+
+    void Sample(bool final)
+    {
+        var sample = Metrics.Snapshot(Stopwatch.GetTimestamp());
+        if (!skipped.IsEmpty)
+        {
+            var counts = new Dictionary<string, int>();
+            foreach (string reason in skipped.Keys)
+                if (skipped.TryRemove(reason, out int count)) counts[reason] = count;
+            Record("framesSkipped", counts);
+        }
+        Record(final ? "end" : "sample", sample);
+        display?.Render(sample, failed, dropped, pausedBy);
+    }
+
+    public void Dispose()
+    {
+        if (closed) return;
+        timer.Dispose();
+        if (stoppedAt is long stamp)
+            Record("cleanup", new { cleanupMs = Stopwatch.GetElapsedTime(stamp).TotalMilliseconds });
+        Sample(true);
+        closed = true;
+        lines.Writer.TryComplete();
+        display?.Dispose();
+        // The writer runs on the pool. Bound shutdown even on a stalled filesystem.
+        writing.Wait(TimeSpan.FromSeconds(2));
+    }
+}

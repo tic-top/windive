@@ -16,9 +16,9 @@
 //! `reasoning`? = `medium`, `ink`? = true, `telemetry`? = false, `minimal`? =
 //! false, `resume`? = `{}`; error `invalidCheckpoint`),
 //! `totals` (`value`: a `frame_token_totals` value; ok `{input, output}` or
-//! `null`) and
-//! `account` (`token`: a ChatGPT session token; ok the account ID it carries,
-//! or `null`).
+//! `null`), `login` (`authMethod`, `authToken` from the desktop helper,
+//! ok the optional account ID, error `apiKey` or `signedOut`), and
+//! `account` (compatibility and tests only, `token` → account ID or `null`).
 //!
 //! NACK handle (`skydive_nack_call`); times are integer nanoseconds relative
 //! to the capture origin, `null` for an invalid host time:
@@ -90,6 +90,11 @@ pub fn session_call(handle: Option<&mut SessionInfo>, request: &Value) -> Value 
         return match op {
             "offer" => offer_request(request).unwrap_or_else(|error| error),
             "totals" => json!({"ok": Totals::parse(request.get("value")).map(Totals::to_json)}),
+            "login" => match (request["authMethod"].as_str(), request["authToken"].as_str()) {
+                (Some("chatgpt"), Some(token)) if !token.trim().is_empty() => json!({"ok": account_id(token)}),
+                (Some("apikey"), _) => json!({"error": "apiKey"}),
+                _ => json!({"error": "signedOut"}),
+            },
             "account" => match request.get("token") {
                 Some(Value::String(token)) => json!({"ok": account_id(token)}),
                 _ => bad("token must be a string"),

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#063d9a">
+  <title>OpenSkydive · 让 AI 边看屏幕，边操作电脑</title>
+  <meta name="description" content="独立开发的桌面智能体客户端。回放两次点击之间的画面变化，了解 WebRTC 实时控制，接入你自己的视觉模型。">
+  <meta property="og:image" content="sky.png">
+  <link rel="stylesheet" href="replay.css">
+  <script src="replay.js" defer></script>
+  <script src="page.js" defer></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="wing" viewBox="0 0 44 36">
+      <path fill="currentColor" d="M0 5h15L25 26 17 34ZM19 5h8l3 8-4 8ZM31 5h13L32 16Z"/>
+    </symbol>
+    <symbol id="arrow" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12h16m-7-7 7 7-7 7"/>
+    </symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M6 4a1 1 0 0 1 1.5-.86l14 8a1 1 0 0 1 0 1.72l-14 8A1 1 0 0 1 6 20Z"/></symbol>
+  </svg>
+  <header id="top">
+    <nav class="wrap" aria-label="主导航">
+      <a href="#top" class="brand"><svg><use href="#wing"/></svg>OpenSkydive</a>
+      <div class="links">
+        <a href="#demo">实测回放</a><a href="#session">传输协议</a><a href="#models">第三方模型</a>
+      </div>
+      <a class="github" href="zh-CN.html">Windive 主页 <svg><use href="#arrow"/></svg></a>
+    </nav>
+    <div class="wrap intro">
+      <div class="label"><i></i> DESKTOP AGENT &nbsp; / &nbsp; macOS + Windows</div>
+      <h1>OpenSkydive</h1>
+      <p>让 AI 边看屏幕，边操作电脑。</p>
+      <div class="actions">
+        <a class="primary" href="#start">从源码开始 <svg><use href="#arrow"/></svg></a>
+        <a class="secondary" href="#demo" id="preview"><svg><use href="#play"/></svg>看两次点击</a>
+      </div>
+    </div>
+    <div class="reticle" aria-hidden="true">
+      <span>01 / TRACK</span><b></b><b></b><b></b><b></b>
+    </div>
+  </header>
+  <main class="wrap">
+    <section id="demo" class="card">
+      <div>
+        <div class="label">01 &nbsp; / &nbsp; MACOS · REPLAY</div>
+        <h2>屏幕变了，跟得上吗？</h2>
+        <p>第一下点中绿色，蓝色才会出现。Mac 客户端把新画面传回去，收到下一条指令，再点中蓝色。</p>
+        <div class="measurement"><strong>801.9</strong> ms <span>两次点击间隔中位数</span></div>
+        <p class="fine">2026 年 12 月 15 日，同一台 Mac 连接官方实时服务，6 轮全部命中。计时从第一次按下鼠标开始，不含建连和首次响应。</p>
+      </div>
+      <div class="replay">
+        <div class="bar"><span>点击绿框，再点新出现的蓝框</span><small>示意回放</small></div>
+        <div class="screen" data-step="green" aria-hidden="true">
+          <div class="target"></div>
+          <svg class="cursor" viewBox="0 0 28 32"><path d="M2 2 25 18 14 19 8 29Z" fill="#13203a" stroke="white" stroke-width="2.5" stroke-linejoin="round"/></svg>
+          <div class="success">✓ 两次命中</div>
+        </div>
+        <div class="controls">
+          <button id="replay"><svg><use href="#play"/></svg>回放</button>
+          <select aria-label="选择实测轮次" id="sample">
+            <option value="1108.5">第 1 轮 · 1108.5 ms</option>
+            <option value="670.5">第 2 轮 · 670.5 ms</option>
+            <option value="873.5">第 3 轮 · 873.5 ms</option>
+            <option value="877.9">第 4 轮 · 877.9 ms</option>
+            <option value="705.2">第 5 轮 · 705.2 ms</option>
+            <option value="730.3">第 6 轮 · 730.3 ms</option>
+          </select>
+        </div>
+        <div class="progress"></div>
+      </div>
+    </section>
+
+    <section id="session" class="card wide">
+      <div class="label">02 &nbsp; / &nbsp; WEBRTC · MACOS</div>
+      <h2>官方服务会收到什么？</h2>
+      <p>Mac 先向 <code>chatgpt.com/realtime/sd</code> 发起连接。连上后，主屏画面、语音和操作指令分别走 WebRTC 的不同通道。</p>
+      <div class="wire">
+        <div class="endpoint">你的 Mac</div>
+        <div class="lanes">
+          <div><small>HTTPS · 建连</small><span>身份验证、电脑配置、SDP 协商</span><em>⇄</em></div>
+          <div><small>H.264 · 视频</small><span>持续发送主屏画面</span><em>→</em></div>
+          <div><small>Opus · 音频</small><span>开启语音后发送麦克风音频</span><em>→</em></div>
+          <div><small>DataChannel · 0</small><span>任务文字、动作指令、执行回执</span><em>⇄</em></div>
+        </div>
+        <div class="endpoint">官方实时服务</div>
+      </div>
+      <details>
+        <summary>展开查看请求和回执字段</summary>
+        <p>建连请求头带 ChatGPT 登录令牌和可用的账户 ID。请求体里有平台、推理强度、键盘配置、时序能力、通道编号和 SDP offer。服务端返回会话 ID 和 SDP answer。这里没有指定模型的 <code>model</code> 字段。</p>
+        <p>打字提交时发出 <code>input.text.append</code>。服务端通过 <code>computer.commands</code> 下发动作，客户端本地执行，再通过 <code>computer.command.results</code> 发回命令 ID、状态以及成功时间或跳过原因。画面由视频轨另外传送。</p>
+        <p>共享前请收起主屏上的敏感内容。停止任务后，若语音仍连接，请断开语音会话。此独立客户端依赖未公开的接口，服务可用性可能变化。</p>
+      </details>
+    </section>
+
+    <section id="models" class="card wide">
+      <div class="label">03 &nbsp; / &nbsp; MODEL OPTIONS</div>
+      <h2>换模型还要搭后端吗？</h2>
+      <p>客户端只说 SD 协议。两端默认指向官方服务，并经本机 Codex 登录助手取得 ChatGPT 会话。已有兼容服务时，用 <code>SKYDIVE_SIGNAL</code> 设置完整信令地址。否则需要在服务端接入模型。</p>
+      <div class="options" role="group" aria-label="选择模型接入方式">
+        <button aria-pressed="true" aria-controls="bridge">实时网关</button>
+        <button aria-pressed="false" aria-controls="duplex">全双工模型</button>
+      </div>
+      <div class="route" id="bridge">
+        <div class="flow"><span>WebRTC 视频</span><span>网关解码选帧</span><span>视觉模型</span><span>动作和回执</span></div>
+        <h3>设计方案 · 需要适配服务</h3>
+        <p>网关负责会话协商、解码、选取新帧，把模型输出转成指令，跟踪命令 ID 和结果。遇到用户接管就取消过期动作。自定义端点不会收到 ChatGPT 登录信息。</p>
+      </div>
+      <div class="route" id="duplex" hidden>
+        <div class="flow"><span>连续音视频</span><span>流式推理</span><span>增量指令</span><span>反馈与打断</span></div>
+        <h3>设计方案 · 需要持续处理输入的能力</h3>
+        <p>要边听边操作，模型或编排服务必须能在执行中继续接收输入、更新任务、打断旧动作。供应商的媒体格式和工具调用由服务端转换为 SD 协议。</p>
+      </div>
+      <p class="fine">参考 <a href="https://rainpot.github.io/blog/2026-12-15-skydive-video-stream-gui-agent-architecture/">RainPot 的客户端架构分析 ↗</a>。帧时间戳可以帮助过滤旧画面。官方模型如何选帧、维护上下文，无法从客户端确认。</p>
+    </section>
+
+    <section class="card" id="start">
+      <div>
+        <div class="label">04 &nbsp; / &nbsp; QUICK START</div>
+        <h2>先用两张图试跑。</h2>
+        <p>下载 <a class="source" href="https://github.com/tic-top/windive/archive/refs/heads/main.zip">源码包 ↗</a>，解压后在项目根目录运行命令。模拟服务只接收合成图，不录桌面、不动鼠标，也无需登录。</p>
+        <p class="fine">两端都需要 Rust 和 Node.js 20+。Mac 需要 macOS 14+ 和带 macOS 15 SDK 的 Xcode。Windows 需要 .NET 8 SDK、Windows SDK、C++/WinRT 和 VS 2022。首次构建会下载依赖。</p>
+      </div>
+      <div class="terminal">
+        <div class="options" role="group" aria-label="选择运行方式">
+          <button aria-pressed="true" aria-controls="mac" data-hint="macOS · 终端">macOS</button>
+          <button aria-pressed="false" aria-controls="windows" data-hint="Windows · VS 2022 x64 Native Tools 命令提示符 · 需新输出目录">Windows</button>
+          <button aria-pressed="false" aria-controls="vision" data-hint="Mac · 先启动 SD 服务，再替换信令地址">测试自建服务</button>
+        </div>
+        <pre id="mac">./build.sh
+npm ci --prefix tests/replay --ignore-scripts
+node tools/sd-probe.mjs</pre>
+        <pre id="windows" hidden>call clients\windows\BuildNative.cmd "%CD%\dist\win-x64"
+npm ci --prefix tests/replay --ignore-scripts
+node tools/sd-probe.mjs</pre>
+        <pre id="vision" hidden>SKYDIVE_SIGNAL=http://127.0.0.1:8790/realtime/sd \
+dist/OpenSkydive.app/Contents/MacOS/OpenSkydive --anonymous --realtime-probe --test-pattern</pre>
+        <div class="toolbar"><span id="hint">macOS · 终端</span><button id="copy">复制命令</button></div>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap"><a class="brand" href="#top"><svg><use href="#wing"/></svg>OpenSkydive</a><span>独立社区项目，与 OpenAI 无隶属关系。</span><a href="https://github.com/tic-top/windive">GitHub ↗</a></footer>
+</body>
+</html>

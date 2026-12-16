@@ -1,7 +1,9 @@
 # History: Swift vs C# divergences
 
-Baseline: the Swift client is the reference. The review of 2026-12-16 changed one rule,
-integer decoding (below), to match Swift's `JSONDecoder`.
+Baseline: the original Mac Skydive wins where it is documented
+(macOS baseline), Swift otherwise.
+The re-audit of 2026-12-16 found one documented difference, integer decoding, which is now
+changed (below). Every other line here concerns behaviour the evidence does not fix.
 
 The Rust core (`src/history/`) ports the Swift client (`Sources/OpenSkydive/RealtimeHistory.swift`
 and `RealtimeArchive.swift`), which is canonical. Each line below compares Swift with the Windows
@@ -9,7 +11,7 @@ client (`Windows/RealtimeHistory*.cs`) and says which behaviour the core takes. 
 the working tree of `windows-frame-speed` on 2026-12-16.
 
 Both clients now wrap the core, so the C# lines describe the Windows client before the switch
-(files as of `65e00d3`). The Windows wrapper keeps one stricter check: `session.created` must carry the
+(earlier client files). The Windows wrapper keeps one stricter check: `session.created` must carry the
 id that `BindSession` received from the HTTP answer.
 
 ## Behaviour
@@ -42,7 +44,7 @@ id that `BindSession` received from the HTTP answer.
   **Core: Swift-like.** Integral floats below 2^53 are written as integers. Large or exponent floats may still be formatted differently from Foundation (serde writes `1e20`). Digests are only compared within one client, so this affects only the bytes of stored pages.
 - **Escaping.** C# uses `UnsafeRelaxedJsonEscaping`, Swift `.withoutEscapingSlashes`. Neither escapes non-ASCII text or `/`. They may differ for rare control characters. **Core: serde_json** (escapes `"`, `\`, and C0 controls).
 - **Base64.** Foundation tolerates non-zero trailing bits. C# `Convert.FromBase64String` accepts whitespace, which C# rejects separately (`RealtimeHistoryUpdates.cs:42`). **Core: Foundation-like** (padding required, no whitespace, trailing bits allowed).
-- **Integer fields.** Swift decodes through `JSONDecoder` after re-serialising. C# uses `TryGetInt64`. **Core: Codable `Int`, as Swift decodes `task_id`, `state_revision` and `window_index`** (review 2026-12-16). Swift `JSONDecoder` takes `1.0` and `1e0` as 1 and rejects `1.5` and `true`. The core did the same as C# and rejected `1.0`. It now accepts integral floats in every history integer field (`json::integer`). Fixtures: `tasks.json` dismisses task `1.0`; `restore.json` rejects `page_index: 0.5`.
+- **Integer fields.** Swift decodes through `JSONDecoder` after re-serialising. C# uses `TryGetInt64`. **Core: the original's Codable `Int`** (re-audit 2026-12-16). The original reads `task_id:Int` (macOS baseline, ) and `state_revision:Int?`/`window_index:Int?` () through keyed containers. Swift `JSONDecoder` takes `1.0` and `1e0` as 1 and rejects `1.5` and `true`. The core did the same as C# and rejected `1.0`. It now accepts integral floats in every history integer field (`json::integer`). Fixtures: `tasks.json` dismisses task `1.0`; `restore.json` rejects `page_index: 0.5`.
 
 ## Shared quirks kept
 

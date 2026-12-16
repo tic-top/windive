@@ -1,0 +1,138 @@
+{
+ "source": "Synthetic desktop client fixtures",
+ "geometry": {
+  "origin": [
+   0,
+   0
+  ],
+  "points": [
+   640,
+   480
+  ],
+  "scale": 1,
+  "frame": [
+   640,
+   480
+  ]
+ },
+ "steps": [
+  {
+   "command": {
+    "type": "computer.move",
+    "x": {
+     "absolute": 320
+    },
+    "y": {
+     "absolute": 240
+    }
+   },
+   "expect": {
+    "status": "succeeded"
+   }
+  },
+  {
+   "command": {
+    "type": "computer.click",
+    "button": "left"
+   },
+   "expect": {
+    "status": "succeeded"
+   }
+  },
+  {
+   "command": {
+    "type": "computer.click",
+    "button": "left"
+   },
+   "expect": {
+    "status": "succeeded"
+   }
+  },
+  {
+   "command": {
+    "type": "computer.click",
+    "button": "right"
+   },
+   "expect": {
+    "status": "succeeded"
+   }
+  },
+  {
+   "command": {
+    "type": "computer.drag",
+    "button": "left"
+   },
+   "expect": {
+    "status": "succeeded"
+   }
+  },
+  {
+   "command": {
+    "type": "computer.move",
+    "x": {
+     "absolute": 400
+    },
+    "y": {
+     "absolute": 300
+    }
+   },
+   "expect": {
+    "status": "succeeded"
+   }
+  },
+  {
+   "command": {
+    "type": "computer.release"
+   },
+   "expect": {
+    "status": "succeeded"
+   }
+  },
+  {
+   "command": {
+    "type": "computer.scroll",
+    "dx": 0,
+    "dy": -120
+   },
+   "expect": {
+    "status": "succeeded"
+   }
+  },
+  {
+   "command": {
+    "type": "computer.text",
+    "text": "Skydive"
+   },
+   "expect": {
+    "status": "succeeded"
+   }
+  },
+  {
+   "command": {
+    "type": "computer.hold",
+    "key": "shift"
+   },
+   "expect": {
+    "status": "succeeded"
+   }
+  },
+  {
+   "command": {
+    "type": "computer.press",
+    "key": "tab"
+   },
+   "expect": {
+    "status": "succeeded"
+   }
+  },
+  {
+   "command": {
+    "type": "computer.release"
+   },
+   "expect": {
+    "status": "succeeded",
+    "held_modifiers": []
+   }
+  }
+ ]
+}

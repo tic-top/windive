@@ -2,12 +2,8 @@
 //! setup, the composer, its menu, the status menu, the settings and the
 //! notices, keyed by id.
 //!
-//! The texts are the macOS client's, character for character. The interface
-//! is English; the client's own error
-//! notices are Chinese, as macOS has them (`failure.*` and [`CLIENT_ERRORS`]).
-//! Windows shows the same text for the same id; texts that exist only on
-//! Windows (`windows.*`) follow the same rule per category. `{name}` is filled from the
-//! request's `args`.
+//! Both hosts use the same English interface and Chinese client errors.
+//! See `core/UI-DIVERGENCES.md` and `core/tests/fixtures/ui/copy.json`.
 
 use serde_json::{Map, Value};
 
@@ -23,13 +19,12 @@ pub const CLIENT_ERRORS: &[&str] = &[
     "notice.screenChanged",
     "notice.captureFailed",
     "notice.loginHelperMissing",
+    "notice.apiKey",
     "notice.signedOut",
     "notice.noLoginSession",
     "notice.noHttpResponse",
     "notice.signalFailed",
     "notice.invalidAnswer",
-    "windows.loginHelperMissing",
-    "windows.signedOut",
     "windows.timedOut",
     "windows.noFirstFrame",
     "windows.videoStalled",
@@ -66,13 +61,13 @@ pub const COPY: &[(&str, &str)] = &[
     ("setup.shortcut.keys", "⌃ Space"),
     ("setup.account.heading", "Sign in with ChatGPT"),
     ("setup.account.checking", "Checking your ChatGPT account"),
-    ("setup.account.detail", "Skydive uses your ChatGPT account to check access."),
+    ("setup.account.detail", "Sign in with ChatGPT in the Codex or ChatGPT desktop app, then check again."),
     ("setup.microphone.heading", "Click {mic} to use Skydive with voice"),
     ("setup.microphone.denied", "Allow microphone access in System Settings to talk."),
     ("setup.ready.heading", "Skydive is ready"),
     ("setup.action.continue", "Continue"),
     ("setup.action.checkAgain", "Check again"),
-    ("setup.action.openChatGPT", "Open ChatGPT"),
+    ("setup.action.openChatGPT", "Open desktop app"),
     ("setup.action.continueWithoutVoice", "Continue without voice"),
     ("setup.action.openSkydive", "Open Skydive"),
     // Composer (Composer.swift).
@@ -175,8 +170,9 @@ pub const COPY: &[(&str, &str)] = &[
     ("notice.screenChangedBeforeConfirmation", "Screen changed before confirmation."),
     ("notice.captureFailed", "无法启动采集。"),
     // The ChatGPT session and the signaling request (ChatGPTSession.swift, SkydiveRealtime.swift).
-    ("notice.loginHelperMissing", "找不到 ChatGPT 桌面版的 Codex 登录助手。"),
-    ("notice.signedOut", "请先在 ChatGPT 桌面版的 Codex 中登录 ChatGPT。"),
+    ("notice.loginHelperMissing", "找不到可信的登录助手。请安装或更新 Codex 或 ChatGPT 桌面版。"),
+    ("notice.apiKey", "当前使用 API 密钥。请改用 ChatGPT 账号登录。"),
+    ("notice.signedOut", "请先在 Codex 或 ChatGPT 桌面版中登录 ChatGPT 账号。"),
     ("notice.noLoginSession", "ChatGPT 登录助手未返回会话。"),
     ("notice.noHttpResponse", "Skydive 信令未返回 HTTP 响应。"),
     ("notice.signalFailed", "信令请求失败。"),
@@ -228,13 +224,6 @@ pub const COPY: &[(&str, &str)] = &[
     ("windows.videoStalled", "视频源停止响应。"),
     ("windows.videoClosed", "视频源已关闭。"),
     ("windows.signal", "请把 SKYDIVE_SIGNAL 设为可信的 HTTPS 或本机信令地址。"),
-    // macOS `notice.loginHelperMissing` / `notice.signedOut`: Windows has no bundled
-    // helper path, so it names the Codex install and SKYDIVE_CODEX instead.
-    (
-        "windows.loginHelperMissing",
-        "找不到 Codex 登录助手。请安装 Codex，或把 SKYDIVE_CODEX 设为 codex.exe 的完整路径。",
-    ),
-    ("windows.signedOut", "请先在 Codex 中登录 ChatGPT。"),
 ];
 
 /// The text for `id`, or `None` for an unknown id.

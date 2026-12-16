@@ -14,6 +14,6 @@ the return value: the byte offset, or -1 when the leading delimiter has no NAL
 unit after it.
 
 The Rust core (`tests/frame_fixtures.rs`), Swift (`OpenSkydive --mac-probe`,
-`ExternalScreenEncoder.probeTiming`) and .NET (`Tests/WindowsInspection`) call
+`ExternalScreenEncoder.probeTiming`) and .NET (`tests/WindowsInspection`) call
 the C function with every row and must get the same offset. The rows are
 written by hand.

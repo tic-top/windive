@@ -1,0 +1,246 @@
+{
+ "platform": "windows",
+ "seed": null,
+ "steps": [
+  {
+   "action": {
+    "kind": "move",
+    "x": 480,
+    "y": 337
+   },
+   "error": null,
+   "events": [
+    {
+     "move_to": [
+      42,
+      30
+     ]
+    },
+    {
+     "move_to": [
+      124,
+      87
+     ]
+    },
+    {
+     "move_to": [
+      209,
+      147
+     ]
+    },
+    {
+     "move_to": [
+      282,
+      198
+     ]
+    },
+    {
+     "move_to": [
+      340,
+      238
+     ]
+    },
+    {
+     "move_to": [
+      383,
+      269
+     ]
+    },
+    {
+     "move_to": [
+      414,
+      291
+     ]
+    },
+    {
+     "move_to": [
+      436,
+      306
+     ]
+    },
+    {
+     "move_to": [
+      452,
+      317
+     ]
+    },
+    {
+     "move_to": [
+      462,
+      325
+     ]
+    },
+    {
+     "move_to": [
+      469,
+      330
+     ]
+    },
+    {
+     "move_to": [
+      474,
+      333
+     ]
+    },
+    {
+     "move_to": [
+      477,
+      335
+     ]
+    },
+    {
+     "move_to": [
+      480,
+      337
+     ]
+    }
+   ],
+   "i": 0,
+   "pointer": [
+    480,
+    337
+   ]
+  },
+  {
+   "action": {
+    "button": "left",
+    "kind": "click"
+   },
+   "error": null,
+   "events": [
+    {
+     "at": [
+      480,
+      337
+     ],
+     "button": "left",
+     "down": true
+    },
+    {
+     "at": [
+      480,
+      337
+     ],
+     "button": "left",
+     "down": false
+    }
+   ],
+   "i": 1,
+   "pointer": [
+    480,
+    337
+   ]
+  },
+  {
+   "action": {
+    "kind": "move",
+    "x": 207,
+    "y": 175
+   },
+   "error": null,
+   "events": [
+    {
+     "move_to": [
+      441,
+      314
+     ]
+    },
+    {
+     "move_to": [
+      375,
+      275
+     ]
+    },
+    {
+     "move_to": [
+      318,
+      241
+     ]
+    },
+    {
+     "move_to": [
+      276,
+      216
+     ]
+    },
+    {
+     "move_to": [
+      248,
+      200
+     ]
+    },
+    {
+     "move_to": [
+      231,
+      189
+     ]
+    },
+    {
+     "move_to": [
+      220,
+      183
+     ]
+    },
+    {
+     "move_to": [
+      214,
+      179
+     ]
+    },
+    {
+     "move_to": [
+      210,
+      177
+     ]
+    },
+    {
+     "move_to": [
+      208,
+      175
+     ]
+    },
+    {
+     "move_to": [
+      207,
+      175
+     ]
+    }
+   ],
+   "i": 2,
+   "pointer": [
+    207,
+    175
+   ]
+  },
+  {
+   "action": {
+    "button": "left",
+    "kind": "click"
+   },
+   "error": null,
+   "events": [
+    {
+     "at": [
+      207,
+      175
+     ],
+     "button": "left",
+     "down": true
+    },
+    {
+     "at": [
+      207,
+      175
+     ],
+     "button": "left",
+     "down": false
+    }
+   ],
+   "i": 3,
+   "pointer": [
+    207,
+    175
+   ]
+  }
+ ]
+}

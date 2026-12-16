@@ -11,7 +11,7 @@ name = "SkydiveCore"
 crate-type = ["lib", "staticlib", "cdylib"]
 
 [features]
-# Compiles the earlier C implementation (tests/reference) so tests can compare
+# Compiles the original C implementation (tests/reference) so tests can compare
 # the Rust port against it bit for bit: `cargo test --features c-reference`.
 c-reference = ["dep:cc"]
 

@@ -1,6 +1,6 @@
 {
  "name": "labels",
- "source": "RealtimeSessionInfo.swift label handling; SESSION-DIVERGENCES.md",
+ "source": "Synthetic desktop client fixtures",
  "steps": [
   {
    "handle": "s",

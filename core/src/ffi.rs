@@ -1,5 +1,5 @@
 //! C ABI for per-frame calls. Declared in `include/SkydiveCore.h`; signatures
-//! match the earlier C core so existing callers (Swift module import,
+//! match the original C core so existing callers (Swift module import,
 //! C# `DllImport`, C++ `GpuVideo.cpp`) relink without source changes.
 //!
 //! The per-frame functions never allocate or panic on valid input; they are

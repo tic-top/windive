@@ -2,7 +2,7 @@
 //! (tests/fixtures/equivalence/seed-*.json): seeded random `computer.*`
 //! command sequences plus a screen geometry, which both hosts run through their
 //! input adapters in dry-run mode (`OpenSkydive --equivalence-probe`,
-//! `Tests/WindowsEquivalence`). `scripts/equivalence-check.mjs` compares the traces.
+//! `Tests/WindowsEquivalence`). `equivalence-check.mjs` compares the traces.
 //!
 //! The committed files must equal what this generator writes; regenerate with
 //! `SKYDIVE_REGENERATE=1 cargo test --test equivalence_fixtures`. Every

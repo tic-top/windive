@@ -1,4 +1,4 @@
-//! Compares the Rust port with the earlier C core (tests/reference, symbols
+//! Compares the Rust port with the original C core (tests/reference, symbols
 //! renamed to ref_*) on edge cases and pseudo-random inputs, bit for bit.
 //! Run with `cargo test --features c-reference`.
 #![cfg(feature = "c-reference")]

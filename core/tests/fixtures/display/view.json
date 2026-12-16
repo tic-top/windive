@@ -1,4 +1,4 @@
-{"name": "view", "source": "SVIEW v1 (ExternalScreenEncoder.viewPayload, DisplayPointer; src/display/mod.rs view): one-based view and cursor, clamped global point, nine zero bytes when the cursor or a coordinate is missing",
+{"name": "view", "source": "Synthetic desktop client fixtures",
  "steps": [
   {"request": {"op": "view", "displays": [[-1440, -150, 1440, 900], [0, 0, 900, 1600]], "active": 1, "pointer": [-0.2, 0]}, "expect": {"ok": {"view": 2, "cursor": 1, "x": -1, "y": 0}}},
   {"request": {"op": "viewPayload", "view": 2, "cursor": 1, "x": -1, "y": 0}, "expect": {"ok": [2, 1, 255, 255, 255, 255, 0, 0, 0, 0]}},

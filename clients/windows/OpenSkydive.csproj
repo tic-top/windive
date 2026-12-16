@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <OutputType Condition="'$(DesktopApp)' == 'true'">WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ApplicationIcon>../../Brand/SkydiveAppIcon.ico</ApplicationIcon>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Velopack" Version="[1.2.161]" />
+    <EmbeddedResource Include="../../updates/windows-public.pem" LogicalName="Windive.UpdateKey" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+  </ItemGroup>
+  <Import Project="NativePeer.props" />
+  <ItemGroup>
+    <None Include="$(NuGetPackageRoot)/sipsorcery/10.0.22/LICENSE.md" Link="licenses/SIPSorcery.md" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="CheckNativePublish" AfterTargets="Publish">
+    <ItemGroup>
+      <BrowserFiles Include="$(PublishDir)**/*WebView2*" />
+    </ItemGroup>
+    <Error Condition="'@(BrowserFiles)' != ''" Text="Found stale WebView2 artifacts. Publish to a new empty directory." />
+  </Target>
+  <Target Name="VerifyPublishedJson" AfterTargets="Publish">
+    <GetAssemblyIdentity AssemblyFiles="$(PublishDir)System.Text.Json.dll">
+      <Output TaskParameter="Assemblies" ItemName="PublishedJson" />
+    </GetAssemblyIdentity>
+    <Error Condition="$([System.Version]::Parse('%(PublishedJson.Version)').Major) &lt; 9"
+           Text="Wrong System.Text.Json in publish output. Publish to a new empty directory with -o." />
+  </Target>
+</Project>

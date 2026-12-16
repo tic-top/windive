@@ -1,8 +1,7 @@
 //! Inspection sizes, capture timestamps and frame/screen coordinate mapping.
 //!
-//! Ported from `RealtimeInspection.swift`. Every expression keeps the Swift
-//! `CGFloat` (f64) operation order so results are bit-identical on every host
-//! (`tests/fixtures/inspection`).
+//! See `core/tests/fixtures/inspection`. Every expression keeps the
+//! Swift `CGFloat` (f64) operation order so results are bit-identical.
 
 /// A width and height in pixels or points (`CGSize`).
 #[repr(C)]
@@ -35,14 +34,15 @@ pub fn rounded_size(size: Size, scale: f64, native: Size) -> Size {
     Size::new(even(size.width, native.width), even(size.height, native.height))
 }
 
-/// 32×32 blocks. Each padded axis is truncated to an integer first,
+/// 32×32 blocks. The original truncates the padded axis to an integer first,
 /// then `(n + 31) / 32`.
 pub fn blocks(size: Size, extra: Size) -> i64 {
     (((size.width + extra.width) as i64 + 31) / 32) * (((size.height + extra.height) as i64 + 31) / 32)
 }
 
-/// The largest uniform scale whose grid fits `budget` blocks with at most 255
-/// blocks per axis, even and never enlarging. Zero size for invalid input.
+/// Original sizing rule: the largest uniform scale whose grid fits `budget`
+/// blocks with at most 255 blocks per axis, even and never enlarging. Zero
+/// size for invalid input, as in the original.
 pub fn fit(native: Size, budget: i64, extra: Size) -> Size {
     if budget < 1 || native.width < 2.0 || native.height < 2.0 {
         return Size::ZERO;
@@ -56,7 +56,7 @@ pub fn fit(native: Size, budget: i64, extra: Size) -> Size {
     rounded_size(native, scale, native)
 }
 
-/// The long edge limited to 1024 pixels, both sides even.
+/// Original sizing rule (default `edge:1024`, even).
 pub fn edge_size(native: Size) -> Size {
     let scale = min(1.0, 1024.0 / max(native.width, native.height));
     Size::new(
@@ -65,7 +65,7 @@ pub fn edge_size(native: Size) -> Size {
     )
 }
 
-/// With several displays, a long edge of
+/// Original sizing rule: with several displays, a long edge of
 /// at least 512 shrinks by the strip width, no longer limited by the native size.
 pub fn strip_size(base: Size, strip: f64) -> Size {
     let edge = max(base.width, base.height);
@@ -79,7 +79,7 @@ pub fn strip_size(base: Size, strip: f64) -> Size {
     )
 }
 
-/// 768 blocks for ordinary frames, enlarged to 41% of
+/// Original sizing rule: 768 blocks for ordinary frames, enlarged to 41% of
 /// the display's logical points when smaller.
 pub fn stream_size(base: Size, points: Size, native: Size, extra: Size) -> Size {
     if blocks(base, extra) > 768 {
@@ -108,7 +108,7 @@ pub fn video_size(points: Size, native: Size, strip: f64) -> Option<Size> {
     (size.width >= 2.0 && size.height >= 2.0).then_some(size)
 }
 
-/// Points and native size scaled by the
+/// Original sizing rule: points and native size scaled by the
 /// composite/active ratio, 78% of the points, at most 2048 blocks.
 pub fn detail_size(points: Size, native: Size, multi_display: Option<(Size, Size)>) -> Option<Size> {
     if !valid_sizes(points, native) {
@@ -234,8 +234,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn retina_sizes() {
-        // Two common Retina displays: 1512x982@2x and 1440x900@2x.
+    fn retina_sizes_match_compare_size_output() {
         let points = Size::new(1512.0, 982.0);
         let native = Size::new(3024.0, 1964.0);
         assert_eq!(video_size(points, native, 0.0), Some(Size::new(1024.0, 664.0)));

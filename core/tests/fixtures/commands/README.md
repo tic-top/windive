@@ -18,10 +18,10 @@ substituted), `{"$text": [s, n]}` (`s` repeated) and `{"$concat": [array, …]}`
 The op `fixtureTranscript` runs a fixture and returns every call it made as
 `[{session, request, response}]`. Hosts replay that list through their own JSON codec and the
 C ABI on fresh handles and require identical responses: `cargo test` (`tests/commands_fixtures.rs`),
-Swift (`OpenSkydive --commands-probe`) and C# (`Tests/NativeCommands`).
+Swift (`OpenSkydive --commands-probe`) and C# (`tests/NativeCommands`).
 
 `keymap.json` holds every row of `core/KEYMAP.md` for both platforms. A step can carry `codes`,
 which hosts read from the file and test against their own key tables. For macOS, `codes` lists
 `[CGKeyCode, CGEventFlags of the key-down]` per chord, and the Swift probe checks them with
 `Desktop.shortcut`. For Windows, `codes` lists the virtual keys of each chord in press order, and
-`Tests/NativeCommands` checks them through `NativeCommands.Translate` and `Desktop.PlanKeys`.
+`tests/NativeCommands` checks them through `NativeCommands.Translate` and `Desktop.PlanKeys`.

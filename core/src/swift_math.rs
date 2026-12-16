@@ -1,5 +1,5 @@
 //! Swift's `min` and `max` on `Double`, shared by every port of Swift code so
-//! ties and NaN behave as in Swift: a NaN second argument yields the
+//! ties and NaN behave as in the original: a NaN second argument yields the
 //! first, and neither is `f64::min`/`f64::max` (which skip NaN).
 
 /// `Swift.min`: `y < x ? y : x`, the first argument wins ties.

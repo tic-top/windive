@@ -174,7 +174,16 @@ int skydive_abi_check(void) {
         int ok = reply && strstr(reply, "\"step\":\"shortcut\"") != NULL;
         skydive_string_free(reply);
         reply = skydive_ui_call(ui, "{\"op\":\"event\",\"name\":\"shortcut\"}");
+        ok = ok && reply && strstr(reply, "\"step\":\"account\"") != NULL;
+        skydive_string_free(reply);
+        reply = skydive_session_call(NULL, "{\"op\":\"login\",\"authMethod\":\"chatgpt\",\"authToken\":\"opaque\"}");
+        ok = ok && reply && strcmp(reply, "{\"ok\":null}") == 0;
+        skydive_string_free(reply);
+        reply = skydive_ui_call(ui, "{\"op\":\"event\",\"name\":\"accountReady\"}");
         ok = ok && reply && strstr(reply, "\"changed\":true") != NULL && strstr(reply, "\"step\":\"microphone\"") != NULL;
+        skydive_string_free(reply);
+        reply = skydive_ui_call(ui, "{\"op\":\"open\",\"platform\":\"windows\",\"step\":\"account\",\"requiresAccount\":false}");
+        ok = ok && reply && strstr(reply, "\"step\":\"microphone\"") != NULL;
         skydive_string_free(reply);
         reply = skydive_ui_call(NULL, "{\"op\":\"text\",\"id\":\"composer.send\"}");
         ok = ok && reply && strcmp(reply, "{\"ok\":\"Send\"}") == 0;

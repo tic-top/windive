@@ -1,6 +1,6 @@
 {
  "name": "sizes",
- "source": "RealtimeInspection.swift probe() and probeDisplays(); Tests/WindowsInspection size table; src/inspection/geometry.rs fit, stream_size and detail_size (bit for bit on every host)",
+ "source": "Synthetic desktop client fixtures",
  "steps": [
   {
    "request": {

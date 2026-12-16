@@ -1,7 +1,8 @@
 //! Pointer motion fixtures (tests/fixtures/motion/motion.json): rows of
 //! preset, duration, easing and plan → step samples, replayed through the C
 //! ABI the hosts call. `OpenSkydive --action-probe` / `--mac-probe` and
-//! Tests/WindowsPointer replay the same file.
+//! Tests/WindowsPointer replay the same file; `core/tests/fixtures/motion` checks the
+//! rows against the original's arithmetic.
 //!
 //! The rows are generated from `src/motion.rs`:
 //! `cargo test --test motion_fixtures -- --ignored regenerate`.
@@ -32,7 +33,7 @@ fn real(value: &Value) -> f64 {
 }
 
 /// Doubles must match bit for bit on Apple platforms, where the rows were generated with the same
-/// libm the Swift client calls. Elsewhere `exp` and `log1p` come from another libm (MSVC UCRT on
+/// libm the original calls. Elsewhere `exp` and `log1p` come from another libm (MSVC UCRT on
 /// Windows) and may differ in the last bits, so doubles may be up to `MAX_ULP` units in the last
 /// place of the move's scale apart there: `max(|start.x|, |start.y|, |target.x|, |target.y|, 1)`
 /// for positions, `max(|expected|, 1)` for values that belong to no move (easing). Counting ULP of the value itself would explode near 0, where a path crossing an axis
@@ -263,7 +264,7 @@ fn generate() -> Value {
 
     json!({
         "name": "motion",
-        "source": "generated from src/motion.rs (cargo test --test motion_fixtures -- --ignored regenerate); replayed by tests/motion_fixtures.rs, the Swift probes and Tests/WindowsPointer",
+        "source": "generated from src/motion.rs (cargo test --test motion_fixtures -- --ignored regenerate)",
         "presets": presets, "durations": durations, "ease": ease, "plans": plans_out,
     })
 }

@@ -12,8 +12,9 @@ pub type Object = Map<String, Value>;
 /// An integer: a JSON number without fraction or exponent that fits `i64`.
 /// Booleans, floats (`1.0`, `1e2`) and strings are rejected, like
 /// `RealtimeHistory.integer` (NSNumber, not CFBoolean, objCType not f/d).
-/// Like Swift `Codable` `Int` (`task_id: Int`, `state_revision: Int?`,
-/// `window_index: Int?`): an integral float such as `1.0` or `1e0` is that integer.
+/// Like Swift `Codable` `Int`, as the original decodes these fields (macOS baseline:
+/// `task_id:Int`, `state_revision:Int?`, `window_index:Int?`):
+/// an integral float such as `1.0` or `1e0` is that integer.
 pub fn integer(value: Option<&Value>) -> Option<i64> {
     const LIMIT: f64 = 9_223_372_036_854_775_808.0; // 2^63
     match value {

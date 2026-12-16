@@ -2,7 +2,8 @@
 //! platform shows, and what each step says and offers.
 //!
 //! macOS is the baseline (`Onboarding.swift`, `OpenSkydiveApp.swift`
-//! `showSetup`/`activateMicrophone`/`shortcutPressed`). A platform skips the steps that do
+//! `showSetup`/`activateMicrophone`/`shortcutPressed`; the original's step
+//! list is in macOS baseline). A platform skips the steps that do
 //! not apply to it (`STEPS`); moving forward or back then passes over them
 //! along the macOS order. The host keeps the step across launches (macOS
 //! `UserDefaults` `OpenSkydive.setupStep`), checks permissions and the
@@ -118,7 +119,7 @@ impl Setup {
     fn shows(&self, step: Step) -> bool {
         match step {
             Step::Permissions => self.platform == Platform::MacOS,
-            Step::Account => self.platform == Platform::MacOS && self.requires_account,
+            Step::Account => self.requires_account,
             _ => true,
         }
     }

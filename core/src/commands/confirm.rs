@@ -1,5 +1,5 @@
 //! `computer.confirm`: the request a host shows for approval and the rules
-//! for deciding it. A request reads `at`, `ms: Double` and `action`, keeps
+//! for deciding it. The original reads `at`, `ms: Double` and `action`, keeps
 //! each coordinate in [0, 32768] and requires 0 < ms ≤ 10000. Ported from
 //! `RealtimeConfirmation.Request` and `Review`
 //! (Sources/OpenSkydive/RealtimeConfirmation.swift).

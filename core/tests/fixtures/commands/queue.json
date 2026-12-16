@@ -1,6 +1,6 @@
 {
  "name": "queue",
- "source": "MacSessionProbe.swift:104-142, RealtimeInputProbe.swift:240-450 (checkQueue, checkHeldWithdrawals, checkTiming), RealtimeProbe.swift:52-62, Tests/NativeCommands TestBatchesAsync",
+ "source": "Synthetic desktop client fixtures",
  "steps": [
   {
    "on": "b",

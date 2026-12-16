@@ -3,9 +3,8 @@
 //! menu, the settings with their launch defaults, and the notices for
 //! session ends and command failures.
 //!
-//! macOS (the Swift client) is the baseline; Windows follows it, and
-//! `core/UI-DIVERGENCES.md` lists where they differ.
-//! Swift `UICore.swift` and C# `Windows/UICore.cs` are thin
+//! See `core/UI-DIVERGENCES.md` for the macOS baseline and Windows mapping.
+//! Swift `UICore.swift` and C# `UICore.cs` are thin
 //! wrappers; windows, controls and layout stay native.
 //!
 //! JSON protocol behind `skydive_ui_call` (`{"op": name, ...}` →
@@ -21,7 +20,7 @@
 //! | `composer` | no | `voiceCoach`, `voiceStarting`, `voiceOn`, `working`, `suppressCommands`, `hasInput` (bools), `activityLabel`?, `previewLabel`? | controls and labels, see [`composer::view`] |
 //! | `escape` | no | `at` (seconds, host clock), `previous`? (the last reply's `previous`) | `{stop, previous}`: the second Esc within [`ESCAPE_WINDOW`] stops |
 //! | `menu` | no | `connected`, `rememberPrompts`, `resumeNext` (bools), `saved`? {`canResumeRemotely`, `hasTaskNotes`, `historyItemCount`}, `totals`? {`input`, `output`}, `canvases` [{`title`, `open`, `retained`}], `previousTasks`, `tasks` [{`title`, `state`}], `recentPrompts` [string] | `{canResume, items}` |
-//! | `open` | yes | `platform`, `step`? (saved), `requiresAccount`? (default true on macOS) | setup view |
+//! | `open` | yes | `platform`, `step`? (saved), `requiresAccount`? (default true) | setup view |
 //! | `facts` | yes | `capture`, `control`, `checkingAccount`, `microphoneDenied` | setup view |
 //! | `event` | yes | `name` (see [`setup::Event`]) | setup view; `changed` beside `ok` |
 //! | `view` | yes | | setup view |

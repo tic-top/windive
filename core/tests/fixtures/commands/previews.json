@@ -1,6 +1,6 @@
 {
  "name": "previews",
- "source": "RealtimePreview.probe (Sources/OpenSkydive/RealtimePreview.swift:260)",
+ "source": "Synthetic desktop client fixtures",
  "steps": [
   {
    "on": "s",

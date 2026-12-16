@@ -1,6 +1,7 @@
 //! The command queue for one realtime session: batch order, the
-//! `begin`/`delta`/`ready`/`cancelled` updates of `computer.commands`,
-//! withdrawals, pointer-target loss and the hold/release chains. Ported from `RealtimeCommandQueue`
+//! `begin`/`delta`/`ready`/`cancelled` updates of `computer.commands`
+//!, withdrawals, pointer-target loss and the
+//! hold/release chains. Ported from `RealtimeCommandQueue`
 //! (Sources/OpenSkydive/RealtimeEvents.swift).
 
 use std::collections::{HashMap, HashSet};

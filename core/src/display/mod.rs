@@ -5,7 +5,8 @@
 //! `state::Inspection::target`); this module lays out the composite they size.
 //! Ported from Swift `MultiDisplayLayout`,
 //! `DisplayPointer`, `ExternalScreenEncoder.viewPayload` and
-//! `RealtimeCursorCompositor.placement`. All
+//! `RealtimeCursorCompositor.placement`, which follow the original Mac
+//! Skydive (macOS baseline, `core/tests/fixtures/inspection`). All
 //! math is `f64` with Swift's rounding: `round` is half away from zero, `floor`
 //! rounds down, integer division truncates toward zero.
 // `!(a >= b)` keeps Swift's guard semantics: NaN fails the guard.
@@ -165,7 +166,7 @@ pub struct View {
     pub y: i32,
 }
 
-/// The SVIEW snapshot. `None` when the active index is not a display number 1...255.
+/// `None` when the active index is not a display number 1...255.
 pub fn view(displays: &[Rect], active: usize, pointer: Option<(f64, f64)>) -> Option<View> {
     if active >= displays.len() || active >= u8::MAX as usize {
         return None;
@@ -308,7 +309,7 @@ pub fn route(layout: Option<(&Layout, &[Rect])>, preview: &mut Preview, command:
 
 // ---- Composited cursor ----
 
-/// The arrow rectangle in video pixels for a pointer in global desktop
+/// the arrow rectangle in video pixels for a pointer in global desktop
 /// coordinates on a display with `bounds`. `arrow` and `hotspot` are in desktop units, the hotspot
 /// measured from the image's top left. The origin is the bottom left (Core Image) or, with
 /// `top_left`, the top left with the same rounding. `None` when the pointer is off the display.
@@ -352,7 +353,7 @@ mod tests {
         Rect::new(x, y, w, h)
     }
 
-    /// Layout regression vectors, shared with the Swift self test.
+    /// macOS baseline regression vectors and the Swift self test.
     #[test]
     fn layout_vectors() {
         let (ab_a, tiles) = arrange(640, 400, A, &[A, B], 112);

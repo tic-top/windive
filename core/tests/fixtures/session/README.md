@@ -3,7 +3,7 @@
 Language-neutral replays for `skydive_session_call` (this folder) and
 `skydive_nack_call` (`../nack`). The Rust core (`tests/session_fixtures.rs`),
 Swift (`OpenSkydive --mac-probe`, `RealtimeSessionInfo.probe`) and .NET
-(`Tests/WindowsSession`) replay the same files through the C ABI.
+(`tests/WindowsSession`) replay the same files through the C ABI.
 
 Each file is `{"name", "source", "steps": [...]}`. A step is
 `{"handle", "request", "response"}`, plus an optional `comment` the replays
@@ -23,9 +23,13 @@ increments it), so fixtures pass them back literally.
 session token carries); Swift and .NET also send its tokens through their
 `accountID` / `AccountID` wrappers.
 
-`source` names the client code the expectations come from. Expected
+`login.json` checks desktop sign-in using synthetic replies. The Swift and .NET
+wrappers replay each case, including an opaque token without an account ID,
+API key mode, and missing or unrecognized login information.
+
+`source` names the evidence or the Swift code the expectations come from. Expected
 values were written by hand from those sources, not taken from core output.
 
-`../../../Tests/SessionEvents.json` is the older row format (`event` plus the
+`../../../../tests/SessionEvents.json` is the older row format (`event` plus the
 expected `reply` type, `label`, `input`, `output`, and a window index of 2), kept because
 both clients replayed it before the core existed. `tests/session_fixtures.rs` replays it too.

@@ -9,12 +9,10 @@ value. Requests are sent to `skydive_inspection_call` (ops in `src/inspection/ap
 The stateless op `fixtureTranscript` runs a fixture and returns every call as
 `[{session, request, response}]`; hosts replay it through their own JSON codec on fresh handles
 and require identical responses: `cargo test` (`tests/inspection_fixtures.rs`), Swift
-(`OpenSkydive --inspection-probe`) and C# (`Tests/WindowsInspection`).
+(`OpenSkydive --inspection-probe`) and C# (`tests/WindowsInspection`).
 
-- `sizes.json`: the size tables of the Swift probe and of Tests/WindowsInspection (points equal
-  to pixels at 96 dpi), the strip sizes of `probeDisplays`, and invalid inputs. The fits come
-  from `geometry::fit`, `geometry::stream_size` and `geometry::detail_size`, and every host must
-  get them bit for bit.
+- `sizes.json`: the size tables of the Swift probe and of tests/WindowsInspection (points equal
+  to pixels at 96 dpi), the strip sizes of `probeDisplays`, and invalid inputs. Every host replays the same size tables.
 - `time.json`: NTP fixed point and milliseconds, RTP to capture stamp, and which service events
   name a capture.
 - `mapping.json`: video pixel to screen point (`Desktop.position`), screen point to video pixel

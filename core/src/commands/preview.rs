@@ -1,6 +1,6 @@
 //! Drafts of text and ink the server streams with `begin`/`delta` before the
 //! command is `ready`; shown as a preview, never executed. Ported from
-//! `RealtimePreview` (Sources/OpenSkydive/RealtimePreview.swift), which
+//! `RealtimePreview` (Sources/OpenSkydive/RealtimePreview.swift); the original
 //! decodes `command_type`, `preview` and `append` the same way.
 
 use serde_json::{Value, json};

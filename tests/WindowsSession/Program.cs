@@ -1,0 +1,367 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+// Session events, the offer and the NACK tracker are the shared Rust core.
+// This test replays the language-neutral fixtures in core/tests/fixtures/session
+// and core/tests/fixtures/nack (the same files the Rust tests and the macOS
+// `--mac-probe` check) through .NET's JSON codec and the C ABI, then checks the
+// wrapper API that Realtime.cs uses.
+
+static void Check(bool valid, [CallerLineNumber] int line = 0)
+{
+    if (!valid) throw new Exception($"Session assertion failed at line {line}");
+}
+
+static string SourceDirectory([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
+
+static void RunApplicationFixtures()
+{
+    var root = Environment.GetEnvironmentVariable("SKYDIVE_CORE_FIXTURES") ??
+        Path.GetFullPath(Path.Combine(SourceDirectory(), "../../core/tests/fixtures"));
+    var files = Directory.GetFiles(Path.Combine(root, "application"), "*.json").Order(StringComparer.Ordinal).ToArray();
+    Check(files.Length > 0);
+    int calls = 0;
+    foreach (var file in files)
+    {
+        using var application = new ApplicationCore();
+        foreach (var step in JsonNode.Parse(File.ReadAllText(file))!.AsArray())
+        {
+            var request = step!["request"]!.AsObject();
+            var response = application.Invoke(request);
+            var expected = step["expect"]!.AsObject();
+            bool raw = request["op"]!.GetValue<string>() == "domain" || expected.ContainsKey("error");
+            var value = raw ? response : response["ok"];
+            if (value is not JsonObject state || !expected.All(pair =>
+                state.TryGetPropertyValue(pair.Key, out var actual) && Same(actual, pair.Value)))
+                throw new Exception($"{Path.GetFileName(file)}: {request} gave {response}");
+            if (state["effects"] != null) _ = ApplicationCore.Decode(response);
+            calls++;
+        }
+    }
+    Check(calls > 0);
+    var effects = Enum.GetNames<ApplicationCore.Effect>().Select(JsonNamingPolicy.CamelCase.ConvertName).Order(StringComparer.Ordinal);
+    Check(effects.SequenceEqual(ApplicationCore.Effects().Order(StringComparer.Ordinal)));
+    Check(ApplicationCore.Endpoint(null) == (new Uri("https://chatgpt.com/realtime/sd"), true));
+    Check(ApplicationCore.Endpoint("http://127.0.0.1:8790/realtime/sd") == (new Uri("http://127.0.0.1:8790/realtime/sd"), false));
+    Check(ApplicationCore.Endpoint("http://example.com/realtime/sd").Url == null);
+    Check(ApplicationCore.Endpoint("https://example.com/realtime/sd#fragment").Url == null);
+    using var client = new ApplicationCore();
+    client.Dispatch("start", new() { ["voice"] = true });
+    var opened = client.Dispatch("server", new() { ["expectedSessionId"] = "probe", ["event"] = JsonNode.Parse("""{"type":"session.created","session":{"id":"probe"}}""") });
+    Check(opened.VoiceOn && !opened.VoiceStarting && opened.Effects.SequenceEqual([
+        ApplicationCore.Effect.Bind, ApplicationCore.Effect.Observe, ApplicationCore.Effect.History, ApplicationCore.Effect.Ready]));
+    var first = client.Dispatch("execute", new() { ["kind"] = "computer.click" });
+    Check(first is { Ignored: false, WaitForChange: true, Action: ApplicationCore.Action.Input });
+    client.Dispatch("interrupt");
+    var second = client.Dispatch("execute", new() { ["kind"] = "computer.confirm" });
+    Check(second.Action == ApplicationCore.Action.Review && second.Operation != first.Operation);
+    var late = client.Dispatch("complete", new() { ["generation"] = first.Generation, ["operation"] = first.Operation });
+    Check(late.Ignored && late.Operation == second.Operation && late.Review == "pending");
+    client.Dispatch("disconnect");
+    client.Dispatch("start", new() { ["voice"] = false });
+    var stale = client.Dispatch("server", new() { ["generation"] = first.Generation, ["event"] = JsonNode.Parse("""{"type":"session.closed"}""") });
+    Check(stale.Ignored && stale.Effects.Length == 0 && stale.Connection == "connecting");
+    Console.WriteLine($"PASS {calls} application fixture calls, effect coverage, endpoint isolation, stale callbacks");
+}
+
+RunApplicationFixtures();
+
+// Same rule as core/src/history/fixture.rs `same`: numbers compare by value.
+static bool Same(JsonNode? a, JsonNode? b) => (a, b) switch
+{
+    (null, null) => true,
+    (JsonObject x, JsonObject y) => x.Count == y.Count && x.All(pair => y.TryGetPropertyValue(pair.Key, out var other) && Same(pair.Value, other)),
+    (JsonArray x, JsonArray y) => x.Count == y.Count && x.Zip(y).All(pair => Same(pair.First, pair.Second)),
+    (JsonValue x, JsonValue y) when x.GetValueKind() == JsonValueKind.Number && y.GetValueKind() == JsonValueKind.Number =>
+        decimal.Parse(x.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture) ==
+        decimal.Parse(y.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture),
+    (JsonValue x, JsonValue y) => x.ToJsonString() == y.ToJsonString(),
+    _ => false
+};
+
+static int Replay(string kind, Func<IntPtr> make, Func<IntPtr, string, JsonObject> call, Action<IntPtr> free)
+{
+    var root = Environment.GetEnvironmentVariable("SKYDIVE_CORE_FIXTURES") ??
+        Path.GetFullPath(Path.Combine(SourceDirectory(), "../../core/tests/fixtures"));
+    var files = Directory.GetFiles(Path.Combine(root, kind), "*.json").OrderBy(file => file, StringComparer.Ordinal).ToArray();
+    Check(files.Length > 0);
+    int calls = 0;
+    foreach (var file in files)
+    {
+        var name = Path.GetFileName(file);
+        var steps = JsonNode.Parse(File.ReadAllText(file))!["steps"]!.AsArray();
+        var handles = new Dictionary<string, IntPtr>();
+        try
+        {
+            for (int index = 0; index < steps.Count; index++)
+            {
+                var step = steps[index]!;
+                IntPtr handle = IntPtr.Zero;
+                if (step["handle"]?.GetValue<string>() is { } owner && !handles.TryGetValue(owner, out handle))
+                    handles[owner] = handle = make();
+                var found = call(handle, step["request"]!.ToJsonString());
+                if (!Same(found, step["response"]))
+                    throw new Exception($"{kind}/{name} step {index}: .NET replay differs: {found.ToJsonString()}");
+                if (step["request"] is JsonObject request && request["op"]?.GetValue<string>() == "login")
+                {
+                    try
+                    {
+                        var account = RealtimeSessionInfo.Login(request["authMethod"]?.GetValue<string>(),
+                            request["authToken"]?.GetValue<string>());
+                        Check(found.ContainsKey("ok") && account == found["ok"]?.GetValue<string>());
+                    }
+                    catch (InvalidOperationException failure)
+                    {
+                        Check(found["error"] is JsonValue error && failure.Message == UICore.Text("notice." + error.GetValue<string>()));
+                    }
+                }
+            }
+        }
+        finally
+        {
+            foreach (var handle in handles.Values) free(handle);
+        }
+        calls += steps.Count;
+    }
+    return calls;
+}
+
+int sessionCalls = Replay("session", RealtimeSessionInfo.NewHandle, RealtimeSessionInfo.Invoke, RealtimeSessionInfo.FreeHandle);
+int nackCalls = Replay("nack", RealtimeNack.NewHandle, RealtimeNack.Invoke, RealtimeNack.FreeHandle);
+Check(sessionCalls > 50 && nackCalls > 40);
+Console.WriteLine($"PASS session fixtures ({sessionCalls} calls) and NACK fixtures ({nackCalls} calls) through .NET JSON and the C ABI");
+
+// tests/SessionEvents.json, the row format both clients replayed before the core.
+using (var info = new RealtimeSessionInfo())
+{
+    var rows = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(SourceDirectory(), "../SessionEvents.json")));
+    foreach (var row in rows.EnumerateArray())
+    {
+        var reply = info.Observe(row.GetProperty("event"));
+        var kind = reply == null ? null : JsonSerializer.SerializeToElement(reply).GetProperty("type").GetString();
+        Check(kind == (row.TryGetProperty("reply", out var expected) ? expected.GetString() : null) &&
+              info.Label == (row.TryGetProperty("label", out var label) ? label.GetString() : null) &&
+              info.WindowIndex == 2 &&
+              info.Totals?.Input == (row.TryGetProperty("input", out var input) ? input.GetUInt64() : null) &&
+              info.Totals?.Output == (row.TryGetProperty("output", out var output) ? output.GetUInt64() : null));
+    }
+    Console.WriteLine($"PASS shared session events ({rows.GetArrayLength()})");
+}
+
+// The wrapper API Realtime.cs calls.
+static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value);
+using (var info = new RealtimeSessionInfo())
+{
+    var reply = JsonSerializer.SerializeToElement(info.Observe(Json(new { type = "tool.call", call_id = "one" })));
+    Check(reply.GetProperty("type").GetString() == "tool.result.submit" && reply.GetProperty("call_id").GetString() == "one");
+    Check(info.Observe(Json(new { type = "tool.call", call_id = "one" })) == null);
+    try
+    {
+        info.Observe(Json(new { type = "tool.call", call_id = "zero​width" }));
+        Check(false);
+    }
+    catch (InvalidDataException) { }
+    info.Observe(JsonDocument.Parse("""{"type":"session.created","session":{"window_index":3.0}}""").RootElement);
+    info.Observe(Json(new { type = "computer.label.updated", label_id = "a", title = "  " + string.Concat(Enumerable.Repeat("é", 130)) }));
+    info.Observe(Json(new { type = "session.closed", frame_token_totals = new { input_tokens = 7, output_tokens = 9 } }));
+    Check(info.WindowIndex == 3 && info.Label == string.Concat(Enumerable.Repeat("é", 120)) && info.Totals == (7UL, 9UL));
+}
+foreach (var step in JsonNode.Parse(File.ReadAllText(Path.Combine(
+             Environment.GetEnvironmentVariable("SKYDIVE_CORE_FIXTURES") ??
+             Path.GetFullPath(Path.Combine(SourceDirectory(), "../../core/tests/fixtures")), "session", "account.json")))!["steps"]!.AsArray())
+{
+    if (step!["request"]!["token"] is JsonValue token && token.TryGetValue<string>(out var text))
+        Check(RealtimeSessionInfo.AccountID(text) == step["response"]!["ok"]?.GetValue<string>());
+}
+var offer = RealtimeSessionInfo.Offer("v=0", false, new());
+var computer = offer["session"]!["computer"]!;
+Check(computer["platform"]!.GetValue<string>() == "windows" && computer["inspect"]!.GetValue<bool>() &&
+      computer["keyboard"]!["keys"]!.AsArray().Count == 21 &&
+      computer["keyboard"]!["symbolic_hotkeys"]!.AsArray().Count == 2 && offer["session"]!["history"] == null &&
+      offer["transport"]!["dcid"]!.GetValue<int>() == 0 && offer["transport"]!["sdp"]!.GetValue<string>() == "v=0");
+var minimal = RealtimeSessionInfo.Offer("v=0", true, new());
+Check(minimal["session"]!["computer"]!["command_extensions"]!.AsArray().Count == 0 &&
+      minimal["session"]!["computer"]!["inspect"] == null);
+var resumed = RealtimeSessionInfo.Offer("v=0", false, new() { ["history"] = new JsonObject { ["n"] = 1 },
+                                                              ["state_checkpoint"] = new JsonObject() });
+Check(resumed["session"]!["history"]!["n"]!.GetValue<int>() == 1);
+foreach (var (pattern, resume) in new[] { (true, new JsonObject { ["history"] = new JsonObject(), ["state_checkpoint"] = new JsonObject() }),
+                                         (false, new JsonObject { ["history"] = new JsonObject() }),
+                                         (false, new JsonObject { ["history"] = new JsonObject(), ["state_checkpoint"] = new JsonObject(),
+                                                                   ["computer"] = new JsonObject { ["platform"] = "macos" } }) })
+{
+    try
+    {
+        RealtimeSessionInfo.Offer("v=0", pattern, resume);
+        Check(false);
+    }
+    catch (InvalidDataException) { }
+}
+
+long origin = Stopwatch.GetTimestamp();
+long At(double seconds) => origin + (long)Math.Round(seconds * Stopwatch.Frequency);
+using (var nack = new RealtimeNack(origin))
+{
+    var sent = new List<JsonObject>();
+    Check(nack.BeforeFrame(At(0.5), [], sent.Add) is not null && sent.Count == 0);
+    nack.Record(RealtimeNack.Activity.Pointer, At(1));
+    nack.Record(RealtimeNack.Activity.Click, At(1.25), TimeSpan.FromSeconds(1));
+    nack.Record(RealtimeNack.Activity.Keyboard, At(1.5));
+    var observation = nack.BeforeFrame(At(2), ["shift"], sent.Add)!;
+    Check(sent.Count == 1 && sent[0]["type"]!.GetValue<string>() == "computer.input.nack" &&
+          sent[0]["held_modifiers"]!.AsArray().Single()!.GetValue<string>() == "shift" &&
+          sent[0]["nack"]!.GetValue<string>() ==
+              "NACK user-input scope=pointer since=1.000000 latest=1.000000\n" +
+              "NACK user-input scope=keyboard since=1.500000 latest=1.500000\n" +
+              "NACK user-input scope=all since=1.250000 latest=1.250000");
+    nack.DidSubmit(observation);
+    Check(nack.BeforeFrame(At(2.1), null, sent.Add) is not null && sent.Count == 1);
+    // A failed send repeats the lines before the next frame.
+    nack.Record(RealtimeNack.Activity.Pointer, At(3));
+    try
+    {
+        nack.BeforeFrame(At(3.5), null, _ => throw new IOException("offline"));
+        Check(false);
+    }
+    catch (IOException) { }
+    var again = nack.BeforeFrame(At(3.6), null, sent.Add)!;
+    Check(sent.Count == 2 && sent[1]["held_modifiers"] == null && sent[1]["nack"]!.GetValue<string>() ==
+          "NACK user-input scope=pointer since=3.000000 latest=3.000000");
+    // The 2.0 frame closed the pointer boundary but not the click one (its
+    // quiet period ran to 2.25); the 3.6 frame closes both.
+    nack.DidSubmit(again);
+    nack.Record(RealtimeNack.Activity.Pointer, At(4));
+    nack.BeforeFrame(At(4.5), null, sent.Add);
+    Check(sent.Count == 3 && sent[2]["nack"]!.GetValue<string>() == "NACK user-input scope=pointer since=4.000000 latest=4.000000");
+    using var other = new RealtimeNack(origin);
+    other.DidSubmit(observation);
+}
+Console.WriteLine("PASS session and NACK wrappers");
+
+// WM_INPUT as Realtime.PhysicalInput reads it, with a faked device table: a precision touchpad's HID
+// reports count like a Mac trackpad's events, only when something changes (a finger moving: pointer;
+// two moving (scrolling), a finger added or lifted, the end of a scroll, the button, a tap: click,
+// scope=all). A finger resting still, palms and injected input (no device handle, the model's SendInput)
+// do not count.
+{
+    int header = 8 + 2 * IntPtr.Size;
+    byte[] Raw(uint type, nint device, byte[] body)
+    {
+        var raw = new byte[header + body.Length];
+        BitConverter.TryWriteBytes(raw.AsSpan(0), type);
+        BitConverter.TryWriteBytes(raw.AsSpan(4), raw.Length);
+        if (IntPtr.Size == 8) BitConverter.TryWriteBytes(raw.AsSpan(8), (long)device);
+        else BitConverter.TryWriteBytes(raw.AsSpan(8), (int)device);
+        body.CopyTo(raw, header);
+        return raw;
+    }
+    byte[] MouseBody(ushort buttons, int dx = 0)
+    {
+        var body = new byte[24];
+        BitConverter.TryWriteBytes(body.AsSpan(4), buttons);
+        BitConverter.TryWriteBytes(body.AsSpan(12), dx);
+        return body;
+    }
+    // Fake touch report (FakeDevices): id 0x05, button, then up to 3 confident fingers as (id, x, y); a palm
+    // is simply absent, as SystemDevices leaves contacts without Confidence out.
+    byte[] Report(bool button, params (int Id, int X, int Y)[] fingers)
+    {
+        var report = new byte[11];
+        report[0] = 0x05;
+        report[1] = (byte)(button ? 1 : 0);
+        report[2] = (byte)fingers.Length;
+        for (int i = 0; i < fingers.Length; i++)
+            (report[3 + 3 * i], report[4 + 3 * i], report[5 + 3 * i]) = ((byte)fingers[i].Id, (byte)fingers[i].X, (byte)fingers[i].Y);
+        return report;
+    }
+    byte[] Touch(params (int Id, int X, int Y)[] fingers) => Report(false, fingers);
+    byte[] HidBody(params byte[][] reports)
+    {
+        var body = new byte[8 + reports.Sum(r => r.Length)];
+        BitConverter.TryWriteBytes(body.AsSpan(0), reports[0].Length);
+        BitConverter.TryWriteBytes(body.AsSpan(4), reports.Length);
+        int at = 8;
+        foreach (var r in reports) { r.CopyTo(body, at); at += r.Length; }
+        return body;
+    }
+    const nint Pad = 7, Gamepad = 8, PhysicalMouse = 9, PhysicalKeyboard = 10;
+    var input = new RawInput(new FakeDevices(Pad));
+    RealtimeNack.Activity? Classify(byte[] raw, double seconds) => input.Classify(raw, header, At(seconds));
+    RealtimeNack.Activity? Pad1(double seconds, params byte[][] reports) => Classify(Raw(RawInput.Hid, Pad, HidBody(reports)), seconds);
+    const RealtimeNack.Activity Pointer = RealtimeNack.Activity.Pointer, Click = RealtimeNack.Activity.Click;
+
+    Check(Classify(Raw(RawInput.Mouse, PhysicalMouse, MouseBody(0, 5)), 1) == Pointer);
+    Check(Classify(Raw(RawInput.Mouse, PhysicalMouse, MouseBody(0x400)), 1) == Click);
+    Check(Classify(Raw(RawInput.Keyboard, PhysicalKeyboard, new byte[16]), 1) == RealtimeNack.Activity.Keyboard);
+    // Injected: the model's moves, clicks and wheels, and the touchpad's synthesized wheel and tap.
+    Check(Classify(Raw(RawInput.Mouse, 0, MouseBody(0, 5)), 1) == null);
+    Check(Classify(Raw(RawInput.Mouse, 0, MouseBody(0x400)), 1) == null);
+    Check(Classify(Raw(RawInput.Mouse, 0, MouseBody(0x1)), 1) == null);
+    Check(Classify(Raw(RawInput.Keyboard, 0, new byte[16]), 1) == null);
+    Check(Classify(Raw(RawInput.Hid, Gamepad, HidBody(Touch((1, 10, 10)))), 1) == null);
+    Check(Pad1(1, [0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) == null); // not a touch report
+    Check(Classify(Raw(RawInput.Hid, Pad, new byte[4]), 1) == null); // truncated
+    // A palm alone; then a finger resting still: its touch-down, identical reports, jitter under the step
+    // (4 units) and a lift after the tap time do not count (macOS sends no event for them).
+    Check(Pad1(2, Touch()) == null);
+    Check(Pad1(2.0, Touch((1, 50, 50))) == null);
+    for (int i = 1; i <= 20; i++) Check(Pad1(2.0 + i * 0.01, Touch((1, 50 + i % 2 * 2, 50 - i % 3))) == null);
+    Check(Pad1(2.5, Touch()) == null);
+    // A moving finger: pointer for each step of 4 units or more (slow drift adds up), nothing at its lift.
+    Check(Pad1(3.0, Touch((2, 50, 50))) == null);
+    Check(Pad1(3.02, Touch((2, 60, 50))) == Pointer);
+    Check(Pad1(3.03, Touch((2, 62, 50))) == null);
+    Check(Pad1(3.04, Touch((2, 62, 50))) == null);
+    Check(Pad1(3.05, Touch((2, 64, 51))) == Pointer);
+    Check(Pad1(3.06, Touch()) == null);
+    // A tap: a still finger lifting within 300 ms is a click; so is a two-finger tap.
+    Check(Pad1(4.0, Touch((3, 50, 50))) == null);
+    Check(Pad1(4.1, Touch()) == Click);
+    Check(Pad1(4.2, Touch((4, 50, 50), (5, 90, 50))) == null);
+    Check(Pad1(4.3, Touch()) == Click);
+    // A two-finger scroll: the second finger, both moving, and the lift that ends it are clicks; the fingers
+    // resting between moves are not.
+    Check(Pad1(5.0, Touch((6, 50, 50))) == null);
+    Check(Pad1(5.02, Touch((6, 50, 50), (7, 90, 50))) == Click);
+    Check(Pad1(5.04, Touch((6, 50, 60), (7, 90, 60))) == Click);
+    Check(Pad1(5.05, Touch((6, 50, 60), (7, 90, 60))) == null);
+    Check(Pad1(5.4, Touch()) == Click);
+    // The pad's button: down and up are clicks, held still it is not; the lift after it is no tap.
+    Check(Pad1(6.0, Touch((8, 50, 50))) == null);
+    Check(Pad1(6.05, Report(true, (8, 50, 50))) == Click);
+    Check(Pad1(6.1, Report(true, (8, 50, 50))) == null);
+    Check(Pad1(6.15, Touch((8, 50, 50))) == Click);
+    Check(Pad1(6.2, Touch()) == null);
+    // Two reports in one WM_INPUT: the touch-down, then a second finger: click.
+    Check(Pad1(7, Touch((9, 50, 50)), Touch((9, 50, 50), (10, 90, 50))) == Click);
+    Check(Pad1(7.5, Touch()) == null);
+    Check(Classify(Raw(RawInput.Hid, Pad, HidBody(Touch((1, 1, 1)), Touch((1, 1, 1))))[..(header + 10)], 8) == null); // cut short
+
+    // The touchpad's scroll reaches the NACK as the Mac trackpad's `.scrollWheel` does (scope=all), a
+    // one-finger move as its `.mouseMoved` (scope=pointer).
+    using var nack = new RealtimeNack(origin);
+    var lines = new List<JsonObject>();
+    nack.BeforeFrame(At(8.5), null, lines.Add);
+    Check(Pad1(9.0, Touch((11, 50, 50), (12, 90, 50))) == null);
+    nack.Record(Pad1(9.05, Touch((11, 50, 70), (12, 90, 70)))!.Value, At(9.05));
+    Check(Pad1(9.3, Touch()) == Click);
+    Check(Pad1(9.4, Touch((13, 50, 50))) == null);
+    nack.Record(Pad1(9.5, Touch((13, 70, 50)))!.Value, At(9.5));
+    nack.BeforeFrame(At(10), null, lines.Add);
+    Check(lines.Count == 1 && lines[0]["nack"]!.GetValue<string>() ==
+          "NACK user-input scope=pointer since=9.500000 latest=9.500000\n" +
+          "NACK user-input scope=all since=9.050000 latest=9.050000");
+}
+Console.WriteLine("PASS touchpad raw input");
+
+sealed class FakeDevices(nint pad) : RawInput.IDevices
+{
+    public bool IsTouchpad(nint device) => device == pad;
+    public RawInput.Touch? Read(nint device, byte[] report) =>
+        device == pad && report.Length >= 3 && report[0] == 0x05 && report[2] <= 3
+            ? new([.. Enumerable.Range(0, report[2]).Select(i => new RawInput.Contact(report[3 + 3 * i], report[4 + 3 * i], report[5 + 3 * i]))],
+                  report[1] != 0, Step: 4)
+            : null;
+}

@@ -89,7 +89,7 @@
       "what": "cursor in the video while the agent drives the pointer",
       "macos": "default (compositeCursor off): SCK showsCursor, but the system pointer is hidden, so only the model pointer panel shows; the user arrow panel is excluded with the app. compositeCursor on: one system arrow drawn at the (hidden) pointer, which is at the model position",
       "windows": "default: WGC cursor capture is turned off while the agent owns the pointer ('H'/'S' to the helper), so only the model arrow window shows; the user arrow window is excluded (WDA_EXCLUDEFROMCAPTURE). Draw the system pointer into video: the helper draws one arrow at GetCursorPos, which is the model position",
-      "trace": "not in the dry-run traces; NativeVideo and GpuVideo, checked on a Windows test machine with synthetic sources only"
+      "trace": "not in the dry-run traces; NativeVideo and GpuVideo, checked on Windows with synthetic sources only"
     }
   ]
 }

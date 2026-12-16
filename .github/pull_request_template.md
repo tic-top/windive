@@ -1,6 +1,6 @@
 ## What and why
 
-<!-- One change per PR. Link the issue if there is one. -->
+Describe the change and link the issue, if any. 可用中文说明改动、关联问题和本地验证结果。
 
 ## Platforms touched
 
@@ -11,21 +11,21 @@
 
 ## Checks run locally
 
-There is no CI. Paste the pass/fail lines of what you ran (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
+Follow CONTRIBUTING.md. Paste concise pass/fail lines below and explain skipped checks.
 
 macOS:
 
 - [ ] `cd core && cargo test --features c-reference && cargo clippy --all-targets` (0 warnings)
 - [ ] `./build.sh`
-- [ ] `node scripts/architecture-check.mjs`
-- [ ] `npm ci --prefix replay --ignore-scripts && node scripts/sd-probe.mjs`
+- [ ] `node tools/architecture-check.mjs` and `node --test tests/*.test.mjs`
+- [ ] `npm ci --prefix tests/replay --ignore-scripts && node tools/sd-probe.mjs`
 - [ ] `dist/OpenSkydive.app/Contents/MacOS/OpenSkydive --mac-probe`
-- [ ] C# changed: `Windows/OpenSkydive.csproj` builds with 0 warnings, relevant `Tests/*` pass
+- [ ] C# changed: `clients/windows/OpenSkydive.csproj` builds with 0 warnings, relevant `tests/*` pass
 
 Windows (on a Windows machine, synthetic frames only):
 
 - [ ] `BuildNative.cmd`, `--windows-probe`, `--input-probe`, `--rtc-loopback`
-- [ ] `node scripts/sd-probe.mjs Windows/bin/native-x64/OpenSkydive.exe`
+- [ ] `node tools/sd-probe.mjs` and relevant .NET tests
 
 ```text
 paste results here
