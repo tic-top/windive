@@ -1,0 +1,329 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+sealed partial class Realtime : Form, ISessionHost
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct Device
+    {
+        public ushort Page, Usage;
+        public uint Flags;
+        public nint Window;
+    }
+
+    [DllImport("user32.dll")]
+    static extern bool RegisterRawInputDevices(Device[] devices, uint count, uint size);
+
+    [DllImport("user32.dll")]
+    static extern uint GetRawInputData(nint input, uint command, byte[] data, ref uint size, uint headerSize);
+
+    [DllImport("user32.dll")]
+    static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
+
+    [DllImport("user32.dll")]
+    static extern bool UnregisterHotKey(nint window, int id);
+
+    readonly SessionController controller;
+    readonly ViewState viewState;
+    internal static bool MeasureLatency
+    {
+        get => SessionController.MeasureLatency;
+        set => SessionController.MeasureLatency = value;
+    }
+    readonly byte[] rawInput = new byte[4096];
+    readonly RawInput physical = new(new RawInput.SystemDevices());
+    /// Start the session when the window first shows (a Send or Speak that needed a new window).
+    readonly bool autoStart;
+    /// The arguments of the window that replaces this one after a Send or Speak (`retry`).
+    string[] nextArgs = [];
+    /// Quit from the notification-area menu: closing the window then ends the app.
+    bool quitting;
+    bool retry, resumeHistory;
+    /// `--windows-probe`: no notification-area icon.
+    readonly bool probing;
+    readonly Label status = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter };
+    Screen display = Screen.PrimaryScreen!;
+
+    /// The first-run setup of this app run (macOS `SetupState`); null for probes and `--pattern`.
+    static SetupState? setup;
+
+    public static int Run(string[] args)
+    {
+        int result = 1;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                // `--ui-snapshots <dir> --dpi-unaware` lays the windows out at 96 DPI, as on a 100% display.
+                bool unaware = args is ["--ui-snapshots", _, "--dpi-unaware"];
+                Application.SetHighDpiMode(unaware ? HighDpiMode.DpiUnaware : HighDpiMode.PerMonitorV2);
+                if (args is ["--ui-snapshots", _] || unaware)
+                {
+                    Application.EnableVisualStyles();
+                    RunSnapshots(args[1]);
+                    result = 0;
+                    return;
+                }
+                if (args.SequenceEqual(["--windows-probe"]))
+                {
+                    Application.EnableVisualStyles();
+                    RunControlProbe();
+                    result = 0;
+                    return;
+                }
+                if (args.Length is 2 or 3 && args[0] == "--rtc-loopback" &&
+                    args[1] is "--amf" or "--nvenc" && (args.Length == 2 || args[2] == "--small"))
+                {
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+                    var size = args.Length == 3 ? new Size(800, 500) : new Size(1600, 1000);
+                    Console.WriteLine(EncoderProbe.Benchmark(args[1], size, timeout.Token).GetAwaiter().GetResult());
+                    result = 0;
+                    return;
+                }
+                Application.EnableVisualStyles();
+                // Like macOS `showPanel`, the window shows the first-run setup until it is complete.
+                if (args.Length > 0 && args[0] == "--realtime" && !args.Contains("--pattern"))
+                    setup = new SetupState(SetupState.DefaultStore, requiresAccount: SessionController.RequiresAccount);
+                RealtimeHistory.Continuation? previous = null;
+                bool autoStart = false;
+                while (true)
+                {
+                    using var form = new Realtime(args, previous, autoStart: autoStart);
+                    Application.Run(form);
+                    result = form.controller.Result;
+                    if (!form.retry) break;
+                    previous = form.resumeHistory ? form.controller.Saved : null;
+                    args = form.nextArgs;
+                    autoStart = true;
+                }
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine(error.Message);
+                // Started as the app (no arguments, no console): show why it could not open.
+                if (args.SequenceEqual(["--realtime"])) MessageBox.Show(error.Message, UICore.Text("app.name"));
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        return result;
+    }
+
+    Realtime(string[] args, RealtimeHistory.Continuation? previous, bool probe = false, bool autoStart = false)
+    {
+        controller = new SessionController(args, previous, probe, Settings, this);
+        viewState = new ViewState(controller);
+        probing = probe;
+        this.autoStart = autoStart && !controller.Pattern;
+        Icon = AppIcons.Window;
+        Text = UICore.Text("app.name");
+        ClientSize = new Size(520, 160);
+        if (!controller.Pattern) ConfigureControls(previous != null);
+        else { Controls.Add(status); Shown += (_, _) => controller.Start(); }
+        FormClosing += (_, closing) =>
+        {
+            // Like the macOS menu-bar app, closing the window hides it; Quit in the
+            // notification-area menu ends the app.
+            if (!controller.Pattern && !probing && !quitting && !retry && !controller.ExitOnStop && closing.CloseReason == CloseReason.UserClosing)
+            {
+                closing.Cancel = true;
+                if (Live) CollapseComposer(); else Hide();
+                return;
+            }
+            if (!controller.Running) return;
+            closing.Cancel = true;
+            controller.RequestExit(quitting ? StopCause.Quit : StopCause.WindowClose);
+        };
+    }
+
+    sealed class SessionTimer : System.Windows.Forms.Timer, ISessionTimer { }
+
+    ISessionTimer ISessionHost.CreateTimer(int interval, Action tick)
+    {
+        var timer = new SessionTimer { Interval = interval };
+        timer.Tick += (_, _) => tick();
+        return timer;
+    }
+
+    ILatencyDisplay ISessionHost.OpenLatencyDisplay() => new LatencyMonitor();
+    void ISessionHost.Post(Action action) => BeginInvoke(action);
+    bool ISessionHost.HasFocus => ContainsFocus;
+    bool ISessionHost.InputMonitored => inputMonitored;
+    bool ISessionHost.ApplySharingPolicy() => WindowCapturePolicy.Share(this);
+    int ISessionHost.SelectedDisplay => displays.SelectedIndex;
+    void ISessionHost.SetStatus(string text) => status.Text = text;
+    void ISessionHost.RefreshComposer() => UpdateComposer();
+    void ISessionHost.RefreshSharing() => UpdateSharingStatus();
+    void ISessionHost.Collapse() => CollapseComposer();
+    void ISessionHost.PromptSent(string text)
+    {
+        if (prompt.Text == text) prompt.Clear();
+    }
+
+    void ISessionHost.DisplaySelected(int index)
+    {
+        displays.SelectedIndex = index;
+        display = Screen.FromRectangle(controller.Bounds);
+        previews?.Dispose();
+        previews = null;
+        displays.Enabled = false;
+    }
+
+    void ISessionHost.PausePending()
+    {
+        pause.Enabled = false;
+        displays.Enabled = true;
+    }
+
+    void ISessionHost.PauseAvailable() => pause.Enabled = true;
+
+    void ISessionHost.SharingPaused()
+    {
+        pause.Text = UICore.Text("windows.resume");
+        UpdateSharingStatus();
+        if (compact && pill is { Visible: false } && !probing && pill.CanShow()) pill.Present(display);
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+    }
+
+    void ISessionHost.SharingResumed()
+    {
+        pause.Text = UICore.Text("windows.pause");
+        UpdateSharingStatus();
+    }
+
+    void ISessionHost.Ended(bool exit)
+    {
+        if (exit) Close();
+        else EndSession();
+    }
+
+    protected override void WndProc(ref Message message)
+    {
+        if (message.Msg == 0x0312 && message.WParam == StopHotKey) StopAndHide(StopCause.StopShortcut);
+        if (message.Msg == 0x0312 && message.WParam == OpenHotKey) ShortcutPressed();
+        if (message.Msg == 0x00FF && PhysicalInput(message.LParam) is { } activity)
+        {
+            string outcome;
+            if (activity == RealtimeNack.Activity.Keyboard && IsEscape(out bool press))
+            {
+                outcome = "escape";
+                if (press) HandleEscape();
+            }
+            else outcome = controller.PhysicalActivity(activity);
+            TraceInput(activity, outcome);
+        }
+        else if (message.Msg == 0x00FF) TraceInput(null, null);
+        base.WndProc(ref message);
+    }
+
+    /// `SKYDIVE_TRACE` only: what the last WM_INPUT in `rawInput` came from and what it did, at most one
+    /// record per device and outcome every 100 ms (`count` folds the ones in between). Injected input
+    /// (no device: SendInput, or a touchpad's synthesized wheel or tap) is kept only for buttons and wheels;
+    /// touchpad contacts (HID digitizer reports) count like a mouse (RawInput).
+    void TraceInput(RealtimeNack.Activity? activity, string? outcome)
+    {
+        if (RealtimeTrace.Shared is not { } trace || rawHeader == 0) return;
+        uint type = BitConverter.ToUInt32(rawInput, 0);
+        nint device = IntPtr.Size == 8 ? (nint)BitConverter.ToInt64(rawInput, 8) : BitConverter.ToInt32(rawInput, 8);
+        int body = (int)rawHeader;
+        ushort buttons = type == 0 ? BitConverter.ToUInt16(rawInput, body + 4) : (ushort)0;
+        if (device == 0 && (type != 0 || buttons == 0)) return;
+        var (kind, name) = RawDevice(device, type);
+        string key = $"{device}/{type}/{buttons != 0}/{outcome}";
+        long now = Stopwatch.GetTimestamp();
+        tracedInput.TryGetValue(key, out var last);
+        if (last.At != 0 && Stopwatch.GetElapsedTime(last.At, now).TotalMilliseconds < 100)
+        {
+            tracedInput[key] = (last.At, last.Folded + 1);
+            return;
+        }
+        tracedInput[key] = (now, 0);
+        trace.Note("input", new
+        {
+            device = kind, name, activity = activity?.ToString().ToLowerInvariant(),
+            outcome = outcome ?? (device == 0 ? "ignored:injected" : "ignored:hid"),
+            count = last.Folded + 1,
+            buttonFlags = type == 0 ? buttons : (ushort?)null,
+            absolute = type == 0 ? (BitConverter.ToUInt16(rawInput, body) & 1) != 0 : (bool?)null,
+            wheel = type == 0 && (buttons & 0xC00) != 0 ? BitConverter.ToInt16(rawInput, body + 6) : (short?)null,
+            dx = type == 0 ? BitConverter.ToInt32(rawInput, body + 12) : (int?)null,
+            dy = type == 0 ? BitConverter.ToInt32(rawInput, body + 16) : (int?)null,
+            cursor = CursorOrNull() is { } at ? new[] { at.X, at.Y } : null,
+            expected = controller.ExpectedPosition is { } expected ? new[] { expected.X, expected.Y } : null
+        });
+    }
+
+    static Point? CursorOrNull()
+    {
+        try { return Desktop.CursorPosition; }
+        catch (IOException) { return null; }
+    }
+
+    readonly Dictionary<string, (long At, int Folded)> tracedInput = [];
+    readonly Dictionary<nint, (string Kind, string? Name)> rawDevices = [];
+
+    /// The device kind (`mouse`, `keyboard`, `touchpad` for a HID digitizer touch pad, `hid:page/usage`,
+    /// `injected` without a device) and its name (local paths with vendor and product ids).
+    (string Kind, string? Name) RawDevice(nint device, uint type)
+    {
+        if (device == 0) return ("injected", null);
+        if (rawDevices.TryGetValue(device, out var known)) return known;
+        string kind = type switch { 0 => "mouse", 1 => "keyboard", _ => "hid" };
+        if (type == 2 && RawInput.HidUsage(device) is var (page, usage))
+            kind = page == 0x0D && usage == 0x05 ? "touchpad" : $"hid:{page:x}/{usage:x}";
+        string? name = RawInput.DeviceName(device);
+        // A precision touchpad also reports as a mouse collection of the same HID device (`...&Col01`
+        // beside the digitizer's `...&Col02`): that mouse is the touchpad, not an external mouse.
+        if (type == 0 && Collection(name) is { } path && TouchpadPaths().Contains(path)) kind = "touchpad-mouse";
+        return rawDevices[device] = (kind, name);
+    }
+
+    static string? Collection(string? name) =>
+        name?.IndexOf("&Col", StringComparison.OrdinalIgnoreCase) is int at and > 0 ? name[..at].ToUpperInvariant() : null;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct DeviceEntry
+    {
+        public nint Device;
+        public uint Type;
+    }
+
+    [DllImport("user32.dll")]
+    static extern uint GetRawInputDeviceList([Out] DeviceEntry[]? list, ref uint count, uint size);
+
+    /// The HID paths (before `&Col`) of the touch pads attached now.
+    static HashSet<string> TouchpadPaths()
+    {
+        uint count = 0, size = (uint)Marshal.SizeOf<DeviceEntry>();
+        if (GetRawInputDeviceList(null, ref count, size) != 0 || count is 0 or > 1024) return [];
+        var list = new DeviceEntry[count];
+        if (GetRawInputDeviceList(list, ref count, size) == uint.MaxValue) return [];
+        return list.Take((int)count).Where(entry => entry.Type == 2 && RawInput.HidUsage(entry.Device) is (0x0D, 0x05))
+            .Select(entry => Collection(RawInput.DeviceName(entry.Device))).OfType<string>().ToHashSet();
+    }
+
+    /// The NACK activity of a WM_INPUT from a physical device (`RawInput`): injected input (SendInput,
+    /// so the model's own actions) has no device handle; touchpad contacts count by their HID reports.
+    RealtimeNack.Activity? PhysicalInput(nint input)
+    {
+        const uint Input = 0x10000003;
+        uint headerSize = (uint)(8 + 2 * IntPtr.Size), size = (uint)rawInput.Length;
+        rawHeader = 0;
+        if (GetRawInputData(input, Input, rawInput, ref size, headerSize) is 0 or uint.MaxValue) return null;
+        rawHeader = headerSize;
+        return physical.Classify(rawInput.AsSpan(0, (int)size), (int)headerSize, Stopwatch.GetTimestamp());
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            pill?.Dispose();
+            composerTips.Dispose();
+            previews?.Dispose();
+            controller.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}

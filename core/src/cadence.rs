@@ -2,7 +2,7 @@
 //!
 //! Capture callbacks may run slightly early (`allow_early`), timer retries wait
 //! strictly. `delay` returns 0 to let a frame through, otherwise the seconds to
-//! wait. The arithmetic mirrors the earlier C core expression for expression,
+//! wait. The arithmetic mirrors the original C core expression for expression,
 //! so results are bit-identical (checked by `tests/reference.rs`).
 
 /// Same layout as `SkydiveVideoCadence` in `include/SkydiveCore.h`.
@@ -16,7 +16,7 @@ pub struct VideoCadence {
 }
 
 // `Swift.max`, deliberately not `f64::max`, whose NaN handling differs from the
-// C core's `first < second ? second : first`. The two differ only for a
+// C original's `first < second ? second : first`. The two differ only for a
 // tie between 0.0 and -0.0, and every use adds a positive interval or divides
 // a positive constant by at least 1, so the results are the same.
 use crate::swift_math::max;

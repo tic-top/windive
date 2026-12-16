@@ -3,7 +3,7 @@
 Language-neutral checks for `core/src/ui/` (string catalog, setup steps,
 composer controls, composer menu, settings, notices), replayed by
 `cargo test` (`tests/ui_fixtures.rs`), the macOS app (`--mac-probe`, through
-`UICore.probeFixtures`) and `Tests/WindowsUI`.
+`UICore.probeFixtures`) and `tests/WindowsUI`.
 
 A fixture is `{name, source, steps}`. A step is `{on?, request, expect?}`:
 `on` names a handle (created on first use; absent for stateless ops),
@@ -22,5 +22,3 @@ same response.
 | `settings.json` | macOS and Windows rows, titles, help, launch defaults from arguments, change effects |
 | `stop.json` | the Esc-twice stop (within one second, repeats and injected keys filtered by the host) |
 | `copy.json` | texts and placeholders, command failure notices, `session.closed` notices, the catalog |
-
-The texts are the macOS client's; `core/UI-DIVERGENCES.md` lists where Windows differs.

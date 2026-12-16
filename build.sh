@@ -2,19 +2,57 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-core/build-apple.sh
-node scripts/architecture-check.mjs
-build_args=(--configuration release --arch arm64 --arch x86_64)
+if [[ -n ${WINDIVE_MAC_OUTPUT:-} ]]; then
+    export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/builder"
+fi
+version=${WINDIVE_VERSION:-0.2.0}
+build=${WINDIVE_BUILD:-2}
+public_key=$(cat updates/macos-public.txt)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $build =~ ^[1-9][0-9]*$ ]] || { echo 'Expected WINDIVE_VERSION=x.y.z and a positive WINDIVE_BUILD' >&2; exit 1; }
+[[ $public_key =~ ^[A-Za-z0-9+/]{43}=$ ]] || { echo 'Invalid Sparkle public key in updates/macos-public.txt' >&2; exit 1; }
+sign=(codesign --force --sign "${WINDIVE_MAC_IDENTITY:--}")
+if [[ -n ${WINDIVE_MAC_IDENTITY:-} ]]; then sign+=(--options runtime --timestamp); fi
+if [[ -d .build/artifacts/webrtc-xcframework/LiveKitWebRTC/LiveKitWebRTC.xcframework && -d .build/artifacts/sparkle/Sparkle/Sparkle.xcframework ]]; then
+    core/build-apple.sh
+else
+    swift package --disable-automatic-resolution resolve &
+    dependencies=$!
+    core/build-apple.sh || { wait "$dependencies" || true; exit 1; }
+    wait "$dependencies"
+fi
+node tools/architecture-check.mjs
+build_args=(--configuration release --arch arm64 --arch x86_64 --disable-automatic-resolution)
+if [[ -n ${WINDIVE_MAC_OUTPUT:-} ]]; then
+    build_args+=(-Xswiftc -DWINDIVE_DISTRIBUTION)
+fi
 swift build "${build_args[@]}"
 bin_path=$(swift build "${build_args[@]}" --show-bin-path)
-app="$PWD/dist/OpenSkydive.app"
+app="${WINDIVE_MAC_OUTPUT:-$PWD/dist}/OpenSkydive.app"
 
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
 install -m 644 Brand/SkydiveAppIcon.icns "$app/Contents/Resources/"
+install -m 644 LICENSE "$app/Contents/Resources/Windive-LICENSE.txt"
+install -m 644 .build/artifacts/webrtc-xcframework/LiveKitWebRTC/LiveKitWebRTC.xcframework/LICENSE "$app/Contents/Resources/WebRTC-LICENSE.txt"
+install -m 644 .build/checkouts/webrtc-xcframework/LICENSE "$app/Contents/Resources/LiveKit-LICENSE.txt"
 install -m 755 "$bin_path/OpenSkydive" "$app/Contents/MacOS/OpenSkydive"
 fixture="$app/Contents/Helpers/CaptureBackdrop.app"
 mkdir -p "$fixture/Contents/MacOS"
 install -m 755 "$bin_path/CaptureBackdrop" "$fixture/Contents/MacOS/CaptureBackdrop"
+if [[ -n ${WINDIVE_MAC_OUTPUT:-} ]]; then
+    for binary in "$app/Contents/MacOS/OpenSkydive" "$fixture/Contents/MacOS/CaptureBackdrop"; do
+        strip -S "$binary"
+        if LC_ALL=C grep -aFq "$HOME/" "$binary"; then
+            echo 'Local home path remains in release binary.' >&2
+            exit 1
+        fi
+    done
+fi
+for binary in "$app/Contents/MacOS/OpenSkydive" "$fixture/Contents/MacOS/CaptureBackdrop"; do
+    paths=$(otool -arch all -l "$binary" | sed -n 's/^ *path \(.*\.xctoolchain\/usr\/lib\/swift[^ ]*\) (offset .*/\1/p' | sort -u)
+    while IFS= read -r path; do
+        if [[ -n $path ]]; then install_name_tool -delete_rpath "$path" "$binary"; fi
+    done <<< "$paths"
+done
 cat > "$fixture/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -24,14 +62,18 @@ cat > "$fixture/Contents/Info.plist" <<'PLIST'
     <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-codesign --force --sign - "$fixture"
+"${sign[@]}" "$fixture"
 for architecture in arm64 x86_64; do
     lipo "$app/Contents/MacOS/OpenSkydive" -verify_arch "$architecture"
     lipo "$fixture/Contents/MacOS/CaptureBackdrop" -verify_arch "$architecture"
 done
 framework="$PWD/.build/artifacts/webrtc-xcframework/LiveKitWebRTC/LiveKitWebRTC.xcframework/macos-arm64_x86_64/LiveKitWebRTC.framework"
 ditto "$framework" "$app/Contents/Frameworks/LiveKitWebRTC.framework"
-cat > "$app/Contents/Info.plist" <<'PLIST'
+sparkle="$PWD/.build/artifacts/sparkle/Sparkle"
+embedded="$app/Contents/Frameworks/Sparkle.framework"
+ditto "$sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" "$embedded"
+install -m 644 "$sparkle/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE.txt"
+cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -41,14 +83,29 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleName</key><string>OpenSkydive</string>
     <key>CFBundleIconFile</key><string>SkydiveAppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.2.0</string>
-    <key>CFBundleVersion</key><string>2</string>
+    <key>CFBundleShortVersionString</key><string>$version</string>
+    <key>CFBundleVersion</key><string>$build</string>
+    <key>SUFeedURL</key><string>https://github.com/tic-top/windive/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key><string>$public_key</string>
+    <key>SURequireSignedFeed</key><true/>
+    <key>SURequireFeedBundleIdentifier</key><true/>
+    <key>SUVerifyUpdateBeforeExtraction</key><true/>
+    <key>SUAllowsKeyRotationBeforeExtraction</key><false/>
+    <key>SUAllowsPackageUpdates</key><false/>
+    <key>SUEnableAutomaticChecks</key><true/>
+    <key>SUAutomaticallyUpdate</key><true/>
+    <key>SUScheduledCheckInterval</key><integer>21600</integer>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>Share your voice with Skydive when you turn on the microphone.</string>
 </dict>
 </plist>
 PLIST
-codesign --force --sign - "$app/Contents/Frameworks/LiveKitWebRTC.framework"
-codesign --force --sign - "$app"
+for component in "$embedded"/Versions/Current/{XPCServices/*.xpc,Autoupdate,Updater.app}; do
+    "${sign[@]}" "$component"
+done
+"${sign[@]}" "$embedded"
+"${sign[@]}" "$app/Contents/Frameworks/LiveKitWebRTC.framework"
+"${sign[@]}" "$app"
+codesign --verify --deep --strict "$app"
 printf '%s\n' "$app"

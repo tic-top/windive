@@ -1,6 +1,6 @@
 {
  "name": "confirmation",
- "source": "RealtimeConfirmation.probe (Sources/OpenSkydive/RealtimeConfirmation.swift:297)",
+ "source": "Synthetic desktop client fixtures",
  "steps": [
   {
    "request": {

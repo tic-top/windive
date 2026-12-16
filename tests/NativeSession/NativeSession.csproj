@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <Import Project="../../clients/windows/NativePeer.props" />
+  <ItemGroup>
+    <Compile Include="../../clients/windows/Capture/RealtimeInspection.cs;../../clients/windows/Capture/NativeVideo.cs" />
+    <Compile Include="../../clients/windows/Core/DisplayCore.cs" />
+    <Compile Include="../../clients/windows/Transport/NativePeer.cs;../../clients/windows/Transport/NativeAudio*.cs" />
+    <Compile Include="../../clients/windows/Input/NativeCommands*.cs" />
+    <Compile Include="../../clients/windows/Probes/NativeDecoder.cs;../../clients/windows/Probes/NativeTest.cs" />
+  </ItemGroup>
+  <Import Project="../SessionCore.targets" />
+</Project>

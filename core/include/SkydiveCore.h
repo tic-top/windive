@@ -66,7 +66,7 @@ char *skydive_application_call(SkydiveApplication *handle, const char *request);
 /* ---- Session info, offer and NACK (core/src/session_api.rs) ----
  * Same conventions as the history calls: one JSON request {"op": ...} per
  * call, reply {"ok": ...} or {"error": name}, freed with skydive_string_free.
- * skydive_session_call takes NULL for the stateless ops (offer, totals).
+ * skydive_session_call takes NULL for the stateless ops (offer, totals, account, login).
  * NACK times are integer nanoseconds relative to the capture origin. */
 typedef struct SkydiveSession SkydiveSession;
 SkydiveSession *skydive_session_new(void);

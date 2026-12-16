@@ -72,20 +72,30 @@ fn every_id_the_clients_name_exists() {
         r#""((?:app|status|setup|composer|menu|settings|confirm|notice|failure|windows)\.[A-Za-z.]+)""#,
     )
     .unwrap();
-    let mut seen = 0;
-    for (directory, extension) in [("Sources/OpenSkydive", "swift"), ("Windows", "cs")] {
-        for entry in fs::read_dir(root.join(directory)).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_none_or(|ext| ext != extension) {
-                continue;
-            }
-            let source = fs::read_to_string(&path).unwrap();
-            for capture in pattern.captures_iter(&source) {
-                let id = &capture[1];
-                assert!(copy::lookup(id).is_some(), "{}: no catalog text {id}", path.display());
-                seen += 1;
+    let mut total = 0;
+    for (directory, extension) in [("clients/macos", "swift"), ("clients/windows", "cs")] {
+        let mut seen = 0;
+        let mut pending = vec![root.join(directory)];
+        while let Some(folder) = pending.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let entry = entry.unwrap();
+                let path = entry.path();
+                if entry.file_type().unwrap().is_dir() {
+                    if !matches!(entry.file_name().to_str(), Some("bin" | "obj")) {
+                        pending.push(path);
+                    }
+                } else if path.extension().is_some_and(|ext| ext == extension) {
+                    let source = fs::read_to_string(&path).unwrap();
+                    for capture in pattern.captures_iter(&source) {
+                        let id = &capture[1];
+                        assert!(copy::lookup(id).is_some(), "{}: no catalog text {id}", path.display());
+                        seen += 1;
+                    }
+                }
             }
         }
+        assert!(seen > 0, "no catalog references found in {directory}");
+        total += seen;
     }
-    assert!(seen >= 95, "only {seen} catalog references found");
+    assert!(total >= 95, "only {total} catalog references found");
 }

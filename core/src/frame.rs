@@ -24,7 +24,7 @@ const fn sei_capacity(payload: usize) -> usize {
 ///
 /// Panics if `output` is shorter than `sei_capacity(payload.len())`. That
 /// single check up front lets the per-byte writes skip bounds checks, which
-/// keeps this as fast as the earlier C core.
+/// keeps this as fast as the original C.
 fn write_sei(output: &mut [u8], identifier: &[u8; 6], payload: &[u8]) -> usize {
     assert!(payload.len() <= 64 && output.len() >= sei_capacity(payload.len()));
     let head = [0, 0, 0, 1, 6, 5, (16 + payload.len()) as u8];

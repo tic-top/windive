@@ -2,7 +2,7 @@
 #![allow(clippy::redundant_closure)]
 
 //! Replays tests/fixtures/session and tests/fixtures/nack (format in
-//! tests/fixtures/session/README.md) and ../Tests/SessionEvents.json through
+//! tests/fixtures/session/README.md) and ../tests/SessionEvents.json through
 //! the C ABI, the same way the Swift probe and the .NET tests do.
 
 use std::collections::HashMap;
@@ -17,6 +17,7 @@ use SkydiveCore::ffi_session::{
     skydive_session_free, skydive_session_new,
 };
 use SkydiveCore::history::fixture::same;
+use SkydiveCore::ui::copy;
 use serde_json::{Value, json};
 
 fn invoke(request: &Value, call: impl FnOnce(*const c_char) -> *mut c_char) -> Value {
@@ -91,6 +92,15 @@ fn replay(kind: &str) -> usize {
                     .map_or(std::ptr::null_mut(), |h| *nacks.entry(h.into()).or_insert_with(|| skydive_nack_new()));
                 invoke(request, |text| unsafe { skydive_nack_call(handle, text) })
             };
+            if request["op"] == "login"
+                && let Some(error) = found["error"].as_str()
+            {
+                let id = format!("notice.{error}");
+                assert!(
+                    copy::CLIENT_ERRORS.contains(&id.as_str()) && copy::lookup(&id).is_some(),
+                    "add {id} to copy.rs"
+                );
+            }
             assert!(
                 same(&found, &step["response"]),
                 "{kind}/{name} step {index}:\n  got      {found}\n  expected {}",
@@ -117,7 +127,7 @@ fn nack_fixtures() {
 /// The row format both clients already replayed before the core existed.
 #[test]
 fn shared_session_events() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../Tests/SessionEvents.json");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/SessionEvents.json");
     let rows: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
     let handle = skydive_session_new();
     for (index, row) in rows.as_array().unwrap().iter().enumerate() {

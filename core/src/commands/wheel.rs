@@ -8,8 +8,8 @@
 //!
 //! A line is not a fixed height on Windows. The core uses Chromium's
 //! (100 / 3 DIPs, so 100 DIPs per notch at the default 3 lines; Edge and
-//! Chrome are where the model scrolls most), and DIPs are points. The macOS
-//! client has no Windows conversion to compare with.
+//! Chrome are where the model scrolls most), and DIPs are points. The original
+//! Mac client has no Windows conversion to compare with.
 //! Deltas need not be multiples of 120 (high-resolution wheels send less);
 //! the fraction a whole delta cannot carry is passed back and added to the
 //! next scroll on the same axis, so a run of small scrolls adds up.

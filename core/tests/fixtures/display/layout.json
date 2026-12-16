@@ -1,4 +1,4 @@
-{"name": "layout", "source": "MultiDisplayLayout offline regression vectors (Swift self test; src/display/mod.rs layout_vectors) and the Windows composed frame of Tests/WindowsInspection",
+{"name": "layout", "source": "Synthetic desktop client fixtures",
  "steps": [
   {"request": {"op": "layout", "active": [640, 400], "activeBounds": [-1440, -150, 1440, 900], "displays": [[-1440, -150, 1440, 900], [0, 0, 900, 1600]]}, "expect": {"ok": {"width": 752, "height": 400, "activeWidth": 640, "activeHeight": 400, "strip": 112, "bottom": false, "tiles": [[646, 25, 100, 63], [668, 118, 56, 100]]}}},
   {"request": {"op": "layout", "active": [720, 1280], "activeBounds": [0, 0, 900, 1600], "displays": [[-1440, -150, 1440, 900], [0, 0, 900, 1600]]}, "expect": {"ok": {"width": 720, "height": 1392, "activeWidth": 720, "activeHeight": 1280, "strip": 112, "bottom": true, "tiles": [[6, 1305, 100, 63], [140, 1286, 56, 100]]}}},

@@ -1,7 +1,8 @@
 //! Keys the model names with Mac semantics, turned into what each platform
-//! should press. The model is trained on a Mac client (`press`/`hotkey`/`hold`
-//! read `key`, `name` or `character`; symbolic hotkeys resolve through the
-//! system shortcut table), so on Windows the same intent needs other keys: ⌘C is Ctrl+C, ⌘Tab is
+//! should press. The model is trained on the original Mac client
+//! (macOS baseline: `press`/`hotkey`/`hold` read `key`, `name` or
+//! `character`; symbolic hotkeys resolve through the system shortcut table),
+//! so on Windows the same intent needs other keys: ⌘C is Ctrl+C, ⌘Tab is
 //! Alt+Tab, ⌘← is Home. Every row is in `core/KEYMAP.md` and in
 //! `tests/fixtures/commands/keymap.json`.
 //!

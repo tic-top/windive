@@ -1,6 +1,6 @@
 {
  "name": "actions",
- "source": "Tests/NativeCommands Mapping vectors, Tests/BrowserBaseline/commands-test.mjs, RealtimeInputProbe.swift (checkKeyboard, checkTiming), RealtimeCommands.swift key/coordinate; held-key rules and the 5 s release (releaseTimeout, OpenSkydiveApp.swift): RealtimeInput.execute (RealtimeCommands.swift), core/src/commands/held.rs; wheel delta: core/src/commands/wheel.rs",
+ "source": "Synthetic desktop client fixtures",
  "steps": [
   {
    "request": {

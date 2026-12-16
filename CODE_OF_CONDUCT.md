@@ -1,5 +1,7 @@
 # Contributor Covenant Code of Conduct
 
+请尊重每一位参与者，保护他人隐私。如遇骚扰或滥用，请通过相关评论的举报菜单联系维护者或 GitHub，不要公开个人信息。
+
 ## Our Pledge
 
 We as members, contributors, and leaders pledge to make participation in our
@@ -58,12 +60,10 @@ representative at an online or offline event.
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement by opening an
-issue in this repository, or, for anything that should not be public, by using
-GitHub private vulnerability reporting
-("Report a vulnerability" under the repository's **Security** tab).
-All complaints will be reviewed and investigated promptly and fairly.
+To report abusive or harassing behavior, use the reporting menu on the
+relevant GitHub comment or post. Select **Report to repository admins** if
+available, or report the content to GitHub. Do not publish private details in
+an issue. For security issues in the software, see [SECURITY.md](SECURITY.md).
 
 All community leaders are obligated to respect the privacy and security of the
 reporter of any incident.

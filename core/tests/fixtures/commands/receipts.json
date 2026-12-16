@@ -1,6 +1,6 @@
 {
  "name": "receipts",
- "source": "RealtimeReceipts.probe (Sources/OpenSkydive/RealtimeEvents.swift:301)",
+ "source": "Synthetic desktop client fixtures",
  "steps": [
   {
    "on": "s",

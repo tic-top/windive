@@ -1,6 +1,6 @@
 {
  "name": "offer",
- "source": "RealtimeSessionInfo.swift offer; MacSessionProbe.swift checkOffer; Windows/RealtimeSessionInfo.cs Offer",
+ "source": "realtime-sd.md:35-60 (Mac offer); MacSessionProbe.swift checkOffer; Windows/RealtimeSessionInfo.cs Offer",
  "steps": [
   {
    "handle": null,

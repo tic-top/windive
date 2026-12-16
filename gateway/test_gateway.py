@@ -21,8 +21,9 @@ def fixture(name):
 
 
 class ProtocolTests(unittest.IsolatedAsyncioTestCase):
+    @unittest.skipUnless((ROOT / "tests/replay/fixtures/official-pattern-1").is_dir(), "Optional reference recording not distributed")
     def test_replay_capture_times(self):
-        folder = ROOT / "replay/fixtures/official-pattern-1"
+        folder = ROOT / "tests/replay/fixtures/official-pattern-1"
         video = (folder / "video.h264").read_bytes()
         codec = CodecContext.create("h264", "r")
         expected, actual = [], []

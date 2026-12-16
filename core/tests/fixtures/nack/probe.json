@@ -1,6 +1,6 @@
 {
  "name": "probe",
- "source": "Sources/OpenSkydive/RealtimeNack.swift probe() before batch 4",
+ "source": "Synthetic desktop client fixtures",
  "steps": [
   {
    "handle": "n",

@@ -1,6 +1,6 @@
 {
  "name": "keymap",
- "source": "core/KEYMAP.md (coordinator baseline for Windows equivalents); Desktop.swift shortcut/keyCodes; RealtimeCommands.swift (press/hotkey/hold read key, name or character)",
+ "source": "Synthetic desktop client fixtures",
  "steps": [
   {
    "request": {

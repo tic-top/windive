@@ -1,6 +1,6 @@
 {
   "name": "Commands allowed at the approved target",
-  "source": "MacSessionProbe.checkReviewedTarget and Tests/NativeCommands target binding",
+  "source": "Synthetic desktop client fixtures",
   "steps": [
     {
       "request": {"op":"reviewPermits", "targetX":480, "targetY":337, "atTarget":false,

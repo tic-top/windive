@@ -6,7 +6,8 @@
 //! the activity label, the window index and the token totals, and answers
 //! undeclared tool calls. [`offer`] builds the `POST /realtime/sd` body.
 //!
-//! Behaviour follows the Swift client; see SESSION-DIVERGENCES.md.
+//! Behaviour follows the original where documented
+//! and the Swift client otherwise; see SESSION-DIVERGENCES.md.
 
 use std::collections::HashSet;
 
@@ -155,7 +156,7 @@ impl SessionInfo {
             Some("computer.label.updated") => {
                 let id = id("label_id")?;
                 // A missing or non-string title leaves the label alone
-                // (absent is not the empty string).
+                // (macOS baseline: absent is not the empty string).
                 if let Some(title) = event.get("title").and_then(Value::as_str) {
                     let trimmed = title.trim();
                     if trimmed.is_empty() && self.last_label_id.as_deref() != Some(id.as_str()) {

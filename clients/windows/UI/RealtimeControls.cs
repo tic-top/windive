@@ -1,0 +1,512 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+// The control window follows the macOS composer's flow and copy: the task field
+// and its buttons come from the core's composer view (Send, Speak, Stop, voice controls), tasks,
+// canvases, the checkpoint and recent prompts are in the same right-click menu, the options are
+// in Settings, the first-run setup shows before it, the notification-area icon has the macOS
+// status menu, closing hides the window, and Esc twice or Ctrl+Shift+. stops (macOS ⇧⌘.).
+// Display selection and Pause are Windows-only.
+sealed partial class Realtime
+{
+    readonly ComboBox displays = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
+    readonly Button share = new ComposerButton("send") { Text = UICore.Text("composer.send"), Visible = false };
+    readonly Button speak = new ComposerButton("mic") { Text = UICore.Text("composer.speak") };
+    readonly Button cancelVoice = new ComposerButton("close") { Text = UICore.Text("composer.cancelVoice"), Visible = false };
+    readonly Button resumeVoice = new ComposerButton("resume") { Text = UICore.Text("composer.resumeVoice"), Visible = false };
+    readonly Button disconnectVoice = new ComposerButton("wave") { Text = UICore.Text("composer.disconnectVoice"), Visible = false };
+    readonly ProgressBar progress = new() { Style = ProgressBarStyle.Marquee, Width = 80, Height = 18, Visible = false };
+    readonly Button pause = new ComposerButton("pause") { Text = UICore.Text("windows.pause"), Visible = false };
+    readonly Button stop = new ComposerButton("stop") { Text = UICore.Text("composer.stop"), Visible = false };
+    readonly TextBox prompt = new() { Dock = DockStyle.Fill, MaxLength = 16384 };
+    readonly ContextMenuStrip menu = new();
+    readonly NotifyIcon tray = new() { Icon = AppIcons.Tray };
+    bool voiceCoach, escapeDown, inputMonitored;
+    uint rawHeader;
+    CommandPreviews? previews;
+    SkydiveSetup? setupWindow;
+    /// The buttons the last composer view shows (the probe reads it; `Visible` needs a shown window).
+    IReadOnlyList<Control> composerShown = [];
+
+    /// The settings of this app run (macOS keeps them on `ViewState`), shared by every session window.
+    static RunSettings? runSettings;
+    static RunSettings Settings => runSettings ??= new RunSettings(Environment.GetCommandLineArgs().Skip(1));
+    static SettingsForm? settingsWindow;
+    /// The last physical Esc press (core `escape`).
+    static double? lastEscape;
+    static readonly nint StopHotKey = 0x4F53, OpenHotKey = 0x4F4F;
+
+    bool Live => viewState.Live;
+    bool Working => viewState.Working;
+
+    void ConfigureControls(bool restoring)
+    {
+        BuildFloatingComposer();
+        status.Text = viewState.Consent(restoring);
+        prompt.Text = controller.InitialTask;
+        AcceptButton = share;
+        // macOS `.contextMenu` on the composer.
+        ContextMenuStrip = status.ContextMenuStrip = menu;
+        menu.Opening += (_, opening) => opening.Cancel = !BuildMenu();
+        var screens = controller.Displays;
+        for (int index = 0; index < screens.Length; ++index)
+        {
+            var screen = screens[index];
+            displays.Items.Add(UICore.Text(screen.Primary ? "windows.display.primary" : "windows.display", new()
+                { ["number"] = index + 1, ["width"] = screen.Bounds.Width, ["height"] = screen.Bounds.Height }));
+        }
+        displays.SelectedIndex = 0;
+        prompt.TextChanged += (_, _) => UpdateComposer();
+        share.Click += (_, _) => Submit();
+        speak.Click += (_, _) => Speak();
+        cancelVoice.Click += (_, _) => controller.Interrupt(StopCause.VoiceDisconnect);
+        disconnectVoice.Click += (_, _) => controller.Interrupt(StopCause.VoiceDisconnect);
+        resumeVoice.Click += (_, _) => controller.ResumeVoice();
+        stop.Click += (_, _) => controller.StopPressed();
+        pause.Click += (_, _) => controller.TogglePause();
+        // The submission fence tests composerFocused.
+        // Composer.swift binds this to the editor, not activation of its host window.
+        void FocusChanged(object? sender, EventArgs e) =>
+            SetComposerFocus(prompt.Focused, Visible, WindowState);
+        prompt.GotFocus += FocusChanged;
+        prompt.LostFocus += FocusChanged;
+        VisibleChanged += FocusChanged;
+        Resize += FocusChanged;
+        Settings.Changed += SettingChanged;
+        Disposed += (_, _) => Settings.Changed -= SettingChanged;
+        Shown += (_, _) =>
+        {
+            if (setup is { Complete: false }) ShowSetup();
+            else if (autoStart) Begin(controller.Voice);
+            else if (!probing) prompt.Focus();
+        };
+        ConfigureTray();
+        floatingReady = true;
+        UpdateComposer();
+    }
+
+    /// Raw input (user interruption and the Esc-twice stop), the Ctrl+Shift+. stop key (⇧⌘. through
+    /// the keymap, cmd → ctrl, core/KEYMAP.md) and the Ctrl+Alt+Space open key (macOS ⌃Space; Ctrl+Space
+    /// switches the input method, UI-DIVERGENCES.md). Probes and `--pattern` listen to none of them.
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (controller.Pattern || probing) return;
+        Device[] devices = [new() { Page = 1, Usage = 6, Flags = 0x100, Window = Handle },
+                            new() { Page = 1, Usage = 2, Flags = 0x100, Window = Handle }];
+        inputMonitored = RegisterRawInputDevices(devices, 2, (uint)Marshal.SizeOf<Device>());
+        // Touchpad contacts (HID digitizer, touch pad): a precision touchpad's scrolls and taps reach apps
+        // without a device handle, so its reports are its input (RawInput). Without a touchpad nothing comes.
+        bool touchpad = RegisterRawInputDevices([new() { Page = 0x0D, Usage = 0x05, Flags = 0x100, Window = Handle }], 1,
+            (uint)Marshal.SizeOf<Device>());
+        RealtimeTrace.Shared?.Note("input_monitor", new { mouseAndKeyboard = inputMonitored, touchpad });
+        // MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_OEM_PERIOD. Like macOS, a key taken by another app is not an error.
+        RegisterHotKey(Handle, (int)StopHotKey, 0x2 | 0x4 | 0x4000, 0xBE);
+        // MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE.
+        RegisterHotKey(Handle, (int)OpenHotKey, 0x2 | 0x1 | 0x4000, 0x20);
+    }
+
+    /// macOS `shortcutPressed`: on the setup's shortcut step it moves the setup on, otherwise it opens.
+    void ShortcutPressed()
+    {
+        if (setup is { View.Step: "shortcut" } && setupWindow is { Visible: true }) setup.Send("shortcut");
+        else ShowPanel();
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        if (!controller.Pattern && !probing)
+        {
+            UnregisterHotKey(Handle, (int)StopHotKey);
+            UnregisterHotKey(Handle, (int)OpenHotKey);
+        }
+        base.OnHandleDestroyed(e);
+    }
+
+    /// Whether the keyboard raw input in `rawInput` is Esc; `press` for a key-down that is not a repeat.
+    bool IsEscape(out bool press)
+    {
+        press = false;
+        if (BitConverter.ToUInt16(rawInput, (int)rawHeader + 6) != 0x1B) return false;
+        bool down = BitConverter.ToUInt32(rawInput, (int)rawHeader + 8) is 0x100 or 0x104;
+        press = down && !escapeDown;
+        escapeDown = down;
+        return true;
+    }
+
+    /// macOS `handleEscape`: Esc closes the setup window (its own key handler); otherwise the
+    /// second Esc within a second stops and hides while the window shows or a session runs.
+    void HandleEscape()
+    {
+        if (setupWindow is { IsDisposed: false } && ActiveForm == setupWindow) return;
+        var press = UICore.Escape(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency, lastEscape);
+        lastEscape = press.Previous;
+        if (press.Stop && (Visible && WindowState != FormWindowState.Minimized || compact || Working)) StopAndHide(StopCause.StopShortcut);
+    }
+
+    /// macOS `stopAndHide`.
+    void StopAndHide(StopCause source)
+    {
+        LeaveCompact();
+        if (Live) controller.Interrupt(source);
+        Hide();
+    }
+
+    void Submit()
+    {
+        string text = prompt.Text.Trim();
+        if (text.Length == 0) return;
+        if (controller.CanSubmit)
+        {
+            if (!controller.Submit(text)) return;
+            prompt.Clear();
+            CollapseComposer();
+            if (viewState.Paused) _ = controller.ResumeWhenReleased();
+            UpdateComposer();
+            return;
+        }
+        if (controller.Running) return;
+        Begin(false);
+    }
+
+    /// The composer's microphone (macOS `activateMicrophone` and `toggleVoice`).
+    void Speak()
+    {
+        if (controller.SignalError is { } signalError) { status.Text = signalError; return; }
+        if (setup is { View.Step: "microphone" })
+        {
+            if (!setup.RequestMicrophone()) return;
+            setup.Send("microphoneAllowed");
+        }
+        if (controller.Running) return;
+        if (!SetupState.MicrophoneAllowed())
+        {
+            status.Text = UICore.Text("windows.microphone.denied");
+            return;
+        }
+        Begin(true);
+    }
+
+    /// Starts a realtime session in this window, or in a new one when this one already ran (`Restart`).
+    void Begin(bool voiceSession)
+    {
+        if (Live) return;
+        if (controller.SignalError is { } signalError) { status.Text = signalError; return; }
+        if (controller.Stopping)
+        {
+            Restart(voiceSession);
+            return;
+        }
+        if (!voiceSession && string.IsNullOrWhiteSpace(prompt.Text)) return;
+        try { controller.Begin(voiceSession, prompt.Text); }
+        catch (Exception error) { status.Text = error.Message; }
+    }
+
+    void SetComposerFocus(bool editorFocused, bool visible, FormWindowState state)
+    {
+        bool focused = editorFocused && visible && state != FormWindowState.Minimized;
+        if (!Disposing && !IsDisposed) controller.SetComposerFocus(focused);
+    }
+
+    void SettingChanged(string id, string effect)
+    {
+        if (IsDisposed) return;
+        if (effect == "restartSession" && Live) controller.Interrupt(StopCause.SettingsChange);
+        if (id == "rememberPrompts" && !Settings.RememberPrompts) ClearPrompts();
+        UpdateComposer();
+    }
+
+    /// macOS `SessionController.clearPrompts`.
+    void ClearPrompts()
+    {
+        controller.ClearPrompts();
+        if (!controller.Running) prompt.Clear();
+        UpdateComposer();
+    }
+
+    static void ShowSettings()
+    {
+        if (settingsWindow is { IsDisposed: false })
+        {
+            settingsWindow.Activate();
+            return;
+        }
+        settingsWindow = new SettingsForm(Settings);
+        settingsWindow.Show();
+    }
+
+    // First-run setup (macOS showSetup, closeSetup, onStepChanged)
+
+    void ShowSetup()
+    {
+        if (setup == null) return;
+        if (setupWindow is not { IsDisposed: false })
+        {
+            var window = setupWindow = new SkydiveSetup(setup);
+            setup.StepChanged += SetupStepChanged;
+            window.FormClosed += (_, _) =>
+            {
+                setup.StepChanged -= SetupStepChanged;
+                if (setupWindow != window) return;
+                setupWindow = null;
+                voiceCoach = false;
+                if (!setup.Complete && !Working) Hide();
+                UpdateComposer();
+            };
+        }
+        voiceCoach = setup.View.VoiceCoach;
+        if (voiceCoach) ShowWindow(false);
+        else if (!Working) Hide();
+        UpdateComposer();
+        setupWindow.Show();
+        setupWindow.Activate();
+        if (setup.View.Step == "account") _ = setup.CheckAccount();
+    }
+
+    void SetupStepChanged()
+    {
+        if (setup is not { Complete: true })
+        {
+            ShowSetup();
+            return;
+        }
+        voiceCoach = false;
+        setupWindow?.Close();
+        ShowWindow();
+    }
+
+    /// macOS `showPanel`: the setup until it is complete, then the window.
+    void ShowPanel()
+    {
+        if (setup is { Complete: false }) ShowSetup();
+        else ShowWindow();
+    }
+
+    /// The notification-area icon with the macOS status menu (OpenSkydiveApp.swift `statusMenu`).
+    void ConfigureTray()
+    {
+        tray.Text = UICore.Text("app.name");
+        var items = new ContextMenuStrip();
+        items.Items.Add(UICore.Text("status.open"), null, (_, _) => ShowPanel());
+        items.Items.Add(UICore.Text("status.stop"), null, (_, _) => StopAndHide(StopCause.TrayStop));
+        items.Items.Add(UICore.Text("status.settings"), null, (_, _) => ShowSettings());
+        if (!probing && !controller.Pattern) AppUpdater.Attach(this, items, tray, () => controller.Running, Quit);
+        items.Items.Add(UICore.Text("status.quit"), null, (_, _) => Quit());
+        tray.ContextMenuStrip = items;
+        // macOS `statusPressed`: the setup until complete, stop while working, otherwise show or hide.
+        tray.MouseClick += (_, click) =>
+        {
+            if (click.Button != MouseButtons.Left) return;
+            if (setup is { Complete: false }) ShowPanel();
+            else if (Working) StopAndHide(StopCause.TrayStop);
+            else if (Visible && WindowState != FormWindowState.Minimized && ContainsFocus)
+            {
+                if (controller.Voice && Live) CollapseComposer();
+                else Hide();
+            }
+            else ShowPanel();
+        };
+        tray.Visible = !probing && !controller.Pattern;
+        Disposed += (_, _) =>
+        {
+            tray.Visible = false;
+            tray.Dispose();
+            items.Dispose();
+        };
+    }
+
+    /// macOS Quit (`NSApp.terminate`): ends the session and the app.
+    void Quit()
+    {
+        quitting = true;
+        setupWindow?.Close();
+        settingsWindow?.Close();
+        Close();
+    }
+
+    void ShowWindow(bool focus = true)
+    {
+        LeaveCompact();
+        passive = !focus;
+        try { if (!Visible) Show(); }
+        finally { passive = false; }
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        if (!focus) return;
+        Activate();
+        prompt.Focus();
+    }
+
+    /// Fills the right-click menu from the core's entries (macOS Composer.swift `contextMenu`).
+    bool BuildMenu()
+    {
+        menu.Items.Clear();
+        var canvases = viewState.Canvases;
+        foreach (var item in UICore.Menu(viewState.MenuInput).Items)
+        {
+            string title = item!["title"]!.GetValue<string>();
+            switch (item["kind"]!.GetValue<string>())
+            {
+                case "toggle":
+                    var toggle = new ToolStripMenuItem(title) { Checked = item["on"]!.GetValue<bool>(), CheckOnClick = true };
+                    toggle.CheckedChanged += (_, _) => SessionController.ResumeNext = toggle.Checked;
+                    menu.Items.Add(toggle);
+                    break;
+                case "text":
+                    menu.Items.Add(new ToolStripMenuItem(title) { Enabled = false });
+                    break;
+                case "canvases":
+                    var group = new ToolStripMenuItem(title);
+                    foreach (var entry in item["canvases"]!.AsArray())
+                    {
+                        int index = entry!["index"]!.GetValue<int>();
+                        if (index >= canvases.Count) continue;
+                        var id = canvases[index].Id;
+                        var canvas = new ToolStripMenuItem(entry["title"]!.GetValue<string>());
+                        foreach (var action in entry["actions"]!.AsArray())
+                        {
+                            string name = action!["id"]!.GetValue<string>();
+                            Action perform = name switch
+                            {
+                                "show" => () => controller.ShowCanvas(id),
+                                "close" => () => controller.CloseCanvas(id),
+                                "remove" => () => controller.RemoveCanvas(id),
+                                _ => throw new InvalidDataException($"Unknown canvas action {name}")
+                            };
+                            canvas.DropDownItems.Add(action["title"]!.GetValue<string>(), null, (_, _) => perform());
+                        }
+                        group.DropDownItems.Add(canvas);
+                    }
+                    group.DropDownItems.Add(new ToolStripSeparator());
+                    group.DropDownItems.Add(item["clear"]!.GetValue<string>(), null, (_, _) => controller.ClearCanvases());
+                    menu.Items.Add(group);
+                    break;
+                case "list":
+                    var list = new ToolStripMenuItem(title);
+                    foreach (var entry in item["entries"]!.AsArray())
+                        list.DropDownItems.Add(new ToolStripMenuItem(entry!.GetValue<string>()) { Enabled = false });
+                    menu.Items.Add(list);
+                    break;
+                case "prompts":
+                    var prompts = new ToolStripMenuItem(title);
+                    var entries = item["entries"]!.AsArray();
+                    for (int index = 0; index < entries.Count; ++index)
+                    {
+                        string full = index < viewState.RecentPrompts.Count ? viewState.RecentPrompts[index] : "";
+                        prompts.DropDownItems.Add(entries[index]!.GetValue<string>(), null, (_, _) =>
+                        {
+                            if (full.Length == 0) return;
+                            prompt.Text = full;
+                            ShowWindow();
+                        });
+                    }
+                    menu.Items.Add(prompts);
+                    break;
+                case "button":
+                    string button = item["id"]!.GetValue<string>();
+                    menu.Items.Add(title, null, button switch
+                    {
+                        "clearPrompts" => (_, _) => ClearPrompts(),
+                        "settings" => (_, _) => ShowSettings(),
+                        _ => throw new InvalidDataException($"Unknown menu button {button}")
+                    });
+                    break;
+                default:
+                    throw new InvalidDataException($"Unknown menu entry {item["kind"]}");
+            }
+        }
+        var diagnostics = new ToolStripMenuItem("Latency monitor (next session)")
+        {
+            Checked = MeasureLatency, CheckOnClick = true
+        };
+        diagnostics.CheckedChanged += (_, _) => MeasureLatency = diagnostics.Checked;
+        menu.Items.Add(diagnostics);
+        return menu.Items.Count > 0;
+    }
+
+    /// The buttons follow the macOS composer's trailing controls (`core/src/ui/composer.rs`); the
+    /// window title carries the compact pill's label, the status line the voice tip.
+    void UpdateComposer()
+    {
+        if (Disposing || IsDisposed || controller.Pattern) return;
+        var view = viewState.Composer(voiceCoach, prompt.Text);
+        prompt.PlaceholderText = view.Caption;
+        UpdateCue();
+        prompt.AccessibleName = view.Label("instructions");
+        var shown = new List<Control>();
+        foreach (var item in view.Trailing)
+        {
+            switch (item)
+            {
+                case "send": shown.Add(share); share.Text = view.Label("send"); break;
+                case "speak": shown.Add(speak); speak.Text = view.Label("speak"); break;
+                case "progress": shown.Add(progress); break;
+                case "cancelVoice": shown.Add(cancelVoice); cancelVoice.Text = view.Label("cancelVoice"); break;
+                case "waveform": shown.Add(disconnectVoice); disconnectVoice.Text = view.Label("waveform"); break;
+                case "resumeVoice": shown.Add(resumeVoice); resumeVoice.Text = view.Label("resumeVoice"); break;
+                case "stop": shown.Add(stop); stop.Text = view.Label("stop"); break;
+                case "spacer": break;
+                default: throw new InvalidDataException($"Unknown composer control {item}");
+            }
+        }
+        if (viewState.ShowPause) shown.Add(pause);
+        foreach (var control in new Control[] { share, speak, progress, cancelVoice, disconnectVoice, resumeVoice, stop, pause })
+            control.Visible = shown.Contains(control);
+        composerShown = shown;
+        ((ComposerButton)pause).Symbol = viewState.Paused ? "resume" : "pause";
+        LayoutComposer();
+        UpdatePill(viewState.Starting && !probing
+            ? view with { CompactLabel = UICore.Text("composer.state.starting"), CompactStop = true }
+            : view);
+        if (view.VoiceTip is { } tip) status.Text = tip.Title + "\n" + tip.Detail;
+        Text = Working || Live ? $"{UICore.Text("app.name")} · {view.CompactLabel}" : UICore.Text("app.name");
+    }
+
+    void ISessionHost.ProtectControls(string? type, Point point, bool dragging)
+    {
+        var target = point + (Size)controller.Bounds.Location;
+        if (compact && pill != null && type is "move" or "click" or "drag" or "scroll" or "double_click")
+        {
+            if (type == "drag" || dragging || pill.Bounds.Contains(target))
+                pill.Hide();
+            else if (!pill.Visible && !probing && pill.CanShow()) pill.Present(display);
+        }
+        if (type is "click" or "drag" or "scroll" or "double_click" || type == "move" && dragging)
+        {
+            if (Visible && WindowState != FormWindowState.Minimized && Bounds.Contains(target))
+                throw new InvalidDataException("Control window is in the way");
+        }
+        if (ContainsFocus && type is "type" or "keypress" or "hold")
+            throw new InvalidDataException("Control window has focus");
+    }
+
+    void UpdateSharingStatus()
+    {
+        if (controller.Pattern || controller.Stopping) return;
+        status.Text = viewState.SharingStatus(displays.SelectedIndex);
+        UpdateComposer();
+    }
+
+    void EndSession()
+    {
+        previews?.Dispose();
+        // macOS `finish` expands the composer; a hidden window (stopped and hidden) stays hidden.
+        WindowState = FormWindowState.Normal;
+        displays.Enabled = true;
+        if (string.IsNullOrWhiteSpace(status.Text)) status.Text = viewState.Consent(false);
+        if (compact) ShowWindow(false);
+        UpdateComposer();
+    }
+
+    /// A window runs one session; the next Send or Speak opens a new one (`Run`), started at once.
+    void Restart(bool voiceSession)
+    {
+        if (Live) return;
+        if (!voiceSession && string.IsNullOrWhiteSpace(prompt.Text)) return;
+        nextArgs = voiceSession ? ["--realtime", "--voice"] : ["--realtime", "--execute", prompt.Text];
+        resumeHistory = SessionController.ResumeNext && viewState.CanResume;
+        SessionController.ResumeNext = false;
+        retry = true;
+        setupWindow?.Close();
+        Close();
+    }
+}

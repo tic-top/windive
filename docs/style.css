@@ -26,8 +26,9 @@ nav,footer,.toolbar{justify-content:space-between}
 nav{height:72px;font-size:14px}
 .brand{gap:9px;font-size:21px;font-weight:650;letter-spacing:-.9px}
 .brand svg{width:35px;height:34px}
-.links{gap:36px;margin-left:auto;margin-right:46px}
-.links a:hover,footer a:hover{text-decoration:underline;text-underline-offset:6px}
+.links{gap:32px;margin-left:auto}
+.language{margin:0 24px;white-space:nowrap;font-weight:550}
+.links a:hover,.language:hover,footer a:hover{text-decoration:underline;text-underline-offset:6px}
 .github{border:1px solid #092e607a;border-radius:100px;padding:6px 16px;gap:8px;font-weight:550}
 .github svg{transform:rotate(-45deg);width:16px}
 .intro{height:50vw;display:flex;flex-direction:column;justify-content:center;padding-bottom:9vw}
@@ -95,12 +96,14 @@ footer .brand{color:var(--ink);font-size:18px}
 footer svg{color:var(--blue)}
 @media(max-width:1000px){
   .wrap{width:90%}
-  .links{gap:20px;margin-right:24px}
+  .links{gap:20px}
+  .language{margin:0 16px}
   .card:not(.wide){gap:30px;grid-template-columns:1fr 1fr}
   .steps{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:780px){
   .links{display:none}
+  .language{margin-left:auto}
   header{background-size:190% auto;background-position:right bottom;padding-bottom:95vw}
   nav{height:66px}
   .intro{height:auto;padding:20px 0 28px;text-align:center}
@@ -108,7 +111,7 @@ footer svg{color:var(--blue)}
   .intro p{font-size:clamp(19px,4.7vw,26px);text-wrap:balance}
   h1{font-size:min(14vw,80px);margin:12px 0 6px}
   .label{font-size:10px}
-  .actions{margin-top:18px;gap:10px}
+  .actions{margin-top:18px;gap:10px;flex-wrap:wrap}
   .actions a{padding:10px 17px;font-size:14px;gap:7px}
   .card:not(.wide){grid-template-columns:minmax(0,1fr)}
   .card{padding:28px 22px;border-radius:22px}
@@ -128,6 +131,7 @@ footer svg{color:var(--blue)}
   .steps li{padding:22px}
 }
 @media(max-width:370px){
+  .language{margin:0 8px 0 auto;font-size:13px}
   header .label{letter-spacing:0;font-size:9px;gap:5px}
   .actions a{padding:9px 13px;font-size:13px}
   h2{font-size:24px}

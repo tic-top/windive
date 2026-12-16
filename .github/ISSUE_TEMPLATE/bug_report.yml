@@ -1,13 +1,14 @@
-name: Bug report
+name: Bug report / 问题反馈
 description: Something does not work as described.
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. **Remove secrets and personal data before posting**: tokens, cookies,
-        `Authorization` headers, account ids, screenshots of your real desktop, and task text you do not
-        want public. Security problems go to [SECURITY.md](https://github.com/tic-top/windive/blob/main/SECURITY.md), not here.
+        欢迎用中文或英文反馈。请使用合成数据，不要上传真实账户或桌面记录。安全问题请按 SECURITY.md 私下报告。
+
+        Use synthetic data only. Remove secrets and personal information before posting.
+        For security issues, follow SECURITY.md instead of opening a public issue.
   - type: dropdown
     id: os
     attributes:
@@ -15,6 +16,7 @@ body:
       options:
         - Windows
         - macOS
+        - Other / not platform-specific
     validations:
       required: true
   - type: input
@@ -29,7 +31,7 @@ body:
     id: version
     attributes:
       label: Windive / OpenSkydive version
-      description: Release name (for example `Windive-windows-x64.zip` from release X) or the commit you built.
+      description: Include the release tag and installation method (installer, ZIP, update) or the commit you built.
     validations:
       required: true
   - type: dropdown
@@ -37,9 +39,10 @@ body:
     attributes:
       label: Service
       options:
-        - Official endpoint (signed in through Codex)
+        - Default service (ChatGPT or Codex desktop app)
         - Self-hosted SD service (SKYDIVE_SIGNAL)
         - Local replay gateway / probes only
+        - Not applicable (installation, updates, builds, documentation)
     validations:
       required: true
   - type: textarea
@@ -63,8 +66,8 @@ body:
     attributes:
       label: Logs (secrets removed)
       description: |
-        Console output, the latency log (`%LOCALAPPDATA%\OpenSkydive\Latency\*.jsonl` on Windows), or probe output.
-        `SKYDIVE_TRACE` files may contain your task text and, on macOS, your screen video: check them before attaching.
+        Paste only the relevant error or synthetic probe output. Never upload real session traces,
+        screen recordings, task text, account identifiers, keys, or authorization headers.
       render: text
   - type: checkboxes
     id: checks

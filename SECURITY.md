@@ -1,36 +1,21 @@
-# Security Policy
+# Security policy
 
-## Reporting a vulnerability
+安全问题请勿公开提单。请在仓库 **Security** 页面选择 **Report a vulnerability** 私下报告。若入口不可用，请仅向维护者索取私密联系方式，不要公开问题细节或任何真实会话记录。
 
-Please report security problems privately through
-[GitHub Security Advisories](https://github.com/tic-top/windive/security/advisories/new)
-("Report a vulnerability" under the repository's **Security** tab). Do not open a public issue for them.
+## Report privately
 
-Include what you found, the affected platform and version or commit, steps to reproduce, and the impact
-you expect. We will acknowledge the report, keep you updated, and credit you in the advisory if you wish.
+In this repository, open **Security → Report a vulnerability** if available. See [GitHub's private reporting guide](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately). If the option is unavailable, ask a maintainer for a private contact channel **without disclosing the issue**. Do not submit a public bug report or pull request containing security details.
 
-**Never post tokens or credentials**, in an advisory, an issue, a PR or a log: no ChatGPT/Codex access or
-refresh tokens, cookies, `Authorization` headers, account ids, or session traces from a real account. If
-you think a secret leaked, revoke it with the provider first (sign out of Codex / ChatGPT), then report.
+Include the affected version or commit, platform, installation method, expected behavior, observed behavior and impact. Provide a minimal reproduction with synthetic data where possible. Indicate whether the issue affects a packaged build or a local build.
+
+Never attach credentials, cookies, authorization headers, signing keys, account identifiers or real session traces. `SKYDIVE_TRACE` can record task content and, on macOS, screen video. If a credential was exposed, revoke it with its provider before reporting.
 
 ## Scope
 
-In scope: this repository's code, for example
+Please report issues in either desktop client, the shared Rust core, the local replay service, the experimental gateway, or the build and update tooling. Examples include:
 
-- credential handling: the client must take the ChatGPT session only from the local Codex sign-in
-  helper and must never send it to any other endpoint, such as a `SKYDIVE_SIGNAL` service;
-- input execution: commands acting outside what the session allows, bypassing the confirmation step,
-  or ignoring user takeover / stop;
-- capture: streaming windows or displays that settings say are excluded;
-- the local replay gateway and experimental `gateway/` accepting non-loopback connections, and
-  parsing of untrusted data from the realtime service, traces or fixtures;
-- build and release scripts.
+- Sending ChatGPT sign-in data to a custom `SKYDIVE_SIGNAL` endpoint.
+- Sharing an excluded display or continuing input after the user stops a task.
+- Installing an update without the required verification.
 
-Out of scope: OpenAI's services, the Codex or ChatGPT apps, and the original Skydive app (report those
-to their owners); what a model chooses to do with your screen; issues that need an already compromised
-machine or administrator rights; third-party dependencies without a demonstrated effect on this project
-(report them upstream).
-
-## Supported versions
-
-Only the latest release and `main` receive security fixes.
+For problems in the original Skydive app, ChatGPT, Codex, an external service or another dependency, contact its owner directly. If the issue also affects Windive, explain the impact here privately.

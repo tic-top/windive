@@ -1,5 +1,5 @@
 //! One `computer.*` command from a `ready` update, and what it asks the host
-//! to do. Ported from `RealtimeCommand` (Sources/OpenSkydive/RealtimeCommands.swift).
+//! to do. See `core/tests/fixtures/commands`.
 
 use serde_json::{Value, json};
 use unicode_segmentation::UnicodeSegmentation;
@@ -16,7 +16,7 @@ pub const ACTION_VERSION: u32 = 1;
 /// Every action kind, in a fixed order.
 pub const ACTION_KINDS: [&str; 10] = ["move", "click", "drag", "scroll", "key", "text", "hold", "release", "wait", "finish"];
 
-/// Symbolic hotkey names that macOS resolves through the system's
+/// Symbolic hotkey names the original resolves through the system's
 /// shortcut table instead of parsing them as key combinations.
 pub const SYMBOLIC_HOTKEYS: [&str; 3] = ["spotlight", "space_left", "space_right"];
 
@@ -98,8 +98,8 @@ impl Command {
     }
 
     /// Seconds to wait for `computer.sleep` (`ms`, capped at 5 s; fractions
-    /// allowed) or `computer.wait` (`timestamp` on the caller's inspection
-    /// clock `now`, at most 5 s ahead).
+    /// allowed) or `computer.wait` (`timestamp` on the
+    /// caller's inspection clock `now`, at most 5 s ahead).
     pub fn delay(&self, now: f64) -> Result<f64, Failure> {
         if self.is("computer.sleep") {
             let ms = number(self.fields.get("ms")).filter(|ms| *ms >= 0.0).ok_or(Failure::Unsupported)?;

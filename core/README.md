@@ -11,7 +11,7 @@ everything that is plain computation over values lives here, once.
 
 ## 行为基准
 
-以 macOS 客户端为准；两端都通过 core 得到相同的行为。`*-DIVERGENCES.md` 记录两端原先的差别和每一处取舍。
+两端通过共享核心和相同的测试夹具对齐行为。平台差异见 `*-DIVERGENCES.md`。
 
 ## Modules
 
@@ -24,15 +24,15 @@ everything that is plain computation over values lives here, once.
   `RealtimeHistory` (task roster, checkpoints and continuations, history pages,
   attachment transfers, drafts). JSON events in, JSON replies out, clock passed
   in. `history::api` is the request protocol behind `skydive_history_call`;
-  Swift `RealtimeHistory.swift` and C# `Windows/RealtimeHistory.cs` are thin
+  Swift `RealtimeHistory.swift` and C# `clients/windows/Session/RealtimeHistory.cs` are thin
   wrappers over it. How the old C# client differed: `HISTORY-DIVERGENCES.md`.
 - `session_info`, `nack`, `session_api`, `ffi_session`: session-level events
   (`tool.call`, `computer.label.updated`, `telemetry.frame`, `session.*`), the
   `POST /realtime/sd` offer, and the `computer.input.nack` tracker. Swift
   `RealtimeSessionInfo.swift` / `RealtimeNack.swift` and C#
-  `Windows/RealtimeSessionInfo.cs` / `Windows/RealtimeNack.cs` are thin wrappers
+  `clients/windows/Session/RealtimeSessionInfo.cs` / `clients/windows/Input/RealtimeNack.cs` are thin wrappers
   with the same type and method names. Differences: `SESSION-DIVERGENCES.md`.
-- `motion`, `ffi_motion`: the pointer motion plan: speed presets, log timing, 8 ms steps, easing and
+- `motion`, `ffi_motion`: the shared pointer motion plan: speed presets, log timing, 8 ms steps, easing and
   integer deltas, as caller-owned C structs (`skydive_motion_plan`,
   `skydive_motion_step`, `skydive_motion_wake`). Swift `RealtimeInput.move` and
   C# `RealtimePointer.ApplyAsync` only sleep and post. Differences:
@@ -42,7 +42,7 @@ everything that is plain computation over values lives here, once.
   registry, one pending request, exact acknowledgement, 3 s deadline, detail to
   video remapping). Plain C for the math, a JSON handle for the state. Swift
   `RealtimeInspection.swift` / `Desktop.position` and C#
-  `Windows/RealtimeInspection.cs` / `CommandCore.ScreenPixel` call it.
+  `clients/windows/Capture/RealtimeInspection.cs` / `CommandCore.ScreenPixel` call it.
   Fixtures: `tests/fixtures/inspection`. Differences: `INSPECTION-DIVERGENCES.md`.
 - `annotations`, `ffi_annotations`: validation of `computer.label`, `.box`,
   `.fill`, `.rect`, `.platter`, `.line`, `.circle`, `.arc` and `.polyline` and
@@ -60,7 +60,7 @@ everything that is plain computation over values lives here, once.
   ported from Swift `MultiDisplayLayout` / `DisplayPointer` /
   `RealtimeCursorCompositor`. Frame sizes with the strip reserved and the
   inspect strip split are in `inspection` (`skydive_video_size`, `target`). Swift
-  and C# `Windows/DisplayCore.cs` call the same functions; the Windows GPU
+  and C# `clients/windows/Core/DisplayCore.cs` call the same functions; the Windows GPU
   helper calls them from C++. Plain C per frame and per command, plus the JSON
   handle `skydive_display_call` (`src/display/api.rs`) for the fixtures.
   Rect, Size and the pixel map are `inspection::geometry`'s; Swift's min/max
@@ -73,8 +73,9 @@ everything that is plain computation over values lives here, once.
   the settings with launch defaults and change effects, the Esc-twice stop rule, and the
   notices for `session.closed` and command failures. A JSON handle holds the setup;
   everything else is stateless. Swift `UICore.swift` and C#
-  `Windows/UICore.cs` wrap it; windows and layout stay native. Fixtures:
-  `tests/fixtures/ui`. Differences: `UI-DIVERGENCES.md`.
+  `clients/windows/Core/UICore.cs` wrap it; windows and layout stay native. Fixtures:
+  `tests/fixtures/ui`. Differences:
+  `UI-DIVERGENCES.md`.
 
 ## Checks
 
@@ -83,7 +84,7 @@ everything that is plain computation over values lives here, once.
 cargo test --features c-reference
 ```
 
-`c-reference` compiles the earlier C core (`tests/reference`, symbols renamed
+`c-reference` compiles the original C core (`tests/reference`, symbols renamed
 to `ref_*`) and compares the Rust port bit for bit on edge cases and random
 inputs. It also compiles `tests/abi/abi_check.c` against the shipped header and
 links it to the Rust exports, so a header that drifts from `ffi.rs` fails.
@@ -91,25 +92,21 @@ links it to the Rust exports, so a header that drifts from `ffi.rs` fails.
 `tests/history_fixtures.rs` replays `tests/fixtures/history/*.json`, the
 language-neutral form of the Swift history probes (format in that folder's
 README) through the C ABI. The op `fixtureTranscript` returns every call a
-fixture makes; `OpenSkydive --history-probe` (Swift) and `Tests/WindowsHistory`
+fixture makes; `OpenSkydive --history-probe` (Swift) and `tests/WindowsHistory`
 (.NET) replay those calls through their own JSON codec and must get the same
 replies.
 
 `tests/session_fixtures.rs` replays `tests/fixtures/session` and
 `tests/fixtures/nack` (format in `tests/fixtures/session/README.md`) and the
-older `Tests/SessionEvents.json` through the C ABI; `OpenSkydive --mac-probe`
-and `Tests/WindowsSession` replay the same files.
+older `tests/SessionEvents.json` through the C ABI; `OpenSkydive --mac-probe`
+and `tests/WindowsSession` replay the same files.
 
-From the repository root, `npm ci --prefix replay --ignore-scripts` then
-`node scripts/sd-probe.mjs` exercises signaling, synthetic H.264 video, commands and
+From the repository root, `npm ci --prefix tests/replay --ignore-scripts` then
+`node tools/sd-probe.mjs` exercises signaling, synthetic H.264 video, commands and
 receipts against a local SD gateway. Model adaptation belongs on the server.
 
 `tests/motion_fixtures.rs`, `OpenSkydive --action-probe` / `--mac-probe` and
-`Tests/WindowsPointer` replay every row of `tests/fixtures/motion` through the C ABI.
-
-`bash scripts/equivalence-check.sh` runs both input adapters in dry-run mode on the
-seeded command lists in `tests/fixtures/equivalence` and compares their traces
-(`node scripts/architecture-check.mjs` checks the client entry points).
+`tests/WindowsPointer` replay those rows through the C ABI.
 
 Measured on Apple silicon, release build called from C through the C ABI:
 cadence ≈ 1.1 ns/call (C ≈ 1.2), SEI prefix ≈ 13 ns/call (C ≈ 14).
@@ -118,8 +115,8 @@ cadence ≈ 1.1 ns/call (C ≈ 1.2), SEI prefix ≈ 13 ns/call (C ≈ 14).
 
 - macOS: `core/build-apple.sh` (run by `build.sh`) writes the universal
   `build/apple/libSkydiveCore.a`; `Package.swift` links it as the `SkydiveCore` module.
-- Windows: `Windows/BuildGpuVideo.cmd` runs cargo for `x86_64-pc-windows-msvc`;
+- Windows: `clients/windows/BuildGpuVideo.cmd` runs cargo for `x86_64-pc-windows-msvc`;
   `NativeVideo*.exe` link `SkydiveCore.dll.lib` and the app loads `SkydiveCore.dll`
   through `SessionCore.cs` (`DllImport("SkydiveCore")`).
-- .NET tests: `Tests/SessionCore.targets` builds the host library and copies it
+- .NET tests: `tests/SessionCore.targets` builds the host library and copies it
   next to the test binary.

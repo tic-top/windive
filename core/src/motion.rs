@@ -1,7 +1,7 @@
 //! Pointer motion: how a `computer.move` travels from the model cursor to its
-//! target.
+//! target. See `core/tests/fixtures/motion`.
 //!
-//! An ordinary move never jumps. It takes the session's
+//! The original never jumps for an ordinary move. It takes the session's
 //! cursor speed preset (deliberate 2600, balanced 5200 points per second, fast
 //! = jump), turns the straight-line distance into a duration with a
 //! logarithmic curve calibrated to those rates at 600 points, then posts one
@@ -10,10 +10,9 @@
 //!
 //! Everything here is pure arithmetic over values the client passes in (start,
 //! target, elapsed nanoseconds); the client owns the clock, the sleeping and
-//! the event posting. Every operation is spelled out in a fixed order so the
-//! result is bit for bit the same on every host (`tests/fixtures/motion`).
+//! the event posting. Both clients replay the same motion vectors.
 
-/// The `cursorSpeed` presets, in their raw order (default balanced).
+/// The original's `cursorSpeed` presets, in its raw order (default balanced).
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preset {
@@ -51,29 +50,28 @@ impl Preset {
     }
 }
 
-/// Interval between motion events (8 ms).
+/// Interval between motion events.
 pub const STEP_NS: u64 = 8_000_000;
-/// Below this much remaining wait the client sleeps with zero tolerance
-/// (2.5 ms).
+/// Below 2.5 ms of remaining wait the original sleeps with zero tolerance.
 pub const EXACT_SLEEP_NS: u64 = 2_500_000;
 /// Explicit speeds above this move at once unless a button is held.
 pub const IMMEDIATE_ABOVE: f64 = 5200.0;
-/// ln 7 as an exact bit pattern: the log curve
+/// ln 7, the original's constant `0x3fff2272ae325a57`: the log curve
 /// `600 · ln(1 + d/100) / ln 7` equals `d` at 600 points.
 const LN_7: f64 = f64::from_bits(0x3fff_2272_ae32_5a57);
-/// `1 − 8e⁻⁷` as an exact bit pattern, so the curve ends at 1.
+/// `1 − 8e⁻⁷`, the original's constant `0x3fefc43d28c7b6ad`, so the curve ends at 1.
 const EASE_SCALE: f64 = f64::from_bits(0x3fef_c43d_28c7_b6ad);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Invalid {
-    /// "Move speed must be finite and at least 1 desktop point per second."
+    /// The original: "Move speed must be finite and at least 1 desktop point per second."
     Speed,
     /// A coordinate or the resulting duration is not finite.
     Geometry,
 }
 
 /// Rate for one move. `speed` is an explicit rate (the JSON protocol never
-/// sends one; a text command can), otherwise the preset's.
+/// sends one; the original's text protocol does), otherwise the preset's.
 /// `Ok(None)` means move at once.
 pub fn rate(preset: Preset, speed: Option<f64>, holding: bool) -> Result<Option<f64>, Invalid> {
     match speed {
@@ -85,9 +83,8 @@ pub fn rate(preset: Preset, speed: Option<f64>, holding: bool) -> Result<Option<
     }
 }
 
-/// Duration in nanoseconds for `distance` points at `rate` points per second.
-/// `ordinary` moves (no explicit speed) on a local target use the log curve;
-/// the rest are linear.
+/// Duration in nanoseconds for `distance` points at `rate` points per second. `ordinary` moves (no
+/// explicit speed) on a local target use the log curve; the rest are linear.
 pub fn duration_ns(distance: f64, rate: f64, ordinary: bool, local: bool) -> Option<u64> {
     let mut value = distance;
     if ordinary && local {
@@ -97,7 +94,7 @@ pub fn duration_ns(distance: f64, rate: f64, ordinary: bool, local: bool) -> Opt
     }
     value /= rate;
     let milliseconds = value * 1000.0;
-    // Negative or non-finite fails; ceil(ms × 1e6) nanoseconds.
+    // negative or non-finite fails; ceil(ms × 1e6) nanoseconds.
     if milliseconds.is_nan() || milliseconds < 0.0 {
         return None;
     }
@@ -216,7 +213,7 @@ impl Motion {
     }
 
     /// When to take the next sample: `min(now + 8 ms, deadline)`, as elapsed
-    /// nanoseconds. The first sample also waits (nothing is posted at 0).
+    /// nanoseconds. The first sample also waits (the original posts nothing at 0).
     pub fn wake(&self, elapsed_ns: u64) -> u64 {
         elapsed_ns.saturating_add(STEP_NS).min(self.duration_ns)
     }

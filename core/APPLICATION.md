@@ -8,7 +8,8 @@
 | 协议 | `session_info`、`application/protocol` 和 `commands` | offer、端点策略、命令分类、结果消息 |
 | 应用 | `application::Application` | 会话、任务、语音、执行和确认状态；有序效果 |
 | 领域 | `commands`、`history`、`inspection`、`annotations`、`display`、`nack`、`ui` | 队列、检查点、定位、标注、接管与界面描述 |
-| 原生适配 | Swift `RunState`、C# `Realtime` / `NativeCommands` | 执行效果，提供时间、权限、媒体、输入、窗口和操作结果 |
+| 原生会话 | 两端 `SessionController`、`EffectExecutor`、`CommandRunner` | 提供时间、权限和媒体，按顺序执行效果并上报命令结果 |
+| 界面 | 两端 `ViewState` 和原生窗口 | 展示会话状态，将用户操作交给控制器 |
 
 ## 边界与所有权
 
@@ -53,4 +54,4 @@
 
 ## 验证
 
-`cargo test --features c-reference`、`--mac-probe`、`Tests/WindowsSession` 回放同一组 JSON。`Tests/NativeCommands` 与 `Tests/NativeSession` 检查异步执行及合成 WebRTC。`node scripts/architecture-check.mjs` 在构建时检查入口，`bash scripts/equivalence-check.sh` 对照输入轨迹。详见[行为差异与互通验收](APPLICATION-DIVERGENCES.md)。
+`cargo test --features c-reference`、`--mac-probe`、`tests/WindowsSession` 回放同一组 JSON。`tests/NativeCommands` 与 `tests/NativeSession` 检查异步执行及合成 WebRTC。`node tools/architecture-check.mjs` 在构建时检查入口，`bash tools/equivalence-check.sh` 对照输入轨迹。详见[行为差异与官方互通验收](APPLICATION-DIVERGENCES.md)。

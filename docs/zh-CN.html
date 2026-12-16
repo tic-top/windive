@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#ffefd2">
+  <title>Windive · 在 Windows 和 macOS 上使用 Skydive</title>
+  <meta name="description" content="Windive（OpenSkydive）是 Windows 和 macOS 上的独立 Skydive 客户端。说出或输入任务，让智能体看着屏幕操作电脑。">
+  <meta property="og:title" content="Windive · 在 Windows 和 macOS 上使用 Skydive">
+  <meta property="og:description" content="用语音或文字让 Skydive 操作 Windows 和 macOS 桌面。">
+  <meta property="og:image" content="https://tic-top.github.io/windive/rescue.jpg">
+  <link rel="stylesheet" href="style.css">
+  <link rel="alternate" hreflang="en" href="index.html">
+  <script src="page.js" defer></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="wing" viewBox="0 0 44 36">
+      <path fill="currentColor" d="M0 5h15L25 26 17 34ZM19 5h8l3 8-4 8ZM31 5h13L32 16Z"/>
+    </symbol>
+    <symbol id="arrow" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12h16m-7-7 7 7-7 7"/>
+    </symbol>
+    <symbol id="download" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>
+    </symbol>
+    <symbol id="github" viewBox="0 0 16 16">
+      <path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+    </symbol>
+  </svg>
+
+  <header id="top">
+    <nav class="wrap" aria-label="主导航">
+      <a href="#top" class="brand"><svg><use href="#wing"/></svg>Windive</a>
+      <div class="links">
+        <a href="#how">使用步骤</a><a href="#features">功能</a><a href="#source">源码</a><a href="#faq">常见问题</a>
+      </div>
+      <a class="language" href="index.html" lang="en" hreflang="en">English</a>
+      <a class="github" href="https://github.com/tic-top/windive">GitHub <svg><use href="#arrow"/></svg></a>
+    </nav>
+    <div class="wrap intro">
+      <div class="label"><i></i> 桌面智能体 &nbsp; / &nbsp; WINDOWS + macOS</div>
+      <h1>Windive</h1>
+      <p>在 Windows 和 macOS 上使用 Skydive。<br>说出或输入任务，让它看着屏幕操作电脑。</p>
+      <div class="actions">
+        <a class="primary" href="https://github.com/tic-top/windive/releases"><svg><use href="#download"/></svg>下载应用</a>
+        <a class="secondary" href="https://github.com/tic-top/windive"><svg><use href="#github"/></svg>查看 GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section id="how" class="card wide">
+      <div class="label">01 &nbsp; / &nbsp; 使用步骤</div>
+      <h2>三步开始，无需 API 密钥。</h2>
+      <p>Windive 是独立开发的 Skydive 客户端。智能体能看到你共享的屏幕，在电脑上点击、输入和滚动。开始前请收起敏感内容，任务进行时留意它的操作。</p>
+      <ol class="steps">
+        <li>
+          <span class="num">01</span>
+          <h3>用 ChatGPT 账号登录</h3>
+          <p>安装带有 Codex 登录助手的 ChatGPT 或 Codex 桌面版，登录有权使用 Skydive 服务的账号。仅安装独立的命令行工具无法登录。</p>
+        </li>
+        <li>
+          <span class="num">02</span>
+          <h3>下载 Windive</h3>
+          <p>在 <a href="https://github.com/tic-top/windive/releases">Releases</a> 选择 Windows 安装程序或已公证的 Mac 压缩包。旧版 v0.1.0 未经 Apple 公证；如果 macOS 拒绝打开，请<a href="https://github.com/tic-top/windive/blob/main/README.zh-CN.md#本地构建与测试">在本机从源码构建</a>，不要绕过系统安全提示。</p>
+        </li>
+        <li>
+          <span class="num">03</span>
+          <h3>按快捷键，试试第一个任务</h3>
+          <p>Windows 按 <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd>，macOS 按 <kbd>Control</kbd> <kbd>Space</kbd>。试试「打开计算器，算一下 37 乘以 24」。连按两次 <kbd>Esc</kbd> 可停止任务。</p>
+        </li>
+      </ol>
+    </section>
+
+    <section id="platforms" class="card wide">
+      <div class="label">02 &nbsp; / &nbsp; 双端界面</div>
+      <h2>在两个系统上完成同一个任务。</h2>
+      <p>从初次设置到操作确认，对比两端原生客户端的界面。</p>
+      <div class="options" role="group" aria-label="选择界面">
+        <button aria-pressed="true" aria-controls="shot-setup">设置</button>
+        <button aria-pressed="false" aria-controls="shot-ask">提问</button>
+        <button aria-pressed="false" aria-controls="shot-working">执行</button>
+        <button aria-pressed="false" aria-controls="shot-confirm">确认</button>
+      </div>
+      <div class="shots" id="shot-setup">
+        <figure><figcaption>macOS</figcaption><div><img src="img/macos-setup-shortcut.jpg" width="640" height="640" alt="macOS 设置：按 Control 和空格键打开 Skydive"></div></figure>
+        <figure><figcaption>Windows</figcaption><div><img src="ui-snapshots/windows/setup-shortcut.png" width="904" height="947" alt="Windows 设置：按 Ctrl、Alt 和空格键打开 Skydive"></div></figure>
+      </div>
+      <div class="shots" id="shot-ask" hidden>
+        <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/composer-typing.png" loading="lazy" width="1018" height="232" alt="macOS 输入框中已填入任务"></div></figure>
+        <figure><figcaption>Windows</figcaption><div><img src="ui-snapshots/windows/composer-typing.png" loading="lazy" width="1144" height="347" alt="Windows 控制窗显示任务文字、显示器选项、发送和语音按钮"></div></figure>
+      </div>
+      <div class="shots" id="shot-working" hidden>
+        <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/composer-working.png" loading="lazy" width="1018" height="308" alt="macOS 浮条收起，显示执行状态和停止按钮"></div></figure>
+        <figure><figcaption>Windows</figcaption><div><img src="ui-snapshots/windows/composer-working.png" loading="lazy" width="1144" height="347" alt="Windows 正在共享显示器 1，连按两次 Esc 可停止"></div></figure>
+      </div>
+      <div class="shots" id="shot-confirm" hidden>
+        <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/confirmation.png" loading="lazy" width="816" height="468" alt="macOS 操作确认：是否允许本次发送消息？"></div></figure>
+        <figure><figcaption>Windows</figcaption><div><img src="ui-snapshots/windows/confirmation.png" loading="lazy" width="552" height="272" alt="Windows 操作确认：是否允许本次发送消息？"></div></figure>
+      </div>
+    </section>
+
+    <section id="features" class="card wide">
+      <div class="label">03 &nbsp; / &nbsp; 功能</div>
+      <h2>Windive 能做什么？</h2>
+      <div class="features">
+        <div>
+          <h3>看屏幕，操作电脑</h3>
+          <p>客户端将共享的屏幕画面实时传给 Skydive。它发回点击、打字、滚动和拖动等指令，由你的电脑执行。</p>
+        </div>
+        <div>
+          <h3>打字或说话</h3>
+          <p>输入任务后按回车，或点麦克风说话。任务执行中可以补充要求。麦克风默认关闭。</p>
+        </div>
+        <div>
+          <h3>核对待确认的操作</h3>
+          <p>出现确认框时，先核对橙色圆圈内的目标，再选 <b>Allow once</b>（仅允许这一次）或 <b>Deny</b>（拒绝）。超时默认拒绝。并非所有操作都会请求确认。</p>
+        </div>
+        <div>
+          <h3>随时接管</h3>
+          <p>移动鼠标、操作触控板或按键即可打断 Skydive，连按两次 <kbd>Esc</kbd> 可停止任务。</p>
+        </div>
+        <div>
+          <h3>多屏共享</h3>
+          <p>在 Windows 上可以选择共享哪块屏幕。也可在设置中开启 <b>Share all displays</b>，让 Skydive 看到所有屏幕并在屏幕之间切换。</p>
+        </div>
+        <div>
+          <h3>了解共享范围</h3>
+          <p>Windive 默认请求系统在采集时排除其控制窗口。共享屏幕上的其他窗口、通知和内容仍可能对服务端可见。</p>
+        </div>
+        <div>
+          <h3>两端共享 Rust 核心</h3>
+          <p>两端共用 Rust 核心处理会话、命令队列、用户接管、视频帧节拍和设置。原生客户端分别用 Swift（macOS）、C# 和 C++（Windows）实现。</p>
+        </div>
+        <div>
+          <h3>连接自己的服务</h3>
+          <p>默认连接 <code>chatgpt.com/realtime/sd</code>。可用 <code>SKYDIVE_SIGNAL</code> 指向你信任的 SD 兼容服务。自定义服务不会收到 ChatGPT 登录信息。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="source" class="card">
+      <div>
+        <div class="label">04 &nbsp; / &nbsp; 源码</div>
+        <h2>查看源码，动手构建。</h2>
+        <p>项目名是 Windive，应用和可执行文件名仍是 OpenSkydive。以下命令从全新的工作目录开始构建。</p>
+        <ul class="links-list">
+          <li><a href="https://github.com/tic-top/windive">GitHub 源码 ↗</a></li>
+          <li><a href="https://github.com/tic-top/windive/blob/main/README.zh-CN.md">快速开始 ↗</a></li>
+          <li><a href="replay.html" hreflang="zh-CN">点击延迟回放与协议说明 ↗</a></li>
+          <li><a href="https://github.com/tic-top/windive/issues">反馈问题 ↗</a></li>
+          <li><a href="https://github.com/tic-top/windive/pulls">查看合并请求 ↗</a></li>
+        </ul>
+        <p class="fine">两端都需要 Rust 和 Node.js 20+。Mac 需要 macOS 14+ 和带 macOS 15 SDK 的 Xcode。Windows 需要 .NET 8 SDK、Windows SDK、C++/WinRT 和 Visual Studio 2022。</p>
+      </div>
+      <div class="terminal">
+        <div class="options" role="group" aria-label="选择平台">
+          <button aria-pressed="true" aria-controls="build-mac" data-hint="macOS · 终端">macOS</button>
+          <button aria-pressed="false" aria-controls="build-windows" data-hint="Windows · VS 2022 x64 Native Tools 命令提示符">Windows</button>
+        </div>
+        <pre id="build-mac">git clone https://github.com/tic-top/windive.git
+cd windive
+./build.sh
+open dist/OpenSkydive.app</pre>
+        <pre id="build-windows" hidden>git clone https://github.com/tic-top/windive.git
+cd windive
+call clients\windows\BuildNative.cmd "%CD%\dist\win-x64" --desktop
+dist\win-x64\OpenSkydive.exe</pre>
+        <div class="toolbar"><span id="hint">macOS · 终端</span><button id="copy">复制命令</button></div>
+      </div>
+    </section>
+
+    <section id="faq" class="card wide">
+      <div class="label">05 &nbsp; / &nbsp; FAQ</div>
+      <h2>常见问题</h2>
+      <div class="faq">
+        <details open>
+          <summary>需要 API 密钥吗？</summary>
+          <p>不需要。使用默认服务时，按引导点 <b>Open desktop app</b>，在桌面应用中登录 ChatGPT，然后返回点 <b>Check again</b>。开始会话时会再次检查账号。API 密钥不能替代登录。</p>
+        </details>
+        <details>
+          <summary>如何更新 Windive？</summary>
+          <p>新版下载并验签后，右键点击托盘或菜单栏图标，选择 <b>Restart and Update</b>（重启并更新）。旧版和 Windows 便携 ZIP 版请先退出 OpenSkydive，从 <a href="https://github.com/tic-top/windive/releases">Releases</a> 手动安装一次带更新功能的版本。</p>
+        </details>
+        <details>
+          <summary>哪些数据会发给服务端？</summary>
+          <p>服务端会收到共享屏幕的实时视频、任务文字、操作结果，以及开启语音时的麦克风音频。操作在本机执行。停止当前动作后，语音连接可能仍然保留，用完请点 <b>Disconnect voice</b>。</p>
+        </details>
+        <details>
+          <summary>这是官方应用吗？</summary>
+          <p>不是。Windive 是独立社区项目，非 OpenAI 开发，未获其背书或支持。默认服务使用未公开的接口，接口变化时可能无法继续使用。</p>
+        </details>
+        <details>
+          <summary>支持哪些系统版本？</summary>
+          <p><b>Windows：</b>Windows 10 2004 版（内部版本 19041）及以上的普通交互式桌面，已测试 x64。实时视频依赖显卡 H.264 硬件编码（NVIDIA 或 AMD，Intel 未验证），没有软件编码回退。</p>
+          <p><b>macOS：</b>macOS 14 Sonoma 及以上，支持 Apple 芯片和 Intel。需授予屏幕录制与辅助功能权限，使用语音时还需要麦克风权限。</p>
+        </details>
+        <details>
+          <summary>如何停止任务？</summary>
+          <p>连按两次 <kbd>Esc</kbd>。也可以在 Windows 上按 <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>.</kbd>，在 macOS 上按 <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>.</kbd>。移动鼠标或按键也能中断操作，但无法撤销已经执行的动作。</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <a class="brand" href="#top"><svg><use href="#wing"/></svg>Windive</a>
+    <span>Windive（OpenSkydive）是独立社区项目，与 OpenAI 无隶属关系，未获其背书。Skydive、Codex 和 ChatGPT 商标归各自权利人所有。</span>
+    <a href="https://github.com/tic-top/windive">GitHub ↗</a>
+  </footer>
+</body>
+</html>

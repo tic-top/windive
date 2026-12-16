@@ -10,10 +10,10 @@ value. Requests are sent to `skydive_display_call` (ops in `src/display/api.rs`)
 The stateless op `fixtureTranscript` runs a fixture and returns every call as
 `[{session, request, response}]`; hosts replay it through their own JSON codec on fresh handles
 and require identical responses: `cargo test` (`tests/display_fixtures.rs`), Swift
-(`OpenSkydive --mac-probe`, `MultiDisplayLayout.probeFixtures`) and C# (`Tests/WindowsInspection`).
+(`OpenSkydive --mac-probe`, `MultiDisplayLayout.probeFixtures`) and C# (`tests/WindowsInspection`).
 
-- `layout.json`: the offline layout vectors (AB/A, AB/B, ABC/C, ABC/A compact, also in the Swift self test),
-  the Windows composed frame of Tests/WindowsInspection (944×532 video, 1516×852 detail with a
+- `layout.json`: the offline vectors of macOS baseline (AB/A, AB/B, ABC/C, ABC/A compact),
+  the Windows composed frame of tests/WindowsInspection (944×532 video, 1516×852 detail with a
   180 strip), the three layout errors, thumbnail hit tests and detail-to-video thumbnail remap.
 - `view.json`: SVIEW v1 snapshots and the ten payload bytes, including a pointer off every
   display, an invalid view and the clamped `Int32` bounds.

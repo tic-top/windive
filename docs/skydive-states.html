@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skydive 状态图与模型输入</title>
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--ink:#14203a;--mute:#5b6780;--line:#c9d2e3;--node:#eef3ff;--nodeb:#3b6fd8;--hot:#e2f6ec;--hotb:#1f9d63;--warn:#fff3e3;--warnb:#d9822b;--code:#f1f3f8;--tagok:#1f9d63;--taginf:#d9822b}
+@media (prefers-color-scheme:dark){:root{--bg:#0f141d;--card:#171e2b;--ink:#e6ebf5;--mute:#93a0b8;--line:#33405a;--node:#1c2943;--nodeb:#6c9bff;--hot:#15302a;--hotb:#3fcf8e;--warn:#33281a;--warnb:#f0a65a;--code:#111723}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,"PingFang SC",system-ui,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 22px;font-size:13px}
+.sub a{color:inherit}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 24px;margin-bottom:22px}
+.q{font-size:13px;color:var(--mute);letter-spacing:.04em;margin:0}
+.a{font-size:18px;font-weight:650;margin:4px 0 16px}
+svg{width:100%;height:auto;display:block}
+svg text{fill:var(--ink);font-family:-apple-system,"PingFang SC",system-ui,sans-serif}
+svg .t{font-size:15px;font-weight:650}
+svg .s{font-size:12px;fill:var(--mute);font-family:ui-monospace,Menlo,monospace}
+svg .l{font-size:11.5px;fill:var(--mute)}
+svg .n{fill:var(--node);stroke:var(--nodeb);stroke-width:1.5}
+svg .h{fill:var(--hot);stroke:var(--hotb);stroke-width:1.5}
+svg .w{fill:var(--warn);stroke:var(--warnb);stroke-width:1.2;stroke-dasharray:5 4}
+svg .e{stroke:var(--ink);stroke-width:1.6;fill:none;marker-end:url(#ar)}
+svg .eh{stroke:var(--hotb);stroke-width:2.2;fill:none;marker-end:url(#arh)}
+.side{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}
+.side div{border:1px dashed var(--warnb);background:var(--warn);border-radius:10px;padding:9px 12px;font-size:13px}
+.side b{display:block;font-size:14px}
+code{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;background:var(--code);padding:1px 5px;border-radius:5px}
+.grid{display:grid;grid-template-columns:1.25fr 40px .9fr;gap:0;align-items:stretch}
+.ins{display:flex;flex-direction:column;gap:8px}
+.in{border:1px solid var(--line);border-left:4px solid var(--nodeb);border-radius:8px;padding:8px 12px;font-size:13px}
+.in b{font-size:14px}
+.tag{font-size:11px;padding:1px 7px;border-radius:9px;margin-left:6px;color:#fff;vertical-align:1px}
+.ok{background:var(--tagok)}.inf{background:var(--taginf)}
+.arrow{display:flex;align-items:center;justify-content:center;font-size:26px;color:var(--mute)}
+.srv{border:1.5px solid var(--hotb);background:var(--hot);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;font-size:13px}
+.srv h3{margin:0;font-size:15px}
+.ctx{background:var(--card);border-radius:8px;padding:8px 10px;border:1px solid var(--line)}
+.pipe{display:flex;flex-wrap:wrap;gap:4px;margin-top:16px;font-size:12px;align-items:center}
+.pipe span{background:var(--code);border:1px solid var(--line);border-radius:6px;padding:3px 7px;font-family:ui-monospace,Menlo,monospace}
+.pipe i{color:var(--mute);font-style:normal}
+.pipe .k{border-color:var(--hotb);background:var(--hot)}
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.vs>div{border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.vs h4{margin:0 0 6px;font-size:14px}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;margin-bottom:10px}
+.flow span{border:1px solid var(--line);border-radius:6px;padding:2px 8px;background:var(--node)}
+pre{background:var(--code);border-radius:8px;padding:10px 12px;font-size:12px;overflow:auto;margin:0;line-height:1.5}
+.fine{font-size:12px;color:var(--mute);margin-top:14px}
+@media (max-width:760px){.grid{grid-template-columns:1fr}.arrow{transform:rotate(90deg);height:36px}.side,.vs{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>Skydive 怎么工作 · 模型看到什么</h1>
+<p class="sub">本图依据 RainPot 博客的客户端分析、<a href="realtime-sd.md">实时协议</a>和 2026-12-15 真机互通实测。服务端内部只能从客户端字段和遥测名推断。</p>
+
+<section class="card">
+  <p class="q">01 · 一次会话怎么走</p>
+  <p class="a">建连后视频和命令并行传输。一次输入完成后，只有需要画面反馈、没有持键且队列已空时才等新帧。</p>
+  <svg viewBox="0 0 1010 380" role="img" aria-label="Skydive 会话状态图">
+    <defs>
+      <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor" style="fill:var(--ink)"/></marker>
+      <marker id="arh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--hotb)"/></marker>
+    </defs>
+    <!-- row 1 -->
+    <rect class="n" x="20" y="30" width="150" height="56" rx="10"/><text class="t" x="36" y="54">空闲</text><text class="s" x="36" y="74">浮条 ⌃Space</text>
+    <rect class="n" x="210" y="30" width="250" height="56" rx="10"/><text class="t" x="226" y="54">建连</text><text class="s" x="226" y="74">POST /realtime/sd · SDP</text>
+    <rect class="n" x="500" y="30" width="220" height="56" rx="10"/><text class="t" x="516" y="54">待命</text><text class="s" x="516" y="74">DataChannel 0 已开</text>
+    <rect class="n" x="760" y="30" width="230" height="56" rx="10"/><text class="t" x="776" y="54">提交任务</text><text class="s" x="776" y="74">input.text.append</text>
+    <path class="e" d="M170 58H206"/><path class="e" d="M460 58H496"/><path class="e" d="M720 58H756"/>
+    <text class="l" x="468" y="22">session.created</text>
+    <text class="l" x="700" y="22">打字 / 说话</text>
+    <!-- loop -->
+    <rect class="h" x="760" y="170" width="230" height="56" rx="10"/><text class="t" x="776" y="194">工作中</text><text class="s" x="776" y="214">computer.commands</text>
+    <rect class="h" x="760" y="310" width="230" height="56" rx="10"/><text class="t" x="776" y="334">执行动作</text><text class="s" x="776" y="354">ready → 鼠标 / 键盘</text>
+    <rect class="h" x="500" y="310" width="220" height="56" rx="10"/><text class="t" x="516" y="334">等新帧（Fence）</text><text class="s" x="516" y="354">capturedAt &gt; 动作结束</text>
+    <rect class="h" x="500" y="170" width="220" height="56" rx="10"/><text class="t" x="516" y="194">发回执</text><text class="s" x="516" y="214">command.results</text>
+    <path class="e" d="M875 86V166"/><text class="l" x="884" y="132">input.accepted</text>
+    <path class="eh" d="M875 226V306"/><text class="l" x="884" y="272">ready 才执行</text>
+    <path class="eh" d="M760 338H724"/><text class="l" x="726" y="300">动作完成</text>
+    <path class="eh" d="M610 310V230"/><text class="l" x="618" y="274">新帧到 / 2s 超时</text>
+    <path class="eh" d="M720 198H756"/><text class="l" x="722" y="160">模型看到新帧 → 下一批</text>
+    <!-- parallel lane -->
+    <rect class="w" x="20" y="150" width="440" height="216" rx="12"/>
+    <text class="t" x="40" y="180">并行一直在跑（全双工）</text>
+    <text class="l" x="40" y="208">• 屏幕 H.264 视频持续上行，静止时低频，动作后升频</text>
+    <text class="l" x="40" y="232">• 每帧带采集时间 input_video_capture_ntp_ms（SEI）</text>
+    <text class="l" x="40" y="256">• 开语音时麦克风 Opus 持续上行</text>
+    <text class="l" x="40" y="280">• 用户可随时再追加文字/语音，模型边执行边听</text>
+    <text class="l" x="40" y="304">• 服务端按节拍把最新帧注入模型，不是"每步一张图"</text>
+    <text class="l" x="40" y="336">捕获帧率、编码帧率、模型消费频率三者解耦；</text>
+    <text class="l" x="40" y="354">模型实际取帧频率从客户端测不到。</text>
+  </svg>
+  <div class="side">
+    <div><b>接管 · 用户动了鼠标键盘</b>释放按键、丢弃旧帧，发 <code>computer.input.nack</code>。Mac 等安静期结束；Windows 暂停共享，手动恢复。</div>
+    <div><b>安全检查</b><code>computer.safety.started</code> 期间暂停出队；<code>finished</code> 为 allowed 才继续，否则终止</div>
+    <div><b>确认</b><code>computer.confirm</code> 在目标处出橙色标记，只有本次 Allow once 放行；拒绝/超时 → 结束</div>
+    <div><b>高清检查</b><code>computer.inspect</code>：3 秒内单发一张更清晰的活动屏，时间戳必须精确匹配</div>
+    <div><b>暂停</b>浮条聚焦或语音暂停：停止提交画面（Fence 拒发），恢复后只放行恢复之后的帧</div>
+    <div><b>结束</b>语音任务正常完成后继续监听。挂断、终止快捷键或 <code>session.closed</code> 才结束整个会话。</div>
+  </div>
+</section>
+
+<section class="card">
+  <p class="q">02 · 官方模型（GPT‑6.1 Terra）收到什么</p>
+  <p class="a">不是"截图 + prompt"的请求，而是一路持续的视频帧（每帧带采集时间）+ 语音 + 文字和回执事件，服务端把帧逐个注入一个正在跑的推理引擎。</p>
+  <div class="grid">
+    <div class="ins">
+      <div class="in"><b>屏幕视频</b><span class="tag ok">已证实</span><br>H.264 主屏，长边 ≤1600，合成鼠标箭头，隐藏 Skydive 自己的窗口；多屏时活动屏大图 + 其他屏缩略图，鼠标所在屏红框</div>
+      <div class="in"><b>帧时间</b><span class="tag ok">已证实</span><br>SEI 里的 <code>input_video_capture_ntp_ms</code>；下发命令回显它，表示"这是看着哪一帧做的决定"</div>
+      <div class="in"><b>语音</b><span class="tag ok">已证实</span><br>麦克风 48 kHz → Opus；可选系统音频混音</div>
+      <div class="in"><b>文字 + 回执</b><span class="tag ok">已证实</span><br><code>input.text.append</code>；<code>command.results</code>（succeeded / skipped + 原因）；用户接管时的 nack。客户端把输入分成 user / commandResult / reviewResult 三类</div>
+      <div class="in"><b>开场配置</b><span class="tag ok">已证实</span><br>平台、推理强度、可用按键、时序能力、绘图/检查扩展；可选任务快照和历史</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="srv">
+      <h3>服务端 → 模型上下文 <span class="tag inf">推断</span></h3>
+      <div class="ctx"><b>图像</b>：门控后的视频帧，以 embedding 注入（遥测有 <code>n_input_embeddings</code>）。<span class="tag ok">客户端已证实</span> 32×32 像素一个 token、单轴 ≤255 格；常规帧预算 ≤768 token（约 1024×768），另一条路径 ≤2048（应为高清检查）</div>
+      <div class="ctx"><b>时钟块</b> <span class="tag ok">客户端模板</span>：Date、Time、Monotonic time、Frame time、Round-trip time、Held modifiers、Confirmed commands；另有自定义指令、默认保存目录、多屏缩略图说明、可用绘图工具（整段上限 32,768 字节，带 <code>system_prompt_template_sha256</code>）</div>
+      <div class="ctx"><b>反馈文案</b> <span class="tag ok">客户端字符串</span>："Earlier commands may already have taken effect. Use this picture to decide what to do next. Do not repeat those actions blindly."、"Blocked or interrupted by user input."、"Sending command feedback with the next picture."</div>
+      <div class="ctx"><b>解码</b>：客户端统计 proposals / extraAccepted / speculativeMilliseconds，说明有投机解码；遥测含 wait_to_inject_ms、input_prepare_ms、Engine TTFT/TBT</div>
+      <div class="ctx"><b>历史条目类型</b>：system_prompt、user_text、assistant_text、reasoning、command、command_result、observation、image_header；媒体为 image/jpeg、audio/wav</div>
+      <div class="ctx"><b>输出</b>：<code>computer.commands</code> 动作 DSL（move / click / drag / scroll / press / hotkey / type / wait / inspect / confirm / 绘图…）</div>
+    </div>
+  </div>
+  <div class="pipe">
+    <b style="margin-right:6px">一帧的路径（遥测字段名）</b>
+    <span>capture_ntp</span><i>→</i><span>queue_to_send</span><i>→</i><span>frame_received</span><i>→</i><span>frame_enqueued</span><i>→</i><span>polling_for_input_frame</span><i>→</i><span class="k">frame_injected</span><i>→</i><span>engine_request_start</span><i>→</i><span>first_token</span><i>→</i><span>commands</span>
+  </div>
+  <p class="fine">"已证实"= 客户端确实发送、我们已用真实会话或二进制核对。"推断"= 来自二进制里的字段名、文案和遥测名，服务端如何拼装 prompt、取帧频率、上下文窗口无法从客户端确认。</p>
+</section>
+
+<section class="card">
+  <p class="q">03 · 我们 OpenSkydive 的模型收到什么</p>
+  <p class="a">客户端只发送 SD 音视频和控制事件。服务端决定选哪些帧、用什么模型、怎样把模型输出变成动作。</p>
+  <div class="vs">
+    <div>
+      <h4>官方 SD 服务（默认地址）</h4>
+      <div class="flow"><span>H.264 流 + 时间戳</span>→<span>官方 /realtime/sd</span>→<span>Terra</span>→<span>DSL 命令</span></div>
+      <p style="font-size:13px;margin:0">模型输入同卡片 02。我们控制的只有：发哪些帧（Fence + 节拍）、帧时间、回执内容和时机、开场配置。</p>
+    </div>
+    <div>
+      <h4>自定义 SD 服务（SKYDIVE_SIGNAL）</h4>
+      <div class="flow"><span>H.264 流 + 时间戳</span>→<span>外部 SD 网关</span>→<span>自选模型</span>→<span>DSL 命令</span></div>
+      <p style="font-size:13px;margin:0">外部服务可以选帧请求图片模型，也可以使用流式模型；两端接收同一种 SD 命令，发送同一种回执。</p>
+    </div>
+  </div>
+  <p class="fine">官方直连已在 Mac 验证，Windows 经 Codex 登录助手接入，待实机验证。自定义服务不会收到 ChatGPT 凭据。</p>
+</section>
+<section class="card" id="application">
+  <p class="q">04 · 同一个会话里，哪些状态可以同时存在？</p>
+  <p class="a">连接就绪时，语音可以一直监听，而任务、命令和确认各自推进。</p>
+  <div class="grid">
+    <div class="ins">
+      <div class="in"><b>连接</b>　空闲 → 建连中 → 就绪 → 关闭中 → 空闲</div>
+      <div class="in"><b>任务</b>　空闲 → 提交中 → 工作中 → 空闲；语音暂停时一起暂停</div>
+      <div class="in"><b>语音</b>　关闭 → 启动中 → 监听 ⇄ 暂停；断开后关闭</div>
+      <div class="in"><b>执行</b>　空闲 → 执行中 → 按需等待新帧 → 空闲</div>
+      <div class="in"><b>确认</b>　无 → 待确认 → 已处理；中断则清除，不沿用批准</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="srv">
+      <h3>一次语音暂停的例子</h3>
+      <div class="ctx">暂停前　连接就绪 · 监听 · 命令执行中</div>
+      <div class="ctx">按停止　保留连接 · 麦克风静音 · 中断执行</div>
+      <div class="ctx">恢复后　继续监听；旧命令的回调不能完成新命令</div>
+    </div>
+  </div>
+  <div class="pipe"><span>SD 消息 / 用户操作</span>→<span class="k">Rust Application</span>→<span>状态 + 有序动作</span>→<span>Swift / C# 执行</span>→<span class="k">结果回到 Rust</span></div>
+  <p class="fine">连接代次 generation 隔离重连；操作号 operation 区分同一连接中的命令。帧时间戳另行校验，不能用操作号代替。</p>
+</section>
+</main>
+</body>
+</html>

@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict'
+import childProcess from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import test from 'node:test'
+
+test('Windows development builds reuse only successful, intact outputs', async context => {
+  const root = mkdtempSync(join(tmpdir(), 'skydive build '))
+  const original = process.cwd()
+  const argv = process.argv
+  context.after(() => {
+    process.chdir(original)
+    process.argv = argv
+    context.mock.restoreAll()
+    syncBuiltinESMExports()
+    rmSync(root, { recursive: true, force: true })
+  })
+  const cwd = join(root, 'clients/windows')
+  mkdirSync(cwd, { recursive: true })
+  process.chdir(cwd)
+  const write = (path, text = '') => {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, text)
+  }
+  for (const file of ['../../core/Cargo.toml', '../../core/Cargo.lock', '../../core/build.rs',
+    '../../core/src/lib.rs', '../../core/include/SkydiveCore.h', '../../Brand/SkydiveAppIcon.ico',
+    '../../updates/windows-public.pem', 'OpenSkydive.csproj', 'NativePeer.props', 'BuildNative.cmd', 'BuildDev.mjs', 'UI/App.cs',
+    'Capture/GpuVideo.cpp', 'Probes/GpuProbe.cpp', 'Gpu.mak']) write(file)
+
+  let calls = []
+  let fail = false
+  context.mock.method(childProcess, 'spawn', (command, args) => {
+    const child = new EventEmitter()
+    if (command === 'dotnet') {
+      calls.push(args.includes('--no-restore') ? 'publish' : 'restore+publish')
+      write('obj/project.assets.json')
+      const out = args[args.indexOf('-o') + 1]
+      for (const name of ['OpenSkydive.exe', 'OpenSkydive.dll', 'dependency.dll']) write(join(out, name))
+    } else {
+      assert.equal(command, 'cmd.exe')
+      calls.push(args[2] === '.\\BuildCore.cmd' ? 'core' : args[3])
+      assert.equal(args.at(-1), '--dev')
+      if (args[2] === '.\\BuildCore.cmd') write(join(args.at(-2), 'SkydiveCore.dll'))
+      if (args[3] === 'NativeVideo') {
+        for (const name of ['NativeVideoAMD.exe', 'NativeVideoNVIDIA.exe']) write(join(args.at(-2), name))
+      }
+    }
+    queueMicrotask(() => child.emit('exit', fail ? 1 : 0))
+    return child
+  })
+  syncBuiltinESMExports()
+  let iteration = 0
+  const build = async (desktop = true) => {
+    process.argv = [process.execPath, 'BuildDev.mjs', 'publish', `-p:DesktopApp=${desktop}`]
+    calls = []
+    await import(`../clients/windows/BuildDev.mjs?test=${++iteration}`)
+    return calls
+  }
+  const full = ['core', 'VideoObjects', 'restore+publish', 'NativeVideo']
+  assert.deepEqual(await build(), full)
+  assert.deepEqual(await build(), [])
+  write('../../updates/windows-public.pem', 'rotated')
+  assert.deepEqual(await build(), ['publish'])
+  write('UI/App.cs', 'changed')
+  assert.deepEqual(await build(), ['publish'])
+  write('UI/New.cs')
+  assert.deepEqual(await build(), ['publish'])
+  rmSync('UI/New.cs')
+  assert.deepEqual(await build(), ['publish'])
+  write('NativePeer.props', 'new dependency')
+  assert.deepEqual(await build(), ['restore+publish'])
+  write('obj/project.assets.json', 'other runtime')
+  assert.deepEqual(await build(), ['restore+publish'])
+  for (const path of ['../../core/src/lib.rs', '../../core/include/SkydiveCore.h', 'Probes/GpuProbe.cpp', 'Gpu.mak']) {
+    write(path, 'changed')
+    assert.deepEqual(await build(), ['core', 'VideoObjects', 'NativeVideo'])
+  }
+  assert.deepEqual(await build(false), full)
+  assert.deepEqual(await build(), [])
+  rmSync('bin/dev-desktop-x64/dependency.dll')
+  assert.ok((await build()).includes('publish'))
+  write('UI/App.cs', 'bad edit')
+  fail = true
+  await assert.rejects(build(), /exited with 1/)
+  fail = false
+  assert.deepEqual(await build(), full)
+})

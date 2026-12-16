@@ -1,0 +1,9 @@
+<Project>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Input/Desktop.cs" Link="Desktop.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Input/NativeCommands.cs" Link="NativeCommands.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Input/Motion.cs" Link="Motion.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Overlay/RealtimePointer.cs" Link="RealtimePointer.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Capture/WindowCapturePolicy.cs" Link="WindowCapturePolicy.cs" />
+  </ItemGroup>
+</Project>

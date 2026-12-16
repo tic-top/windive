@@ -8,7 +8,7 @@ fn reference() {
     println!("cargo:rerun-if-changed=tests/reference");
     println!("cargo:rerun-if-changed=tests/abi");
     println!("cargo:rerun-if-changed=include");
-    // The earlier C core, with every exported symbol renamed to ref_* so it can
+    // The original C core, with every exported symbol renamed to ref_* so it can
     // live next to the Rust exports in one test binary.
     let mut reference = cc::Build::new();
     for name in [
