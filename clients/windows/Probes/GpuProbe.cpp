@@ -11,6 +11,7 @@
 #include <mftransform.h>
 #include <strmif.h>
 #include <codecapi.h>
+#include <wmcodecdsp.h>
 #include <wrl/client.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.Capture.h>
@@ -31,6 +32,7 @@
 #pragma comment(lib,"dwrite.lib")
 #pragma comment(lib,"mfplat.lib")
 #pragma comment(lib,"mfuuid.lib")
+#pragma comment(lib,"wmcodecdspuuid.lib")
 #pragma comment(lib,"mf.lib")
 #pragma comment(lib,"strmiids.lib")
 #pragma comment(lib,"user32.lib")
@@ -90,7 +92,7 @@ struct Source {
     // Replaces the scale-to-NV12 blit; NativeVideo composes thumbnails and the cursor here.
     std::function<void(ID3D11DeviceContext*, Slot&, int)> compose;
 
-    void setup(ID3D11Device* device, ID3D11DeviceContext* context, bool useWindow, HMONITOR monitor = nullptr) {
+    void setup(ID3D11Device* device, ID3D11DeviceContext* context, bool useWindow, HMONITOR monitor = nullptr, bool software = false) {
         if (monitor) {
             auto interop = winrt::get_activation_factory<capture::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
             HR(interop->CreateForMonitor(monitor, winrt::guid_of<capture::GraphicsCaptureItem>(), winrt::put_abi(item)));
@@ -106,6 +108,7 @@ struct Source {
         desc.Height = sourceHeight;
         desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+        if (software) desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
         HR(device->CreateTexture2D(&desc, nullptr, &input));
         if (useWindow) {
             window = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"OpenSkydive synthetic GPU probe",
@@ -144,6 +147,7 @@ struct Source {
         HR(writer->CreateTextFormat(L"Consolas", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
             DWRITE_FONT_STRETCH_NORMAL, 28, L"en-us", &font));
         if (target) HR(target->CreateSolidColorBrush(D2D1::ColorF(0xffffff), &brush));
+        if (software) return;
         ComPtr<ID3D11VideoDevice> hardware;
         HR(device->QueryInterface(IID_PPV_ARGS(&hardware)));
         HR(context->QueryInterface(IID_PPV_ARGS(&video)));
@@ -309,7 +313,10 @@ struct Encoder {
     double firstSubmit = -1, firstOutput = -1, begin = 0, end = 0, bytes = 0;
     bool drained = false;
 
-    void setup(ID3D11Device* device, LUID luid) {
+    ComPtr<ID3D11Texture2D> readback;
+    ComPtr<ID3D11DeviceContext> context;
+
+    void setupHardware(ID3D11Device* device, LUID luid) {
         ComPtr<IMFAttributes> filter;
         HR(MFCreateAttributes(&filter, 1));
         HR(filter->SetBlob(MFT_ENUM_ADAPTER_LUID, reinterpret_cast<const UINT8*>(&luid), sizeof(luid)));
@@ -335,6 +342,22 @@ struct Encoder {
         HR(MFCreateDXGIDeviceManager(&token, &manager));
         HR(manager->ResetDevice(device, token));
         HR(transform->ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, reinterpret_cast<ULONG_PTR>(manager.Get())));
+    }
+
+    void setup(ID3D11Device* device, LUID luid, bool software = false) {
+        if (software) {
+            HR(CoCreateInstance(CLSID_CMSH264EncoderMFT, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&transform)));
+            D3D11_TEXTURE2D_DESC desc{};
+            desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+            desc.Width = width;
+            desc.Height = height;
+            desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+            desc.Usage = D3D11_USAGE_STAGING;
+            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            HR(device->CreateTexture2D(&desc, nullptr, &readback));
+            device->GetImmediateContext(&context);
+            credits = 1;
+        } else setupHardware(device, luid);
         ComPtr<ICodecAPI> api;
         HR(transform.As(&api));
         VARIANT low{}, pictures{};
@@ -354,10 +377,43 @@ struct Encoder {
         HR(transform->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0));
     }
 
+    void softwareInput(ID3D11Texture2D* image, IMFMediaBuffer** result) {
+        const DWORD length = width * height * 3 / 2;
+        HR(MFCreateMemoryBuffer(length, result));
+        auto buffer = *result;
+        HR(buffer->SetCurrentLength(length));
+        context->CopyResource(readback.Get(), image);
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        HR(context->Map(readback.Get(), 0, D3D11_MAP_READ, 0, &mapped));
+        BYTE* luma = nullptr;
+        HRESULT locked = buffer->Lock(&luma, nullptr, nullptr);
+        if (FAILED(locked)) context->Unmap(readback.Get(), 0);
+        HR(locked);
+        BYTE* chroma = luma + width * height;
+        for (UINT row = 0; row < height; row += 2) {
+            const BYTE* top = static_cast<const BYTE*>(mapped.pData) + row * mapped.RowPitch;
+            for (UINT column = 0; column < width; column += 2) {
+                int red = 0, green = 0, blue = 0;
+                for (UINT line = 0; line < 2; ++line) {
+                    const BYTE* pixel = top + line * mapped.RowPitch + column * 4;
+                    for (UINT offset = 0; offset < 2; ++offset, pixel += 4) {
+                        blue += pixel[0]; green += pixel[1]; red += pixel[2];
+                        luma[(row + line) * width + column + offset] = BYTE(16 + ((66 * pixel[2] + 129 * pixel[1] + 25 * pixel[0] + 128) >> 8));
+                    }
+                }
+                *chroma++ = BYTE(128 + ((-38 * red - 74 * green + 112 * blue + 512) >> 10));
+                *chroma++ = BYTE(128 + ((112 * red - 94 * green - 18 * blue + 512) >> 10));
+            }
+        }
+        context->Unmap(readback.Get(), 0);
+        HR(buffer->Unlock());
+    }
+
     void submit(Slot& slot, int tick) {
         ComPtr<IMFMediaBuffer> buffer;
         ComPtr<IMFSample> sample;
-        HR(MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D), slot.texture.Get(), 0, FALSE, &buffer));
+        if (readback) softwareInput(slot.texture.Get(), &buffer);
+        else HR(MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D), slot.texture.Get(), 0, FALSE, &buffer));
         HR(MFCreateSample(&sample));
         HR(sample->AddBuffer(buffer.Get()));
         HR(sample->SetSampleTime(pts(tick)));
@@ -437,6 +493,17 @@ struct Encoder {
     }
 
     void pump() {
+        if (readback) {
+            if (!credits) {
+                while (!pending.empty()) {
+                    auto before = pending.size();
+                    output();
+                    if (pending.size() == before) break;
+                }
+                credits = 1;
+            }
+            return;
+        }
         for (;;) {
             ComPtr<IMFMediaEvent> event;
             HRESULT next = events->GetEvent(MF_EVENT_FLAG_NO_WAIT, &event);

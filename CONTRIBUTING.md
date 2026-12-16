@@ -32,7 +32,7 @@ dist/OpenSkydive.app/Contents/MacOS/OpenSkydive --mac-probe
 
 ### Windows
 
-Use the **x64 Native Tools Command Prompt for VS 2022** with C++, the Windows SDK, C++/WinRT, .NET 8 SDK, Rust, Node.js 20 or later and FFmpeg on `PATH`. The video probes need a compatible hardware H.264 encoder. Choose a fresh output directory for each build.
+Use the **x64 Native Tools Command Prompt for VS 2022** with C++, the Windows SDK, C++/WinRT, .NET 8 SDK, Rust, Node.js 20 or later and FFmpeg on `PATH`. Choose a fresh output directory for each build. To exercise the software H.264 path without a dedicated GPU, run `set SKYDIVE_VIDEO_ENCODER=software` before the synthetic RTC loopback and `set SKYDIVE_VIDEO_ENCODER=` afterwards. The standalone GPU benchmarks still require hardware encoding.
 
 ```cmd
 call clients\windows\BuildNative.cmd "%CD%\dist\win-x64"

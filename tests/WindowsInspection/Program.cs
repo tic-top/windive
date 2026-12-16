@@ -26,6 +26,22 @@ var bounds = new Rectangle(0, 0, 1280, 960);
 
 if (args.FirstOrDefault() == "--pattern")
 {
+    if (args.Length == 3)
+    {
+        if (Environment.GetEnvironmentVariable("SKYDIVE_VIDEO_ENCODER") != "software")
+        {
+            Console.Error.WriteLine("line=478 hr=0x887a0002");
+            Environment.ExitCode = 1;
+            return;
+        }
+        using var frame = new BinaryWriter(Console.OpenStandardOutput());
+        frame.Write(key.Length);
+        frame.Write(Stopwatch.GetTimestamp());
+        frame.Write(key);
+        frame.Flush();
+        Console.OpenStandardInput().ReadByte();
+        return;
+    }
     Check(args.Length == 10 && args[3..8].SequenceEqual(["0", "0", "1280", "960", ""]));
     bool single = args[8] == "single";
     Check(single ? args[1..3].SequenceEqual(["1024", "768"]) && args[9] == "B"
@@ -431,6 +447,71 @@ Console.WriteLine("PASS telemetry, ready, paused suppression, one refresh, old c
 if (Environment.GetEnvironmentVariable("DOTNET_ROOT") == null)
     Environment.SetEnvironmentVariable("DOTNET_ROOT", new DirectoryInfo(RuntimeEnvironment.GetRuntimeDirectory()).Parent!.Parent!.Parent!.FullName);
 string child = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "WindowsInspection.exe" : "WindowsInspection");
+using (var fallbackStop = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+{
+    var attempts = new List<bool>();
+    bool delivered = false;
+    try
+    {
+        await NativeVideo.StartEncoder(child, child, false, fallbackStop.Token, (path, software, started) =>
+        {
+            attempts.Add(software);
+            return NativeVideo.ReadAsync(path, video, true, () => false, (data, _, idr, _) =>
+            {
+                started();
+                delivered = idr && data.SequenceEqual(key);
+                fallbackStop.Cancel();
+            }, fallbackStop.Token, null, null, null, software: software);
+        });
+    }
+    catch (OperationCanceledException) when (fallbackStop.IsCancellationRequested) { }
+    Check(delivered && attempts.SequenceEqual([false, false, true]));
+    attempts.Clear();
+    try
+    {
+        await NativeVideo.StartEncoder(child, child, false, CancellationToken.None, (_, software, started) =>
+        {
+            attempts.Add(software);
+            started();
+            throw new IOException("after first frame");
+        });
+        Check(false);
+    }
+    catch (IOException error) when (error.Message == "after first frame") { }
+    Check(attempts.SequenceEqual([false]));
+    attempts.Clear();
+    await NativeVideo.StartEncoder(child, child, true, CancellationToken.None, (_, software, _) =>
+    {
+        attempts.Add(software);
+        return Task.CompletedTask;
+    });
+    Check(attempts.SequenceEqual([true]));
+    attempts.Clear();
+    using var cancelStartup = new CancellationTokenSource();
+    try
+    {
+        await NativeVideo.StartEncoder(child, child, false, cancelStartup.Token, (_, software, _) =>
+        {
+            attempts.Add(software);
+            cancelStartup.Cancel();
+            throw new IOException("stopped");
+        });
+        Check(false);
+    }
+    catch (OperationCanceledException error) when (error.CancellationToken == cancelStartup.Token) { }
+    Check(attempts.SequenceEqual([false]));
+    try
+    {
+        await NativeVideo.StartEncoder(child, child, false, CancellationToken.None,
+            (path, _, _) => throw new IOException(path));
+        Check(false);
+    }
+    catch (IOException error)
+    {
+        Check(!error.Message.Contains(child) && error.InnerException is AggregateException { InnerExceptions.Count: 3 });
+    }
+    Console.WriteLine("PASS DXGI_ERROR_NOT_FOUND fallback, software override, cancellation, startup errors and no midstream restart");
+}
 var pipe = new NativeVideo.Source(bounds, null);
 var packets = new List<bool>();
 int pulses = 0;

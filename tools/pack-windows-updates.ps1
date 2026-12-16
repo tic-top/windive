@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$DesktopDir,
     [Parameter(Mandatory)][ValidatePattern('^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')][string]$Version,
-    [Parameter(Mandatory)][string]$OutputDir
+    [Parameter(Mandatory)][string]$OutputDir,
+    [string]$Vpk
 )
 $ErrorActionPreference = 'Stop'
 $desktop = (Resolve-Path -LiteralPath $DesktopDir).ProviderPath
@@ -25,9 +26,13 @@ $releases = Join-Path $work 'releases'
 $assets = Join-Path $work 'assets'
 try {
     [void][IO.Directory]::CreateDirectory($assets)
-    & dotnet tool install vpk --version 1.2.161 --tool-path $tools
-    if ($LASTEXITCODE) { throw 'Failed to install the pinned vpk tool.' }
-    & "$tools\vpk.exe" pack --packId Windive --packVersion $Version --packDir $desktop --mainExe OpenSkydive.exe `
+    if (!$Vpk) {
+        & dotnet tool install vpk --version 1.2.161 --tool-path $tools
+        if ($LASTEXITCODE) { throw 'Failed to install the pinned vpk tool.' }
+        $Vpk = "$tools\vpk.exe"
+    }
+    $Vpk = (Resolve-Path -LiteralPath $Vpk).ProviderPath
+    & $Vpk pack --packId Windive --packVersion $Version --packDir $desktop --mainExe OpenSkydive.exe `
         --icon "$PSScriptRoot\..\Brand\SkydiveAppIcon.ico" --runtime win-x64 --channel win --noPortable --delta None --outputDir $releases
     if ($LASTEXITCODE) { throw 'Velopack packaging failed.' }
     $package = "Windive-$Version-full.nupkg"

@@ -88,7 +88,7 @@ OpenSkydive.exe --rtc-loopback
 - 也可以在启动时将 `SKYDIVE_SIGNAL` 设为可信 SD 服务的完整 HTTPS 地址或回环 HTTP 地址，此时不发送 ChatGPT 凭据，offer 用 Windows 平台标识。服务需接受 Windows 的 WebRTC offer，支持 H.264、Opus 和有序数据通道 0，返回匹配的 `session.created`。真实控制要求连续 `batch_seq` 及命中已发送帧的 `input_video_capture_ntp_ms`。
 - `--realtime --pattern` 只发送合成图。若使用上面的构建路径，在仓库根目录运行 `npm ci --prefix tests/replay --ignore-scripts` 后执行 `node tools/sd-probe.mjs clients/windows/bin/native-x64/OpenSkydive.exe`，可在本机自动启动回放网关并检查双目标命中及回执，不需要官方授权。
 - 不带参数启动或 `--realtime` 时，首次先显示引导窗，然后打开控制窗，任务框为空。`--realtime --execute "任务"` 会预填任务。`--realtime --voice` 直接开始只用语音的会话。流程和文案与 macOS 浮条相同，见 macOS baseline：选择显示器，点 Send 开始文字任务，点 Speak to Skydive 开始语音会话；任务、画布和检查点在右键菜单中，采集选项和推理强度在设置中。关闭窗口只是隐藏到通知区，通知区菜单的 Quit 退出，Ctrl+Alt+Space 重新打开。按 Ctrl+Shift+. 或 1 秒内按两次 Esc 停止并隐藏窗口。
-- 单独 `dotnet publish` 只构建主程序。实时模式还需要同目录的 `SkydiveCore.dll` 和 `NativeVideoNVIDIA.exe` 或 `NativeVideoAMD.exe`，详见 [原生视频源](NativeVideo.md)。辅助程序目前按 x64 验证。没有兼容硬编时会报错退出。
+- 单独 `dotnet publish` 只构建主程序。实时模式还需要同目录的 `SkydiveCore.dll` 和 `NativeVideoNVIDIA.exe` 或 `NativeVideoAMD.exe`，详见 [原生视频源](NativeVideo.md)。辅助程序目前按 x64 验证。硬编无法输出首帧时自动尝试 Windows 软件编码，不要求独立显卡。
 - 分发前请阅读输出中的 `licenses/SIPSorcery.md`。所用 10.0.22 包含额外地域使用和分发限制。
 
 ### 动作时序
@@ -107,7 +107,7 @@ OpenSkydive.exe --rtc-loopback
 
 两块以上显示器时可在设置中勾选 “Share all displays with Skydive for this app run”。显示器按左、上、设备名排序，活动屏另加 112 像素缩略栏，竖屏用底栏，其余用右栏。helper 为每块屏各开一个 WGC 会话，约每秒刷新一次缩略图，GPU 上用 VideoProcessor 缩放、D2D 绘边框，再转 NV12 编码。鼠标所在屏为红框，其余灰框。每帧附带 helper 按当时指针位置算出的 SVIEW，单屏不发 SVIEW。模型移到缩略图上只预看，左键点击后切到该屏，等新屏首帧送出后才回执。高清帧同样带栏，栏宽按比例放大，坐标经 `skydive_display_remap` 映射回普通帧。布局、命中、路由和 SVIEW 载荷都调用与 Mac 相同的 C ABI，差异见 `core/DISPLAY-DIVERGENCES.md`。
 
-`NativeVideoAMD.exe --compose-probe <目录>`（或 NVIDIA 版）不需要第二块屏。它在主屏旁虚构横屏和竖屏显示器，用纯色纹理代替其采集，检查合成图的红灰边框、缩略图、活动区、栏底、箭头和编码，再用主屏真实 WGC 帧跑一组。每组写出画布 `.bmp` 与编码后的 `.h264`，标准输出逐组打印 `PASS/FAIL`、布局、SVIEW 和缩略图矩形。
+`NativeVideoAMD.exe --compose-probe <目录>`（或 NVIDIA 版）不需要第二块屏。它在主屏旁虚构横屏和竖屏显示器，用纯色纹理检查红灰边框、缩略图、活动区、栏底、箭头和编码，再用 WGC 仅采集探针自己创建的测试卡窗口，检查绿色目标。每组写出画布 `.bmp` 与编码后的 `.h264`，标准输出逐组打印 `PASS/FAIL`、布局、SVIEW 和缩略图矩形。设置 `SKYDIVE_VIDEO_ENCODER=software` 可验证 WARP 和软件编码。
 
 2026-12-16 测试机 接了第二块屏，两块屏都是 144 dpi（150%）、横屏：`\\.\DISPLAY1` 2560×1600 接 AMD 610M，`\\.\DISPLAY6` 3840×2160 接 RTX 4070 Laptop，测过两种排列（DISPLAY1 主屏在左，以及 DISPLAY6 主屏、DISPLAY1 在 (-2560,550)）。合成探针 `--compose-probe` 在两块 GPU 上均通过：横屏 1056×590（活动区 944×590，右栏，缩略图 `(950,28,100,56)`、`(950,137,100,63)`），竖屏 532×1056（活动区 532×944，底栏），鼠标在活动屏时 SVIEW 为 `02 02 00 00 05 00 00 00 03 20`，在虚构左屏时为 `02 01 ff ff f9 ac 00 00 00 50`。实时两屏测试先用不透明的全屏测试卡盖住两块屏，管道读写，每块屏轮流作活动屏（两种顺序），指针在两屏间移动（SetCursorPos），两块 GPU、system 和 composite 两种光标模式都测了。DISPLAY1 活动时解码帧为 1056×590，缩略图 `(950,25,100,63)`、`(950,140,100,56)`；DISPLAY6 活动时为 1184×604（点 2560×1440 → 1072×604），缩略图 `(1078,25,100,63)`、`(1078,140,100,56)`。两者都与 C# `VideoSize`/`DisplayLayout` 和 core `skydive_display_layout` 一致。第二种排列下 8 组共 598 帧，SVIEW 零错误，例如 DISPLAY1 活动、指针在 DISPLAY6 (1920,1080) 时为 `01 02 00 00 07 80 00 00 04 38`。红框跟着指针所在的屏走，箭头只在指针位于活动屏时出现在活动区（composite 模式为 helper 画的箭头）。另一屏测试卡变色后，最慢 1.054 秒进入缩略图。用真实的 `RealtimeInspection` 和 GPU helper 做带缩略栏的 inspect，两块屏都成功：DISPLAY1 解码 IDR 1490×832（活动区 1332×832，栏 158），DISPLAY6 为 2010×1024（活动区 1820×1024，栏 190），等于 `DetailLayout`；栏内点经 `Remap` 落回普通帧的同一缩略图。仿照 `SwitchDisplay` 停掉旧屏、启动新屏，到新屏第一帧分别用了 788 ms 和 775 ms，首帧就是新布局，在 10 秒等待之内。实测还发现 WGC 时间戳系统性超前（见 [NativeVideo.md](NativeVideo.md)），`captureCounter` 会把它截到取帧时刻。仍未验证的有三项：OEM 箭头热点为 `(0,0)`，非零热点的缩放没测；完整客户端由模型驱动切屏、inspect 没经回放网关跑（测试机 的 `replay/node_modules` 缺 `werift`）；没有物理竖屏。
 

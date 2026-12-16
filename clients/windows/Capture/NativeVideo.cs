@@ -58,33 +58,47 @@ internal static partial class NativeVideo
     {
         if (size.Width is <= 0 or > 8192 || size.Height is <= 0 or > 8192 ||
             ((size.Width | size.Height) & 1) != 0) throw new ArgumentOutOfRangeException(nameof(size));
+        string Helper(string file) => Path.Combine(AppContext.BaseDirectory, file);
+        var nvidia = Helper("NativeVideoNVIDIA.exe");
+        var standard = Helper("NativeVideoAMD.exe");
+        var softwareOnly = Environment.GetEnvironmentVariable("SKYDIVE_VIDEO_ENCODER") == "software";
+        await StartEncoder(nvidia, standard, softwareOnly, token, (path, software, started) =>
+            ReadAsync(path, size, pattern, blue, (data, stamp, idr, view) =>
+            {
+                started();
+                frame(data, stamp, idr, view);
+            }, token, source, refresh, idle, encoded, software)).ConfigureAwait(false);
+    }
+
+    internal static async Task StartEncoder(string nvidia, string standard, bool softwareOnly, CancellationToken token,
+        Func<string, bool, Action, Task> run)
+    {
         var failures = new List<Exception>();
-        foreach (var file in new[] { "NativeVideoNVIDIA.exe", "NativeVideoAMD.exe" })
+        var fallback = File.Exists(standard) ? standard : nvidia;
+        if (!File.Exists(fallback)) throw new IOException("缺少视频组件，请重新安装 OpenSkydive。");
+        foreach (var (path, software) in new[] { (nvidia, false), (standard, false), (fallback, true) })
         {
             token.ThrowIfCancellationRequested();
-            var path = Path.Combine(AppContext.BaseDirectory, file);
-            if (!File.Exists(path)) { failures.Add(new FileNotFoundException(path)); continue; }
+            if ((!software && softwareOnly) || !File.Exists(path)) continue;
             bool started = false;
             try
             {
-                await ReadAsync(path, size, pattern, blue, (data, stamp, idr, view) =>
-                {
-                    started = true;
-                    frame(data, stamp, idr, view);
-                }, token, source, refresh, idle, encoded).ConfigureAwait(false);
+                await run(path, software, () => started = true).ConfigureAwait(false);
                 return;
             }
-            catch (Exception error) when (!started && !token.IsCancellationRequested)
+            catch (Exception error) when (!started)
             {
+                token.ThrowIfCancellationRequested();
                 failures.Add(error);
             }
         }
-        throw new AggregateException("Native H264 startup failed", failures);
+        throw new IOException("无法启动屏幕视频。请检查 Windows 屏幕捕获权限和媒体功能（Windows N 版需要媒体功能包）。",
+            new AggregateException("H.264 startup failed", failures));
     }
 
     internal static async Task ReadAsync(string path, Size size, bool pattern, Func<bool> blue,
         Frame frame, CancellationToken token, Source? source,
-        Func<bool>? refresh, Action? idle, Action<double>? encoded = null)
+        Func<bool>? refresh, Action? idle, Action<double>? encoded = null, bool software = false)
     {
         var start = new ProcessStartInfo(path)
         {
@@ -95,6 +109,8 @@ internal static partial class NativeVideo
         bool card = pattern && (source?.Card ?? size == new Size(640, 480));
         bool color = source != null && card && blue();
         source?.Configure(start, pattern, color);
+        if (software) start.Environment["SKYDIVE_VIDEO_ENCODER"] = "software";
+        else start.Environment.Remove("SKYDIVE_VIDEO_ENCODER");
         if (encoded != null) start.Environment["SKYDIVE_PIPE_TIMING"] = "1";
         else start.Environment.Remove("SKYDIVE_PIPE_TIMING");
         var duration = new byte[sizeof(double)];
@@ -120,7 +136,7 @@ internal static partial class NativeVideo
             while (true)
             {
                 token.ThrowIfCancellationRequested();
-                timeout.CancelAfter(previous == 0 ? 15000 : 3000);
+                timeout.CancelAfter(previous == 0 ? 10000 : 3000);
                 int current = Volatile.Read(ref requests);
                 bool next = card && blue();
                 bool fresh = refresh?.Invoke() == true;

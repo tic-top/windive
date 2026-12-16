@@ -21,8 +21,10 @@ Choose the newest [release](https://github.com/tic-top/windive/releases) that in
 
 | Platform | Requirements | Install | Show the task bar |
 | --- | --- | --- | --- |
-| Windows x64 | Windows 10 build 19041 or later. Hardware H.264 encoding (NVIDIA or AMD; Intel unverified). No software fallback. | Run `Windive-win-Setup.exe` as your normal user. | `Ctrl` + `Alt` + `Space` |
+| Windows x64 | Windows 10 build 19041 or later. Windows N editions need the Media Feature Pack. | Run `Windive-win-Setup.exe` as your normal user. | `Ctrl` + `Alt` + `Space` |
 | macOS | macOS 14 or later, Apple silicon or Intel. | Extract `Windive-macos-universal.zip` and move `OpenSkydive.app` to Applications. | `Control` + `Space` |
+
+**Windows video:** Current source builds try hardware H.264 first, then use the Windows software encoder if no hardware encoder delivers a first frame. A dedicated GPU is not required. Software encoding uses more CPU. Older installers may lack this fallback.
 
 ## Your first task
 

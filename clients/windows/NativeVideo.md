@@ -4,11 +4,23 @@
 
 `NativeVideo.RunAsync(size, pattern, blue, frame, token)` 每个回调交付一个 Annex B 访问单元和 Windows QPC 计数。使用 `Stopwatch.GetElapsedTime(stamp)` 计算帧龄。显示器时间取自 WGC 的 `SystemRelativeTime`，换算为 QPC。它若晚于取帧时刻（`TryGetNextFrame` 后读的 QPC），超前不超过 20 ms 时截到取帧时刻，超过则报错，因此不会发出未来时间。2026-12-16 测试机 实测（AMD 610M，DISPLAY1，一次覆盖测试卡的实时运行）74 帧中有 70 帧（94.6%）被截，超前中位 8.29 ms、P95 9.33 ms、最大 9.93 ms。超前几乎每帧稳定在约 8 ms，是系统性偏移而不是抖动，所以截断后的 STIME 和帧龄比 WGC 原值晚约 8 ms。动作后的新鲜度判断和 STIME 都以截断后的值为准。原因未证实：8.3 ms 正好是 120 Hz 的一个刷新周期，`SystemRelativeTime` 可能是 DWM 这一帧预定上屏（vblank）的时刻，而不是合成完成的时刻。这一次只测了一台机器，不能当作其他机器的上限。合成时间取自绘制完成时。回调应尽快返回，以免管道反压。`NativeVideo.RequestKeyFrame()` 在下一次提交前请求硬件发出 IDR。取消由调用方捕获 `OperationCanceledException`。
 
-`pattern=true` 时 640×480 绘制绿蓝卡，1600×1000 绘制动态文字。实时入口使用 `NativeVideo.RunAsync(inspection, false, ...)`，传入用户所选屏幕的设备名、物理边界和尺寸。首帧前优先 NVIDIA，再尝试 AMD 进程（也可选择 Intel，未验证），开始交付后遇错结束。无软件回退。
+`pattern=true` 时 640×480 绘制绿蓝卡，1600×1000 绘制动态文字。实时入口使用 `NativeVideo.RunAsync(inspection, false, ...)`，传入用户所选屏幕的设备名、物理边界和尺寸。首帧前依次尝试 NVIDIA、AMD/Intel 硬件编码，再使用 WARP 和 Windows 自带的 H.264 软件编码器。软件编码可能增加 CPU 负载，Windows N 版需安装媒体功能包。交付首帧后遇错不切换编码器，取消时也不重试。
+
+`NativeVideoAMD.exe` 是应用自带的视频助手，也支持 Intel 和软件编码，不是 AMD 驱动。旧版在枚举不到匹配显卡时可能报告 `0x887A0002`（`DXGI_ERROR_NOT_FOUND`）。在新版应用输出目录用 PowerShell 强制测试软件路径，不采集桌面：
+
+```powershell
+$previous = $env:SKYDIVE_VIDEO_ENCODER
+try {
+    $env:SKYDIVE_VIDEO_ENCODER = 'software'
+    .\OpenSkydive.exe --rtc-loopback
+} finally {
+    $env:SKYDIVE_VIDEO_ENCODER = $previous
+}
+```
 
 启用延迟监测时，父进程只给当前视频子进程设置 `SKYDIVE_PIPE_TIMING=1`。新助手给非空包的 32 位长度置最高位，在原有 12 或 22 字节头之后、H.264 之前附上小端 double（毫秒，编码提交到输出），该值不计入长度、不发往 WebRTC。旧助手没有此位时仍按原格式读取，编码耗时留空。未开启监测和心跳包的格式不变。
 
-静止时管道的零长度、零时间戳包仅表示采集进程存活，不上传、不推进帧时钟，不能解除动作后的等待。高清检查需第二路硬编会话。`BuildNative.cmd` 同时带上共享的 `SkydiveCore.dll`，在实际提交 WebRTC 前插入 STIME v3，共享全部显示器时附带 helper 给出的 SVIEW v1。
+静止时管道的零长度、零时间戳包仅表示采集进程存活，不上传、不推进帧时钟，不能解除动作后的等待。高清检查会单独启动编码器，也支持软件编码。`BuildNative.cmd` 同时带上共享的 `SkydiveCore.dll`，在实际提交 WebRTC 前插入 STIME v3，共享全部显示器时附带 helper 给出的 SVIEW v1。
 
 实屏 helper 的参数为 `--monitor 左 上 宽 高 设备名 stream|single B|G system|composite`，后接可选的 `栏宽 活动下标` 与每块显示器的 `左 上 宽 高`（按缩略图顺序，最多 16 块，活动屏须等于前面的边界）。`system` 采集系统光标，`composite` 关闭采集光标并合成箭头。带显示器列表时每包头部为 22 字节：长度 4、QPC 8、SVIEW 载荷 10（首字节为 0 表示无快照，心跳全零），否则保持 12 字节。缩略图首帧最多等 1 秒，之后约每秒刷新。`--compose-probe <目录>` 见 [Windows README](README.md#光标和多屏)。
 
