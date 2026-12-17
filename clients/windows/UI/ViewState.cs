@@ -33,7 +33,7 @@ sealed class ViewState(SessionController session)
         {
             ["number"] = displayIndex + 1,
             ["microphone"] = UICore.Text(session.Voice && !session.State.SuppressCommands ? "windows.microphone.on" : "windows.microphone.off")
-        }) + "\n" + session.Info?.Label;
+        });
 
     internal UICore.MenuInput MenuInput => new(session.Running, session.Settings.RememberPrompts, SessionController.ResumeNext,
         session.Saved is { } saved ? new UICore.Saved(saved.CanResumeRemotely, saved.HasTaskNotes, saved.HistoryItemCount) : null,

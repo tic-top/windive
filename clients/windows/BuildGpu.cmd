@@ -1,6 +1,6 @@
 @echo off
 setlocal
-if not "%~1"=="NativeVideo" if not "%~1"=="GpuProbe" if not "%~1"=="VideoObjects" exit /b 2
+if not "%~1"=="NativeVideo" if not "%~1"=="VideoObjects" exit /b 2
 if "%~2"=="" exit /b 2
 set "out=%~f2"
 cd /d "%~dp0" || exit /b 1
@@ -14,4 +14,4 @@ if "%~3"=="--dev" (
 if not exist "%cache%\" mkdir "%cache%" || exit /b 1
 nmake /nologo /f Gpu.mak CACHE=%cache% TARGET=%target% %~1 || exit /b 1
 if "%~1"=="VideoObjects" exit /b 0
-for %%G in (AMD NVIDIA) do copy /y "%cache%\%~1%%G.exe" "%out%\" >nul || exit /b 1
+copy /y "%cache%\NativeVideo.exe" "%out%\" >nul || exit /b 1

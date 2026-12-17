@@ -1,6 +1,6 @@
-#define NATIVE_VIDEO
 #include "SkydiveCore.h"
 #include "../Probes/GpuProbe.cpp"
+#include "TailEncoder.h"
 #include <shellscalingapi.h>
 #include <atomic>
 #include <cerrno>
@@ -111,11 +111,7 @@ HMONITOR monitorAt(const RECT& rect) {
     return monitor;
 }
 
-ComPtr<ID2D1Bitmap> shared(ID2D1RenderTarget* target, ID3D11Texture2D* texture);
-
 struct Scaler {
-    ComPtr<ID2D1RenderTarget> surface;
-    ComPtr<ID2D1Bitmap> bitmap;
     ComPtr<ID3D11VideoContext> video;
     ComPtr<ID3D11VideoDevice> hardware;
     ComPtr<ID3D11VideoProcessorEnumerator> enumerator;
@@ -125,13 +121,7 @@ struct Scaler {
     UINT frame = 0;
 
     void setup(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* input,
-               UINT inputWidth, UINT inputHeight, UINT outputWidth, UINT outputHeight,
-               ID2D1RenderTarget* softwareTarget = nullptr) {
-        if (softwareTarget) {
-            surface = softwareTarget;
-            bitmap = shared(softwareTarget, input);
-            return;
-        }
+               UINT inputWidth, UINT inputHeight, UINT outputWidth, UINT outputHeight) {
         HR(device->QueryInterface(IID_PPV_ARGS(&hardware)));
         HR(context->QueryInterface(IID_PPV_ARGS(&video)));
         D3D11_VIDEO_PROCESSOR_CONTENT_DESC content{};
@@ -154,13 +144,6 @@ struct Scaler {
     }
 
     void blit(ID3D11Texture2D* output) {
-        if (surface) {
-            auto size = surface->GetSize();
-            surface->BeginDraw();
-            surface->DrawBitmap(bitmap.Get(), D2D1::RectF(0, 0, size.width, size.height));
-            HR(surface->EndDraw());
-            return;
-        }
         auto& view = outputs[output];
         if (!view) {
             D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC desc{};
@@ -232,7 +215,7 @@ struct Composer {
     SkydiveDisplayLayout layout{};
     std::vector<SkydiveRect> tiles, displays;
     int active = -1;
-    bool arrowEnabled = false, software = false;
+    bool arrowEnabled = false;
     UINT activeWidth = 0, activeHeight = 0, frameWidth = 0, frameHeight = 0;
     SkydiveRect activeBounds{};
     ComPtr<ID2D1Factory> factory;
@@ -323,22 +306,21 @@ struct Composer {
 
     // `input` is the native BGRA frame of the active display (Source.input or a synthetic texture).
     void setup(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* input, UINT nativeWidth,
-               UINT nativeHeight, UINT dpi, bool drawArrow, bool useSoftware = false) {
-        software = useSoftware;
+               UINT nativeHeight, UINT dpi, bool drawArrow) {
         arrowEnabled = drawArrow;
         HR(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf()));
         constexpr UINT drawable = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
         activeTexture = bgra(device, activeWidth, activeHeight, drawable);
         activeTarget = drawOn(factory.Get(), activeTexture.Get());
-        scale.setup(device, context, input, nativeWidth, nativeHeight, activeWidth, activeHeight, software ? activeTarget.Get() : nullptr);
+        scale.setup(device, context, input, nativeWidth, nativeHeight, activeWidth, activeHeight);
         if (composed()) {
             canvas = bgra(device, frameWidth, frameHeight, drawable);
             canvasTarget = drawOn(factory.Get(), canvas.Get());
             activeBitmap = shared(canvasTarget.Get(), activeTexture.Get());
             HR(canvasTarget->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), &brush));
-            if (!software) convert.setup(device, context, canvas.Get(), frameWidth, frameHeight, frameWidth, frameHeight);
+            convert.setup(device, context, canvas.Get(), frameWidth, frameHeight, frameWidth, frameHeight);
             thumbnails.resize(displays.size());
-        } else if (!software) {
+        } else {
             convert.setup(device, context, activeTexture.Get(), activeWidth, activeHeight, activeWidth, activeHeight);
         }
         if (drawArrow) loadArrow(dpi);
@@ -367,11 +349,9 @@ struct Composer {
         entry.nativeHeight = entry.item.Size().Height;
         if (LONG(entry.nativeWidth) != bounds.right - bounds.left || LONG(entry.nativeHeight) != bounds.bottom - bounds.top)
             throw E_INVALIDARG;
-        entry.native = bgra(device, entry.nativeWidth, entry.nativeHeight,
-                            software ? D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET : 0);
-        auto surface = software ? drawOn(factory.Get(), entry.tile.Get()) : ComPtr<ID2D1RenderTarget>{};
+        entry.native = bgra(device, entry.nativeWidth, entry.nativeHeight, 0);
         entry.scale.setup(device, context, entry.native.Get(), entry.nativeWidth, entry.nativeHeight,
-                          UINT(tiles[index].width), UINT(tiles[index].height), surface.Get());
+                          UINT(tiles[index].width), UINT(tiles[index].height));
         ComPtr<IDXGIDevice> dxgi;
         HR(device->QueryInterface(IID_PPV_ARGS(&dxgi)));
         winrt::com_ptr<IInspectable> wrapped;
@@ -447,8 +427,7 @@ struct Composer {
         }
         std::memset(slot.viewPayload, 0, sizeof(slot.viewPayload));
         if (!composed()) {
-            if (software) slot.texture = activeTexture;
-            else convert.blit(slot.texture.Get());
+            convert.blit(slot.texture.Get());
             context->Flush();
             return;
         }
@@ -478,8 +457,7 @@ struct Composer {
         }
         canvasTarget->PopAxisAlignedClip();
         HR(canvasTarget->EndDraw());
-        if (software) slot.texture = canvas;
-        else convert.blit(slot.texture.Get());
+        convert.blit(slot.texture.Get());
         context->Flush();
     }
 };
@@ -490,42 +468,66 @@ UINT monitorDpi(HMONITOR monitor) {
     return x;
 }
 
-void createDevice(IDXGIAdapter1* adapter, ComPtr<ID3D11Device>& device, ComPtr<ID3D11DeviceContext>& context) {
-    HR(D3D11CreateDevice(adapter, adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_WARP, nullptr,
-        D3D11_CREATE_DEVICE_BGRA_SUPPORT | (adapter ? D3D11_CREATE_DEVICE_VIDEO_SUPPORT : 0), nullptr, 0,
-        D3D11_SDK_VERSION, &device, nullptr, &context));
+// The capture device: the GPU that drives `monitor` (WGC hands its frames out there), else the
+// first hardware GPU, else WARP. The encoder is measured and chosen afterwards (TailEncoder).
+void captureDevice(HMONITOR monitor, ComPtr<ID3D11Device>& device, ComPtr<ID3D11DeviceContext>& context) {
+    ComPtr<IDXGIFactory1> factory;
+    HR(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
+    ComPtr<IDXGIAdapter1> chosen, first;
+    for (UINT index = 0; !chosen; ++index) {
+        ComPtr<IDXGIAdapter1> adapter;
+        auto result = factory->EnumAdapters1(index, &adapter);
+        if (result == DXGI_ERROR_NOT_FOUND) break;
+        HR(result);
+        DXGI_ADAPTER_DESC1 desc{};
+        HR(adapter->GetDesc1(&desc));
+        if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
+        if (!first) first = adapter;
+        for (UINT number = 0; monitor && !chosen; ++number) {
+            ComPtr<IDXGIOutput> output;
+            if (FAILED(adapter->EnumOutputs(number, &output))) break;
+            DXGI_OUTPUT_DESC info{};
+            if (SUCCEEDED(output->GetDesc(&info)) && info.Monitor == monitor) chosen = adapter;
+        }
+    }
+    if (!chosen) chosen = first;
+    constexpr UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+    HRESULT created = E_FAIL;
+    if (chosen) {
+        DXGI_ADAPTER_DESC1 desc{};
+        HR(chosen->GetDesc1(&desc));
+        std::fprintf(stderr, "adapter=%ls vendor=%04x\n", desc.Description, desc.VendorId);
+        created = D3D11CreateDevice(chosen.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, flags, nullptr, 0,
+                                    D3D11_SDK_VERSION, &device, nullptr, &context);
+        if (FAILED(created)) std::fprintf(stderr, "D3D11 device hr=%08lx\n", created);
+    }
+    if (FAILED(created)) {
+        std::fprintf(stderr, "adapter=WARP\n");
+        HR(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, nullptr, 0,
+                             D3D11_SDK_VERSION, &device, nullptr, &context));
+    }
     ComPtr<ID3D11Multithread> threads;
     HR(context.As(&threads));
     threads->SetMultithreadProtected(TRUE);
-}
-
-bool softwareVideo() {
-    wchar_t mode[16]{};
-    return GetEnvironmentVariableW(L"SKYDIVE_VIDEO_ENCODER", mode, 16) == 8 && !wcscmp(mode, L"software");
 }
 
 void streamVideo(bool pattern) {
     target.select();
     LARGE_INTEGER frequency{};
     if (!QueryPerformanceFrequency(&frequency)) throw E_FAIL;
-    const bool software = softwareVideo();
-    auto selected = software ? VideoAdapter{} : pickAdapter();
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
-    createDevice(selected.adapter.Get(), device, context);
+    captureDevice(target.monitor, device, context);
     Composer composer;
-    bool composing = software || (!pattern && (target.strip > 0 || target.composite));
+    bool composing = !pattern && (target.strip > 0 || target.composite);
     if (composing) {
         composer.arrange(width, height, target.displays, target.activeIndex, target.strip, target.bounds);
         // Slots and the encoder take the composed frame.
         width = composer.frameWidth;
         height = composer.frameHeight;
     }
-    Encoder encoder;
+    TailEncoder encoder;
     encoder.deliver = deliverEncoded;
-    encoder.setup(device.Get(), selected);
-    ComPtr<ICodecAPI> api;
-    HR(encoder.transform.As(&api));
     Source source;
     source.card = pattern && (target.selected ? sourceWidth * 3 == sourceHeight * 4 : width == 640 && height == 480);
     source.blue = target.blue;
@@ -538,7 +540,8 @@ void streamVideo(bool pattern) {
         if (EnumDisplaySettingsW(*target.name ? target.name : nullptr, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1)
             refresh = mode.dmDisplayFrequency;
     }
-    source.setup(device.Get(), context.Get(), false, target.monitor, software);
+    source.setup(device.Get(), context.Get(), false, target.monitor);
+    encoder.setup(source.slots[0].texture.Get());
     auto closed = std::make_shared<std::atomic_bool>(false);
     if (source.item) source.item.Closed([closed](auto&&, auto&&) { closed->store(true); });
     if (!pattern && (sourceWidth != UINT(target.bounds.right - target.bounds.left) ||
@@ -546,7 +549,7 @@ void streamVideo(bool pattern) {
     if (source.card) source.target->SetTransform(D2D1::Matrix3x2F::Scale(sourceWidth / 640.f, sourceHeight / 480.f));
     if (composing) {
         composer.setup(device.Get(), context.Get(), source.input.Get(), sourceWidth, sourceHeight,
-                       monitorDpi(target.monitor), target.composite, software);
+                       monitorDpi(target.monitor), target.composite);
         for (size_t index = 0; index < target.displays.size(); ++index)
             if (int(index) != target.activeIndex)
                 composer.watch(device.Get(), context.Get(), index, target.displays[index]);
@@ -568,9 +571,21 @@ void streamVideo(bool pattern) {
     double heartbeat = start, refreshAt = 0;
     LARGE_INTEGER requested{};
     LONGLONG latest = 0;
+    int refreshFailures = 0;
     for (;;) {
         if (closed->load()) throw E_ABORT;
         encoder.pump();
+        if (encoder.keyFrameLost) {
+            // Like 'R': the next submission is an IDR of a capture newer than now, which a refreshed
+            // capture session provides when the screen is still.
+            encoder.keyFrameLost = false;
+            pending = nullptr;
+            force = true;
+            if (!pattern) {
+                QueryPerformanceCounter(&requested);
+                refreshAt = nowMs() + 50;
+            }
+        }
         if (target.single && encoder.matched) return;
         DWORD available = 0;
         if (!PeekNamedPipe(control, nullptr, 0, nullptr, &available, nullptr)) break;
@@ -588,7 +603,9 @@ void streamVideo(bool pattern) {
             }
             if ((command == 'H' || command == 'S') && !pattern && cursorHidden != (command == 'H')) {
                 cursorHidden = command == 'H';
-                if (source.session) source.session.IsCursorCaptureEnabled(cursorCaptured());
+                // A refused change waits for the next refresh, which applies the current setting.
+                if (source.session) try { source.session.IsCursorCaptureEnabled(cursorCaptured()); }
+                catch (const winrt::hresult_error& error) { std::fprintf(stderr, "Cursor capture hr=%08lx\n", long(error.code())); }
                 if (composing) composer.captureCursorIn(cursorCaptured());
                 pending = nullptr;
                 force = true;
@@ -605,13 +622,18 @@ void streamVideo(bool pattern) {
             refreshAt = 0;
             if (latest <= requested.QuadPart) {
                 target.verify();
-                source.session.Close();
-                source.session = source.pool.CreateCaptureSession(source.item);
-                source.session.IsCursorCaptureEnabled(cursorCaptured());
-                source.session.StartCapture();
+                // A failed restart is tried again shortly and ends the stream only if it persists.
+                try {
+                    source.restart(cursorCaptured());
+                    refreshFailures = 0;
+                } catch (const winrt::hresult_error& error) {
+                    std::fprintf(stderr, "Capture refresh hr=%08lx\n", long(error.code()));
+                    if (++refreshFailures >= 5) throw;
+                    refreshAt = now + 100;
+                }
             }
         }
-        bool stalled = !encoder.pending.empty() && now - encoder.pending.begin()->second->submitted > 2000;
+        bool stalled = !encoder.pending.empty() && now - encoder.pending.begin()->second.submitted > 2000;
         bool idle = !pattern && encoder.matched > 0 && encoder.credits > 0 && !pending &&
                     encoder.pending.empty() && source.emptyPolls && !noSlot;
         if (idle && now - heartbeat >= 200 && now - lastFrame >= 200) {
@@ -653,18 +675,11 @@ void streamVideo(bool pattern) {
             if (delay > 0) retry = ready + delay*1000;
             else {
                 if (force) {
-                    VARIANT request{};
-                    request.vt = VT_UI4;
-                    request.ulVal = 1;
-                    auto result = api->SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &request);
-                    if (FAILED(result)) std::fprintf(stderr, "IDR request hr=%08lx\n", result);
+                    encoder.requestKey();
                     force = false;
                 }
                 encoder.submit(*pending, pendingTick);
-                if (target.single) {
-                    HR(encoder.transform->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0));
-                    HR(encoder.transform->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0));
-                }
+                if (target.single) encoder.finishSingle(*pending, pendingTick);
                 next = pendingTick + 1;
                 pending = nullptr;
             }
@@ -733,12 +748,10 @@ struct ProbeCase {
 };
 
 int composeProbe(const std::wstring& directory) {
-    const bool software = softwareVideo();
-    auto selected = software ? VideoAdapter{} : pickAdapter();
+    HMONITOR primary = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
-    createDevice(selected.adapter.Get(), device, context);
-    HMONITOR primary = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    captureDevice(primary, device, context);
     MONITORINFO info{sizeof(info)};
     if (!GetMonitorInfoW(primary, &info)) throw E_FAIL;
     RECT main = info.rcMonitor;
@@ -753,8 +766,7 @@ int composeProbe(const std::wstring& directory) {
         {L"portrait-active", {main, portrait}, 1, false, {portrait.left + 540, portrait.top + 960}},
         {L"synthetic-window", {left, {0, 0, 640, 480}}, 1, true, {320, 240}},
     };
-    std::printf("adapter=%ls primary=%ld,%ld %ldx%ld dpi=%u\n", software ? L"WARP" : selected.desc.Description, main.left, main.top, mainWidth, mainHeight,
-        monitorDpi(primary));
+    std::printf("primary=%ld,%ld %ldx%ld dpi=%u\n", main.left, main.top, mainWidth, mainHeight, monitorDpi(primary));
     int failures = 0;
     for (auto& entry : cases) {
         RECT bounds = entry.displays[entry.active];
@@ -775,7 +787,7 @@ int composeProbe(const std::wstring& directory) {
             sourceWidth = nativeWidth;
             sourceHeight = nativeHeight;
             source.card = true;
-            source.setup(device.Get(), context.Get(), true, nullptr, software);
+            source.setup(device.Get(), context.Get(), true, nullptr);
             input = source.input;
         } else {
             input = bgra(device.Get(), nativeWidth, nativeHeight, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
@@ -795,9 +807,9 @@ int composeProbe(const std::wstring& directory) {
             slotDesc.Format = DXGI_FORMAT_NV12;
             slotDesc.MipLevels = slotDesc.ArraySize = slotDesc.SampleDesc.Count = 1;
             slotDesc.BindFlags = D3D11_BIND_RENDER_TARGET;
-            if (!software) HR(device->CreateTexture2D(&slotDesc, nullptr, &source.slots[0].texture));
+            HR(device->CreateTexture2D(&slotDesc, nullptr, &source.slots[0].texture));
         }
-        composer.setup(device.Get(), context.Get(), input.Get(), nativeWidth, nativeHeight, monitorDpi(primary), true, software);
+        composer.setup(device.Get(), context.Get(), input.Get(), nativeWidth, nativeHeight, monitorDpi(primary), true);
         for (size_t index = 0; index < entry.displays.size(); ++index)
             if (int(index) != entry.active) composer.paint(device.Get(), index, D2D1::ColorF(0, 0, 1));
         Slot& slot = source.slots[0];
@@ -871,18 +883,14 @@ int composeProbe(const std::wstring& directory) {
         std::wstring h264 = directory + L"\\" + entry.name + L".h264";
         probeOutput = _wfopen(h264.c_str(), L"wb");
         if (!probeOutput) throw E_FAIL;
-        {
-            Encoder encoder;
+        try {
+            TailEncoder encoder;
             encoder.deliver = probeDeliver;
-            encoder.setup(device.Get(), selected);
-            double begin = nowMs();
-            while (!encoder.credits && nowMs() - begin < 2000) { encoder.pump(); Sleep(1); }
-            if (!encoder.credits) throw HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+            encoder.setup(slot.texture.Get());
             encoder.submit(slot, 0);
-            HR(encoder.transform->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0));
-            HR(encoder.transform->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0));
-            while (!encoder.matched && nowMs() - begin < 3000) { encoder.pump(); Sleep(1); }
-            if (!encoder.matched) problems.push_back("encode");
+            encoder.finishSingle(slot, 0);
+        } catch (HRESULT) {
+            problems.push_back("encode");
         }
         std::fclose(probeOutput);
         probeOutput = nullptr;
@@ -914,7 +922,6 @@ int wmain(int argc, wchar_t** argv) {
         if (FAILED(MFStartup(MF_VERSION))) return 1;
         int result = 1;
         try { result = composeProbe(argv[2]); }
-        catch (const InvalidEncoderOutput&) { result = 3; }
         catch (HRESULT error) { std::fprintf(stderr, "failed=%08lx\n", error); }
         catch (const winrt::hresult_error& error) { std::fprintf(stderr, "WinRT=%08lx\n", long(error.code())); }
         MFShutdown();
@@ -979,9 +986,10 @@ int wmain(int argc, wchar_t** argv) {
     if (FAILED(MFStartup(MF_VERSION))) return 1;
     int result = 1;
     try { streamVideo(target.pattern); result = 0; }
-    catch (const InvalidEncoderOutput&) { result = 3; }
     catch (HRESULT error) { std::fprintf(stderr, "failed=%08lx\n", error); }
-    catch (const winrt::hresult_error& error) { std::fprintf(stderr, "WinRT=%08lx\n", long(error.code())); }
+    catch (const winrt::hresult_error& error) {
+        std::fprintf(stderr, "WinRT=%08lx %ls\n", long(error.code()), error.message().c_str());
+    }
     MFShutdown();
     winrt::uninit_apartment();
     return result;

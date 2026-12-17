@@ -45,7 +45,7 @@ test('Windows development builds reuse only successful, intact outputs', async c
       assert.equal(args.at(-1), '--dev')
       if (args[2] === '.\\BuildCore.cmd') write(join(args.at(-2), 'SkydiveCore.dll'))
       if (args[3] === 'NativeVideo') {
-        for (const name of ['NativeVideoAMD.exe', 'NativeVideoNVIDIA.exe']) write(join(args.at(-2), name))
+        write(join(args.at(-2), 'NativeVideo.exe'))
       }
     }
     queueMicrotask(() => child.emit('exit', fail ? 1 : 0))

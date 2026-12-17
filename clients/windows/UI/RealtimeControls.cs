@@ -16,12 +16,13 @@ sealed partial class Realtime
     readonly Button resumeVoice = new ComposerButton("resume") { Text = UICore.Text("composer.resumeVoice"), Visible = false };
     readonly Button disconnectVoice = new ComposerButton("wave") { Text = UICore.Text("composer.disconnectVoice"), Visible = false };
     readonly ProgressBar progress = new() { Style = ProgressBarStyle.Marquee, Width = 80, Height = 18, Visible = false };
-    readonly Button pause = new ComposerButton("pause") { Text = UICore.Text("windows.pause"), Visible = false };
+    /// Windows-only takeover pause: a labelled action on the sharing line (`LayoutComposer`), not a composer icon.
+    readonly NoticeButton pause = new(UICore.Text("windows.pause")) { Visible = false };
     readonly Button stop = new ComposerButton("stop") { Text = UICore.Text("composer.stop"), Visible = false };
     readonly TextBox prompt = new() { Dock = DockStyle.Fill, MaxLength = 16384 };
     readonly ContextMenuStrip menu = new();
     readonly NotifyIcon tray = new() { Icon = AppIcons.Tray };
-    bool voiceCoach, escapeDown, inputMonitored;
+    bool voiceCoach, escapeDown, inputMonitored, pauseShown;
     uint rawHeader;
     CommandPreviews? previews;
     SkydiveSetup? setupWindow;
@@ -449,11 +450,11 @@ sealed partial class Realtime
                 default: throw new InvalidDataException($"Unknown composer control {item}");
             }
         }
-        if (viewState.ShowPause) shown.Add(pause);
-        foreach (var control in new Control[] { share, speak, progress, cancelVoice, disconnectVoice, resumeVoice, stop, pause })
+        foreach (var control in new Control[] { share, speak, progress, cancelVoice, disconnectVoice, resumeVoice, stop })
             control.Visible = shown.Contains(control);
         composerShown = shown;
-        ((ComposerButton)pause).Symbol = viewState.Paused ? "resume" : "pause";
+        pauseShown = viewState.ShowPause;
+        pause.Text = UICore.Text(viewState.Paused ? "windows.resume" : "windows.pause");
         LayoutComposer();
         UpdatePill(viewState.Starting && !probing
             ? view with { CompactLabel = UICore.Text("composer.state.starting"), CompactStop = true }

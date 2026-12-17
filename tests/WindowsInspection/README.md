@@ -13,7 +13,7 @@ out="$scratch/build/bin/WindowsInspection/debug"
 dotnet "$out/WindowsInspection.dll" --core
 ```
 
-`--gpu` 仅适用于 Windows。在 VS 2022 x64 Native Tools 命令行运行以下命令。测试只传 `--pattern`，合成 1280×960 测试卡。普通进程保持运行，另一个进程输出一张高清 IDR。测试端模拟精确确认，检查普通帧恢复。默认优先硬件编码；运行前可用 `set SKYDIVE_VIDEO_ENCODER=software` 强制两路都使用软件编码，测试后用 `set SKYDIVE_VIDEO_ENCODER=` 取消。该模式检查 Annex B 参数集、IDR 与时间顺序，未解码像素。
+`--gpu` 仅适用于 Windows。在 VS 2022 x64 Native Tools 命令行运行以下命令。测试只传 `--pattern`，合成 1280×960 测试卡。普通进程保持运行，另一个进程输出一张高清 IDR。测试端模拟精确确认，检查普通帧恢复。编码器由 `NativeVideo.exe` 实测选择。该模式检查 Annex B 参数集、IDR 与时间顺序，未解码像素。
 
 ```bat
 set "out=%TEMP%\WindowsInspection-%RANDOM%"

@@ -58,59 +58,39 @@ internal static partial class NativeVideo
     {
         if (size.Width is <= 0 or > 8192 || size.Height is <= 0 or > 8192 ||
             ((size.Width | size.Height) & 1) != 0) throw new ArgumentOutOfRangeException(nameof(size));
-        string Helper(string file) => Path.Combine(AppContext.BaseDirectory, file);
-        var nvidia = Helper("NativeVideoNVIDIA.exe");
-        var standard = Helper("NativeVideoAMD.exe");
-        var softwareOnly = Environment.GetEnvironmentVariable("SKYDIVE_VIDEO_ENCODER") == "software";
-        await StartEncoder(nvidia, standard, softwareOnly, token, (path, software, started) =>
-            ReadAsync(path, size, pattern, blue, (data, stamp, idr, view) =>
-            {
-                started();
-                frame(data, stamp, idr, view);
-            }, token, source, refresh, idle, encoded, software)).ConfigureAwait(false);
+        var helper = Path.Combine(AppContext.BaseDirectory, "NativeVideo.exe");
+        if (!File.Exists(helper)) throw new IOException("缺少视频组件，请重新安装 OpenSkydive。");
+        await StartAsync(helper, size, pattern, blue, frame, token, source, refresh, idle, encoded).ConfigureAwait(false);
     }
 
-    sealed class EncoderOutputFailure(string message, Exception cause) : IOException(message, cause);
-
-    internal static async Task StartEncoder(string nvidia, string standard, bool softwareOnly, CancellationToken token,
-        Func<string, bool, Action, Task> run)
+    /// <summary>
+    /// Runs the one helper process. It takes the GPU that drives the display and measures the H.264
+    /// encoders itself (hardware on that GPU, other GPUs, then Microsoft's software encoder), so a
+    /// failure is not retried here; one before the first frame names what usually causes it.
+    /// </summary>
+    internal static async Task StartAsync(string path, Size size, bool pattern, Func<bool> blue,
+        Frame frame, CancellationToken token, Source? source,
+        Func<bool>? refresh, Action? idle, Action<double>? encoded = null)
     {
-        var failures = new List<Exception>();
-        var fallback = File.Exists(standard) ? standard : nvidia;
-        if (!File.Exists(fallback)) throw new IOException("缺少视频组件，请重新安装 OpenSkydive。");
-        foreach (var (path, software) in new[] { (nvidia, false), (standard, false), (fallback, true) })
+        bool started = false;
+        try
+        {
+            await ReadAsync(path, size, pattern, blue, (data, stamp, idr, view) =>
+            {
+                started = true;
+                frame(data, stamp, idr, view);
+            }, token, source, refresh, idle, encoded).ConfigureAwait(false);
+        }
+        catch (Exception error) when (!started)
         {
             token.ThrowIfCancellationRequested();
-            if ((!software && softwareOnly) || !File.Exists(path)) continue;
-            bool started = false;
-            try
-            {
-                await run(path, software, () => started = true).ConfigureAwait(false);
-                return;
-            }
-            catch (EncoderOutputFailure failure) when (started)
-            {
-                token.ThrowIfCancellationRequested();
-                try { await run(fallback, true, () => { }).ConfigureAwait(false); }
-                catch (IOException retry) when (!token.IsCancellationRequested)
-                {
-                    throw new IOException($"{failure.Message}\nSoftware recovery failed: {retry.Message}", retry);
-                }
-                return;
-            }
-            catch (Exception error) when (!started)
-            {
-                token.ThrowIfCancellationRequested();
-                failures.Add(error);
-            }
+            throw new IOException("无法启动屏幕视频。请检查 Windows 屏幕捕获权限和媒体功能（Windows N 版需要媒体功能包）。", error);
         }
-        throw new IOException("无法启动屏幕视频。请检查 Windows 屏幕捕获权限和媒体功能（Windows N 版需要媒体功能包）。",
-            new AggregateException("H.264 startup failed", failures));
     }
 
     internal static async Task ReadAsync(string path, Size size, bool pattern, Func<bool> blue,
         Frame frame, CancellationToken token, Source? source,
-        Func<bool>? refresh, Action? idle, Action<double>? encoded = null, bool software = false)
+        Func<bool>? refresh, Action? idle, Action<double>? encoded = null)
     {
         var start = new ProcessStartInfo(path)
         {
@@ -121,12 +101,10 @@ internal static partial class NativeVideo
         bool card = pattern && (source?.Card ?? size == new Size(640, 480));
         bool color = source != null && card && blue();
         source?.Configure(start, pattern, color);
-        if (software) start.Environment["SKYDIVE_VIDEO_ENCODER"] = "software";
-        else start.Environment.Remove("SKYDIVE_VIDEO_ENCODER");
         if (encoded != null) start.Environment["SKYDIVE_PIPE_TIMING"] = "1";
         else start.Environment.Remove("SKYDIVE_PIPE_TIMING");
         var duration = new byte[sizeof(double)];
-        string helper = $"{Path.GetFileName(path)} ({(software ? "software" : "hardware")}, {size.Width}x{size.Height})";
+        string helper = $"{Path.GetFileName(path)} ({size.Width}x{size.Height})";
         using var process = Process.Start(start) ?? throw new IOException(helper);
         var errors = process.StandardError.ReadToEndAsync();
         var input = process.StandardInput.BaseStream;
@@ -204,10 +182,7 @@ internal static partial class NativeVideo
         {
             await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
             var detail = (await errors.ConfigureAwait(false)).Trim();
-            string message = $"{helper} ended (exit {process.ExitCode}): {detail}";
-            if (process.ExitCode == 3 && detail.Contains("H264 output: ", StringComparison.Ordinal))
-                throw new EncoderOutputFailure(message, error);
-            throw new IOException(message, error);
+            throw new IOException($"{helper} ended (exit {process.ExitCode}): {detail}", error);
         }
         finally
         {
