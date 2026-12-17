@@ -77,24 +77,24 @@
     <section id="platforms" class="card wide">
       <div class="label">02 &nbsp; / &nbsp; SAME APP, TWO PLATFORMS</div>
       <h2>One experience on Windows and macOS.</h2>
-      <p>Compare the native clients at each stage of a task.</p>
+      <p>Type a task or use the microphone. Once the task starts, the bar shrinks to show its status and a stop button.</p>
       <div class="options" role="group" aria-label="Choose a screen">
-        <button aria-pressed="true" aria-controls="shot-setup">Setup</button>
-        <button aria-pressed="false" aria-controls="shot-ask">Ask</button>
+        <button aria-pressed="false" aria-controls="shot-setup">Setup</button>
+        <button aria-pressed="true" aria-controls="shot-ask">Ask</button>
         <button aria-pressed="false" aria-controls="shot-working">Working</button>
         <button aria-pressed="false" aria-controls="shot-confirm">Confirm</button>
       </div>
-      <div class="shots" id="shot-setup">
+      <div class="shots" id="shot-setup" hidden>
         <figure><figcaption>macOS</figcaption><div><img src="img/macos-setup-shortcut.jpg" width="640" height="640" alt="macOS setup: Press Control-Space to open Skydive"></div></figure>
         <figure><figcaption>Windows</figcaption><div><img src="ui-snapshots/windows/setup-shortcut.png" width="904" height="947" alt="Windows setup: Press Ctrl+Alt+Space to open Skydive"></div></figure>
       </div>
-      <div class="shots" id="shot-ask" hidden>
-        <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/composer-typing.png" loading="lazy" width="1018" height="232" alt="macOS composer with a typed task"></div></figure>
-        <figure><figcaption>Windows</figcaption><div><img src="ui-snapshots/windows/composer-typing.png" loading="lazy" width="1144" height="347" alt="Windows control window with a typed task, a display picker, Send and Speak to Skydive"></div></figure>
+      <div class="shots" id="shot-ask">
+        <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/composer-typing.png" width="1018" height="232" alt="macOS composer with a typed task"></div></figure>
+        <figure><figcaption>Windows</figcaption><div><img class="task-bar" src="ui-snapshots/windows/composer-typing.png" width="684" height="120" alt="Windows floating bar with a calendar request, Send and microphone buttons, and a screen sharing notice"></div></figure>
       </div>
       <div class="shots" id="shot-working" hidden>
         <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/composer-working.png" loading="lazy" width="1018" height="308" alt="macOS composer collapsed to Working, with a stop button"></div></figure>
-        <figure><figcaption>Windows</figcaption><div><img src="ui-snapshots/windows/composer-working.png" loading="lazy" width="1144" height="347" alt="Windows control window while working: sharing display 1, press Esc twice to stop"></div></figure>
+        <figure><figcaption>Windows</figcaption><div><img class="compact-bar" src="ui-snapshots/windows/composer-compact.png" loading="lazy" width="205" height="57" alt="Windows floating bar collapsed to Working with a stop button"></div></figure>
       </div>
       <div class="shots" id="shot-confirm" hidden>
         <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/confirmation.png" loading="lazy" width="816" height="468" alt="macOS confirmation: Allow this action once? Send message"></div></figure>
