@@ -68,6 +68,10 @@ if (detectedOS) {
   const card = document.querySelector(`.dl-card[data-os="${detectedOS}"]`)
   if (card) card.classList.add("recommended")
 
+  const installer = card?.querySelector("a.btn-primary")
+  const hero = document.querySelector("#hero-download")
+  if (hero && installer) hero.href = installer.href
+
   const heroLabel = document.querySelector("#hero-download-label")
   if (heroLabel) {
     if (detectedOS === "windows") {
@@ -125,21 +129,14 @@ async function hydrateLatestRelease() {
     const winAsset = assets.find((a) => /\.exe$/i.test(a.name))
 
     if (macAsset) {
-      const link = document.querySelector("#dl-mac")
       const note = document.querySelector("#dl-mac-note")
-      if (link) link.href = macAsset.browser_download_url
       if (note) note.textContent = `${rel.tag_name} · DMG · ${formatMB(macAsset.size)}`
     }
     if (winAsset) {
-      const link = document.querySelector("#dl-win")
       const note = document.querySelector("#dl-win-note")
-      if (link) link.href = winAsset.browser_download_url
       if (note) note.textContent = `${rel.tag_name} · EXE · ${formatMB(winAsset.size)}`
     }
 
-    const heroDl = document.querySelector("#hero-download")
-    if (heroDl && detectedOS === "macos" && macAsset) heroDl.href = macAsset.browser_download_url
-    if (heroDl && detectedOS === "windows" && winAsset) heroDl.href = winAsset.browser_download_url
   } catch {
     // Keep static fallback links when offline or rate-limited.
   }

@@ -20,7 +20,7 @@
     <symbol id="wing" viewBox="0 0 44 36">
       <path fill="currentColor" d="M0 5h15L25 26 17 34ZM19 5h8l3 8-4 8ZM31 5h13L32 16Z"/>
     </symbol>
-    <symbol id="download" viewBox="0 0 24 24">
+    <symbol id="download-icon" viewBox="0 0 24 24">
       <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>
     </symbol>
     <symbol id="github" viewBox="0 0 16 16">
@@ -110,7 +110,7 @@
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="#download" id="hero-download">
-            <svg><use href="#download"/></svg>
+            <svg><use href="#download-icon"/></svg>
             <span id="hero-download-label">Download Windive</span>
           </a>
           <a class="btn btn-secondary" href="https://github.com/tic-top/windive">
@@ -269,14 +269,14 @@
           <ul class="dl-specs">
             <li>Hardware H.264 with automatic Windows software H.264 fallback — no dedicated GPU required</li>
             <li>Movable floating task bar with compact Working state and signed in-app updater</li>
-            <li>Windows on Arm runs the x64 build via Windows 11 emulation (Snapdragon unverified)</li>
+            <li>Tested on a Snapdragon PC using Windows 11 x64 emulation</li>
           </ul>
           <div class="dl-actions">
-            <a class="btn btn-primary" id="dl-win" href="https://github.com/tic-top/windive/releases/latest">
-              <svg><use href="#download"/></svg>
+            <a class="btn btn-primary" id="dl-win" href="https://github.com/tic-top/windive/releases/latest/download/Windive-win-Setup.exe">
+              <svg><use href="#download-icon"/></svg>
               <span>Download for Windows</span>
             </a>
-            <span class="dl-note" id="dl-win-note">Installer EXE · Releases</span>
+            <span class="dl-note" id="dl-win-note">Latest stable · EXE</span>
           </div>
         </article>
 
@@ -297,11 +297,11 @@
             <li>Old v0.1.0 ZIP is not notarized — use the latest DMG or <a class="inline-link" href="#source">build locally</a></li>
           </ul>
           <div class="dl-actions">
-            <a class="btn btn-primary" id="dl-mac" href="https://github.com/tic-top/windive/releases/latest">
-              <svg><use href="#download"/></svg>
+            <a class="btn btn-primary" id="dl-mac" href="https://github.com/tic-top/windive/releases/latest/download/Windive-macos-universal.dmg">
+              <svg><use href="#download-icon"/></svg>
               <span>Download for macOS</span>
             </a>
-            <span class="dl-note" id="dl-mac-note">Notarized DMG · Releases</span>
+            <span class="dl-note" id="dl-mac-note">Latest stable · Notarized DMG</span>
           </div>
         </article>
       </div>
@@ -481,7 +481,7 @@ dist\win-x64\OpenSkydive.exe</pre>
           <summary>Which OS versions are supported?</summary>
           <div class="faq-body">
             <p><b>Windows:</b> Windows 10 build 19041 or later, x64, on an interactive desktop. Current source builds use Windows software H.264 if hardware encoding cannot start. No dedicated GPU is required. Windows N editions need the Media Feature Pack. Older installers may lack this fallback.</p>
-            <p><b>Windows on Arm:</b> The x64 build relies on Windows 11 emulation. Snapdragon devices have not been verified. There is no native Arm64 installer.</p>
+            <p><b>Windows on Arm:</b> Use the same Windows installer. We tested a live session on a Snapdragon PC running the x64 app through Windows 11 emulation. There is no native Arm64 installer.</p>
             <p><b>macOS:</b> macOS 14 Sonoma or later, on Apple silicon or Intel. Grant Screen Recording and Accessibility, plus Microphone for voice.</p>
           </div>
         </details>
