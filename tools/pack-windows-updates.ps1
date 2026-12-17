@@ -32,7 +32,8 @@ try {
         $Vpk = "$tools\vpk.exe"
     }
     $Vpk = (Resolve-Path -LiteralPath $Vpk).ProviderPath
-    & $Vpk pack --packId Windive --packVersion $Version --packDir $desktop --mainExe OpenSkydive.exe `
+    # --skip-updates: vpk otherwise checks NuGet for a newer vpk before and after packing.
+    & $Vpk pack --skip-updates --packId Windive --packVersion $Version --packDir $desktop --mainExe OpenSkydive.exe `
         --icon "$PSScriptRoot\..\Brand\SkydiveAppIcon.ico" --runtime win-x64 --channel win --noPortable --delta None --outputDir $releases
     if ($LASTEXITCODE) { throw 'Velopack packaging failed.' }
     $package = "Windive-$Version-full.nupkg"
