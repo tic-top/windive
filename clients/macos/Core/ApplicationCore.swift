@@ -4,7 +4,7 @@ import SkydiveCore
 final class ApplicationCore {
     enum Effect: String, CaseIterable {
         case bind, preserve, observe, history, ready, commands, safety, inspect, label, receipt, tasks, historyRequest
-        case closed, failure, pause, resume, disconnect
+        case takeover, closed, failure, pause, resume, disconnect
     }
 
     enum Action: String {

@@ -72,6 +72,12 @@ sealed partial class Realtime
 
     void ISessionHost.Preview(IReadOnlyList<CommandCore.Mark>? marks)
     {
+        // The pending action's label titles the compact pill (macOS `setPreview`).
+        if (controller.Commands?.PreviewLabel != composerPreview)
+        {
+            composerPreview = controller.Commands?.PreviewLabel;
+            UpdateComposer();
+        }
         if (marks == null)
         {
             previews?.Hide();

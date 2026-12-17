@@ -159,6 +159,9 @@ static class Desktop
     [DllImport("user32.dll")]
     static extern bool GetCursorPos(out Point point);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool SetCursorPos(int x, int y);
+
     public static Point CursorPosition => GetCursorPos(out var point) ? point : throw new IOException("Cannot read cursor");
     public static bool Stopped => GetAsyncKeyState(27) < 0;
     internal static bool MousePressed => GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0 ||
@@ -329,15 +332,22 @@ static class Desktop
         SystemInformation.VirtualScreen == display.VirtualDesktop &&
         Screen.AllScreens.Any(screen => screen.Bounds == display.Bounds);
 
-    internal static void MovePointer(PointerDisplay display, Point expected, Point target)
+    internal static void MovePointer(PointerDisplay display, Point expected, Point target, bool handover)
     {
         var normalized = display.Normalize(target);
         if (!Current(display) || !Screen.AllScreens.Any(screen => screen.Bounds.Contains(target)))
             throw new IOException("Display changed");
         if (CursorPosition != expected) throw new OperationCanceledException("Pointer moved");
-        Submit([new Input { Data = new Payload { Mouse = new Mouse {
-            X = normalized.X, Y = normalized.Y, Flags = 0xC001 } } }]);
-        if (CursorPosition != target) throw new OperationCanceledException("Pointer did not reach target");
+        if (handover)
+        {
+            if (!SetCursorPos(target.X, target.Y))
+                throw new IOException($"SetCursorPos failed ({Marshal.GetLastWin32Error()})");
+        }
+        else
+        {
+            Submit([new Input { Data = new Payload { Mouse = new Mouse {
+                X = normalized.X, Y = normalized.Y, Flags = 0xC001 } } }]);
+        }
     }
 
     internal static void PerformAtPointer(JsonElement action, PointerDisplay display) =>

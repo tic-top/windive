@@ -79,10 +79,11 @@ sealed partial class SessionController : IDisposable
     internal bool Running => running;
     internal bool Stopping => stopping;
     internal bool Paused => paused;
+    /// macOS `suppressCommands`: a voice session whose Stop halted the actions and the microphone.
+    internal bool VoicePaused => voicePaused;
     internal bool Voice => voice;
     internal bool Live => running && !stopping;
     internal bool CanSubmit => Live && ready && taskSent;
-    internal bool Starting => commands == null;
     internal bool Checking => commands?.Checking == true;
     internal bool ExitOnStop => exitOnStop;
     internal int Result => result;
@@ -168,14 +169,30 @@ sealed partial class SessionController : IDisposable
         // and while it has focus commands wait (macOS `composerFocused`).
         if (host.HasFocus) return "ignored:control_window";
         nack.Record(activity, Stopwatch.GetTimestamp());
-        string outcome = Runner.Reviewing ? "nack:reviewing" : commands is { Paused: false } ? "pause" : "nack:paused";
-        if (outcome == "pause")
+        if (activity == RealtimeNack.Activity.Pointer) latency?.PointerInterruption();
+        try { return ApplyUserInput(activity) ? "takeover" : "ignored:core"; }
+        catch (Exception error)
         {
-            if (activity == RealtimeNack.Activity.Pointer) latency?.PointerInterruption();
-            try { PauseControl(); }
-            catch (Exception error) { Stop(StopCause.ControlError, false, error.Message, failure: error); }
+            Stop(StopCause.ControlError, false, error.Message, failure: error);
+            return "failed";
         }
-        return outcome;
+    }
+
+    bool ApplyUserInput(RealtimeNack.Activity activity)
+    {
+        var state = application.Dispatch("input", new JsonObject { ["activity"] = RealtimeNack.Name(activity) });
+        effects.Apply(state).GetAwaiter().GetResult();
+        return state.Effects.Contains(ApplicationCore.Effect.Takeover);
+    }
+
+    internal void TakeoverInput()
+    {
+        commands?.Takeover();
+        Runner.ReleaseInput();
+        Runner.ResetDisplay();
+        inspection?.Interrupt();
+        annotations.Clear();
+        host.RefreshSharing();
     }
 
     void TraceVideoGate() => latency?.Gate(paused, voicePaused, composerFocused);
@@ -186,13 +203,13 @@ sealed partial class SessionController : IDisposable
         // `--pattern` and the loopback tests stop on Esc; the window stops on Esc twice (HandleEscape).
         if (pattern && Desktop.Stopped) Stop(StopCause.Cancelled, false, null, true);
         else if (!pattern && !DisplayCurrent()) Stop(StopCause.DisplayChanged, false, UICore.Text("notice.screenChanged"), true);
-        else if (!pattern && (Runner.Reviewing || (host.HasFocus && Runner.ExpectedPosition == null) || commands is not { Paused: false, Stopped: false }))
+        else if (!pattern && ((host.HasFocus && Runner.ExpectedPosition == null) || commands is not { Paused: false, Stopped: false }))
             Runner.ResetPointerTracking();
         else if (!pattern && Runner.PointerMoved(Desktop.CursorPosition, Runner.ExpectedPosition))
         {
             latency?.PointerInterruption();
             nack.Record(RealtimeNack.Activity.Pointer, Stopwatch.GetTimestamp());
-            PauseControl();
+            ApplyUserInput(RealtimeNack.Activity.Pointer);
         }
         // Like macOS, an interactive session has no time limit; the synthetic tests keep theirs.
         else if (pattern && clock.Elapsed.TotalSeconds > (steady ? 80 : 55))
@@ -217,7 +234,8 @@ sealed partial class SessionController : IDisposable
         result = success ? 0 : 1;
         Console.Error.WriteLine(serverFailure == null ? notice ?? (success ? "Completed" : "Stopped")
             : $"ServerFailure: {serverFailure.LogCode} ({serverFailure.LogType})");
-        host.SetStatus(notice ?? "", isError: !success, reconnectVoice: serverFailure?.ReconnectVoice == true);
+        host.SetStatus(notice ?? "", isError: !success, reconnectVoice: serverFailure?.ReconnectVoice == true,
+            copy: failure != null || serverFailure != null);
         try { peer?.SetMicrophoneEnabled(false); }
         catch (Exception error) { Console.Error.WriteLine(error.Message); }
         try { Runner.ReleaseInput(); }
@@ -455,17 +473,33 @@ sealed partial class SessionController : IDisposable
         Start();
     }
 
-    /// macOS `stop`: while talking, Stop pauses the commands and the microphone; otherwise it ends.
+    /// macOS `stop`: while talking, Stop pauses the commands and the microphone; otherwise it ends. Either
+    /// way the composer opens again (macOS `expand`), so the pill's Stop leaves it expanded.
     internal void StopPressed()
     {
-        if (Live && commands == null) Stop(StopCause.StopButton, false, null, true);
-        else if (Live) _ = effects.Apply(application.Dispatch("stop"));
+        if (!Live) return;
+        if (commands == null) Stop(StopCause.StopButton, false, null, true);
+        else _ = effects.Apply(application.Dispatch("stop"));
+        host.Expand();
     }
 
     /// macOS `resumeVoice`.
     internal void ResumeVoice()
     {
         if (Live) _ = effects.Apply(application.Dispatch("resume"));
+    }
+
+    /// The one Resume of the Windows composer: whichever pause holds the session, the sharing pause
+    /// (Pause button or the user's own input) first, then a voice Stop. A sharing pause that cannot end
+    /// yet (keys still held) keeps the voice paused too, so one click never resumes half of it.
+    internal void Resume()
+    {
+        if (paused)
+        {
+            TogglePause();
+            if (paused) return;
+        }
+        if (voicePaused) ResumeVoice();
     }
 
     internal void SetComposerFocus(bool focused)

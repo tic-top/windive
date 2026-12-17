@@ -99,8 +99,13 @@ public static class UICore
 
     // Composer
 
+    /// What the hover × does: never ends a session.
+    public enum Dismiss { Collapse, Hide }
+
+    /// `Dismiss` is null while the voice coach shows beside the setup.
     public sealed record ComposerView(string Caption, IReadOnlyList<string> Trailing, JsonObject Labels,
-        (string Title, string Detail)? VoiceTip, string CompactLabel, bool CompactStop, bool CompactResume)
+        (string Title, string Detail)? VoiceTip, Dismiss? Dismiss, string CompactLabel, bool CompactLeading,
+        bool CompactWide, bool CompactStop, bool CompactResume)
     {
         public string Label(string name) => Labels[name]?.GetValue<string>() ?? name;
     }
@@ -119,7 +124,15 @@ public static class UICore
             view["trailing"]!.AsArray().Select(item => item!.GetValue<string>()).ToArray(),
             view["labels"]!.AsObject(),
             tip == null ? null : (tip["title"]!.GetValue<string>(), tip["detail"]!.GetValue<string>()),
-            view["compact"]!["label"]!.GetValue<string>(), view["compact"]!["stop"]!.GetValue<bool>(),
+            view["dismiss"]?.GetValue<string>() switch
+            {
+                null => null,
+                "collapse" => Dismiss.Collapse,
+                "hide" => Dismiss.Hide,
+                var other => throw new InvalidDataException($"Unknown composer dismiss {other}")
+            },
+            view["compact"]!["label"]!.GetValue<string>(), view["compact"]!["leading"]!.GetValue<bool>(),
+            view["compact"]!["wide"]!.GetValue<bool>(), view["compact"]!["stop"]!.GetValue<bool>(),
             view["compact"]!["resumeVoice"]!.GetValue<bool>());
     }
 

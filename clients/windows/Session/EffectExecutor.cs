@@ -56,6 +56,9 @@ sealed class EffectExecutor(SessionController session, ISessionHost host)
                 case Effect.HistoryRequest:
                     if (session.History.LastIssue != null && !session.Pattern) host.SetStatus(UICore.Text("notice.historyUnavailable"), isError: true);
                     break;
+                case Effect.Takeover:
+                    session.TakeoverInput();
+                    break;
                 case Effect.Closed:
                     session.MarkClosed();
                     var reason = message.TryGetProperty("reason", out var why) ? why.GetString() : null;

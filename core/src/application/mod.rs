@@ -80,6 +80,7 @@ effects! {
     Receipt,
     Tasks,
     HistoryRequest,
+    Takeover,
     Closed,
     Failure,
     Pause,
@@ -270,6 +271,18 @@ impl Application {
                     return Ok(self.ignored());
                 }
                 self.task = if op == "submit" { Task::Submitting } else { Task::Idle };
+            }
+            "input" => {
+                let activity = match request["activity"].as_str() {
+                    Some(activity @ ("pointer" | "keyboard" | "click")) => activity,
+                    Some(_) => return Err("badActivity"),
+                    None => return Err("badRequest"),
+                };
+                if self.review == Review::Pending && activity == "pointer" {
+                    return Ok(self.ignored());
+                }
+                self.end_execution();
+                transition.effects.push(Takeover);
             }
             "stop" => {
                 if self.voice == Voice::Off {

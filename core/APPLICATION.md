@@ -29,8 +29,9 @@
 | `start` | idle | generation + 1，connecting，语音 starting 或 off。重复启动报错 |
 | `server: session.created` | connecting | ready，starting → listening；`bind → observe → history → ready`。拒绝空 ID、重复创建和绑定不匹配 |
 | `submit` | ready | `id` 是已发送文本的事件 ID；登记回执后进入 submitting。若语音暂停先恢复并发 `resume`，不解除用户接管 |
+| `input` | ready | `activity` 为 `pointer`、`keyboard` 或 `click`；使活动操作失效并发 `takeover`，审核待确认时忽略指针移动。宿主通过共享命令 core 中断当前批次、跳过旧队列、释放输入并清除指针/检查状态；视频继续提交 |
 | `server: input.accepted` | ready | 最新、首次且有效的确认才进入 working 并发 `receipt` |
-| `server: computer.commands` | ready | 按 batch_seq 去重；新批发 `commands`，跳号报错。平台提供帧归属、焦点和物理输入，`commands::api` 决定撤回、预览、拒绝和入队 |
+| `server: computer.commands` | ready | 按 batch_seq 去重；新批发 `commands`，跳号报错。平台提供帧归属、焦点状态和归一化的物理输入事件；`commands::api` 决定撤回、预览、拒绝和入队，`input` dispatch 决定接管效果 |
 | `server: computer.safety.*` | ready | 更新未完成检查集合，发 `safety`。非 allowed 完成进入 closing，返回失败文案键 |
 | `server: computer.inspect.started / telemetry.frame / computer.label.updated` | ready | 分别发 `inspect / inspect / label` |
 | `server: memory.update / memory.attachment.* / memory.history.request` | ready | 已知更新和附件分块、不可用发 `tasks`，历史请求发 `historyRequest` |

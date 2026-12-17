@@ -18,7 +18,6 @@ static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value
 
 Desktop.HeldInput.Probe();
 Desktop.ProbeActions();
-
 var selected = new Rectangle(-2560, -320, 2560, 1600);
 var desktop = new Rectangle(-2560, -320, 4480, 1600);
 var display = new PointerDisplay(selected, desktop);
@@ -67,6 +66,7 @@ using (var pointer = new RealtimePointer(display, host))
     Run(pointer, first);
     Check(!pointer.RequiresAbsoluteMove && pointer.ModelPosition == new Point(2559, 1599));
     Check(pointer.IsAtTarget(new Point(1599, 999), frame) && !pointer.IsAtTarget(Point.Empty, frame));
+    Check(host.HandoverMoves.SequenceEqual([false]));
     // Like macOS, a move moves the system pointer (so the app under it sees hover) and the
     // user's position shows as the user arrow until the pointer goes back.
     Check(pointer.ExpectedPosition == last && host.Position == last && host.Model == last && host.User == home);
@@ -79,12 +79,14 @@ using (var pointer = new RealtimePointer(display, host))
     // The host gives the pointer back IdleReturn after the last pointer action.
     pointer.ReturnWhenIdle();
     Check(host.Events.SequenceEqual(["click", "move 700,120"]));
+    Check(host.HandoverMoves.SequenceEqual([false, true]));
     Check(host.Position == home && pointer.ExpectedPosition == home && host.Model == last && host.User is null);
     pointer.ReturnWhenIdle();
     host.Events.Clear();
     Run(pointer, Json(new { type = "computer.scroll", dx = 0, dy = 5 }));
     pointer.ReturnWhenIdle();
     Check(host.Events.SequenceEqual(["move -1,1279", "scroll", "move 700,120"]));
+    Check(host.HandoverMoves.TakeLast(2).SequenceEqual([true, true]));
     host.Events.Clear();
     Run(pointer, Json(new { type = "computer.hold", key = "shift" }));
     Run(pointer, drag);
@@ -473,6 +475,7 @@ sealed class FakeHost(Point position) : RealtimePointer.IHost
     public bool Dragging { get; private set; }
     public double PointsPerPixel { get; init; } = 1;
     public List<string> Events { get; } = [];
+    public List<bool> HandoverMoves { get; } = [];
     public List<Point?> Presented { get; } = [];
     public Action? DuringPresent;
     bool held;
@@ -487,6 +490,7 @@ sealed class FakeHost(Point position) : RealtimePointer.IHost
     {
         if (Position != expected) throw new InvalidOperationException("Unexpected move");
         Position = target;
+        HandoverMoves.Add(handover);
         Events.Add($"move {target.X},{target.Y}");
     }
 

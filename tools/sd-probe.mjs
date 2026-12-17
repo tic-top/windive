@@ -40,6 +40,7 @@ try {
   const session = rows.find(row => row.answer_session_id)?.answer_session_id
   assert.ok(session)
   assert.equal(events('in', 'session.created')[0]?.session.id, session)
+  assert.equal(events('in', 'error').length, 0, 'SD returned an error during replay')
   assert.ok(rows.some(row => row.kind === 'frame' && row.key && row.bytes && row.ntp_source === 'stime'), 'missing timed H.264 keyframe')
   const task = events('out', 'input.text.append')[0]
   assert.ok(task?.event_id)

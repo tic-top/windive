@@ -4,9 +4,16 @@ sealed partial class SessionController
 {
     internal bool ProbeEditorFocused => composerFocused;
 
+    internal bool SetupProbeInputEffect(RealtimeNack.Activity activity) => ApplyUserInput(activity);
+
+    internal void SetupProbeCommandSession() => commands = new NativeCommands(application,
+        _ => throw new InvalidOperationException("Unexpected send"),
+        _ => throw new InvalidOperationException("Unexpected input"), () => Task.CompletedTask, () => { })
+        { StrictFrames = true, ReleaseInput = Runner.ReleaseInput };
+
     internal void SetupProbeDisplay() => PrepareDisplay();
 
-    internal CancellationTokenSource SetupProbeTakeover()
+    internal CancellationTokenSource SetupProbePause()
     {
         commands = new NativeCommands(application, _ => throw new InvalidOperationException("Unexpected send"),
             _ => throw new InvalidOperationException("Unexpected input"), () => Task.CompletedTask, () => { })
@@ -68,6 +75,25 @@ sealed partial class SessionController
     }
 
     internal void SubmitProbeTask() => application.Dispatch("submit");
+
+    /// A session the user started whose core `start` has not been dispatched yet (login read, history opened).
+    internal void SetupProbeConnecting(bool voiceSession)
+    {
+        running = true;
+        voice = voiceSession;
+    }
+
+    /// A voice session working on a spoken task, with a command queue for its Stop to pause.
+    internal void SetupProbeVoiceWorking()
+    {
+        running = true;
+        SetupProbeVoice();
+        SetupProbeListening();
+        SubmitProbeTask();
+        commands = new NativeCommands(application, _ => throw new InvalidOperationException("Unexpected send"),
+            _ => throw new InvalidOperationException("Unexpected input"), () => Task.CompletedTask, () => { })
+            { StrictFrames = true, ReleaseInput = Runner.ReleaseInput };
+    }
 
     internal void EndProbeSession()
     {

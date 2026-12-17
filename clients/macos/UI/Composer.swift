@@ -55,14 +55,22 @@ struct Composer: View {
     @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The pointer is over the capsule or its × (the original shows `composer-dismiss` only then).
+    @State private var overCapsule: Bool
+    @State private var overDismiss = false
     let openSettings: () -> Void
     let startVoice: () -> Void
+    let dismiss: (UICore.Dismiss) -> Void
 
-    init(controller: SessionController, openSettings: @escaping () -> Void, startVoice: @escaping () -> Void) {
+    /// `hovering` starts with the pointer over the capsule (`--ui-snapshots`).
+    init(controller: SessionController, openSettings: @escaping () -> Void, startVoice: @escaping () -> Void,
+         dismiss: @escaping (UICore.Dismiss) -> Void, hovering: Bool = false) {
         self.controller = controller
         state = controller.view
         self.openSettings = openSettings
         self.startVoice = startVoice
+        self.dismiss = dismiss
+        _overCapsule = State(initialValue: hovering)
     }
 
     /// Which controls exist and what they say, for the current state: the core (`core/src/ui/composer.rs`).
@@ -210,7 +218,30 @@ struct Composer: View {
         .overlay {
             if focused { Capsule().stroke(Color.accentColor.opacity(0.61), lineWidth: state.voiceCoach ? 1 : 2).padding(-1) }
         }
+        .overlay(alignment: .topLeading) {
+            if overCapsule || overDismiss, let action = view.dismiss { dismissButton(action, view) }
+        }
+        .onHover { overCapsule = $0 }
         .offset(x: state.voiceCoach ? -73 : 0)
+    }
+
+    /// The original's hover × (`composer-dismiss`, 16 pt): on the capsule's top-left corner, its centre
+    /// 6 pt right of and 7 pt below the capsule's corner, slightly outside the outline.
+    private func dismissButton(_ action: UICore.Dismiss, _ view: UICore.ComposerView) -> some View {
+        Button { dismiss(action) } label: {
+            Image(systemName: "xmark").font(.system(size: 7, weight: .bold))
+                .foregroundStyle(Color(white: 0.35))
+                .frame(width: 16, height: 16)
+                .background(.regularMaterial, in: Circle())
+                .overlay { Circle().strokeBorder(.white.opacity(0.7), lineWidth: 0.5) }
+                .shadow(color: .black.opacity(0.18), radius: 1, y: 0.5)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(view.label("dismiss")).help(view.label("dismiss"))
+        .onHover { overDismiss = $0 }
+        .offset(x: -2, y: -1)
+        .transition(.opacity)
     }
 
     private func voiceTip(_ tip: (title: String, detail: String)) -> some View {

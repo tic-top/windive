@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 // Replays core/tests/fixtures/ui: the core checks every expectation and returns its calls; each
 // is sent again through .NET's JSON codec and the C ABI and must get the same response. Also
-// checks that every setup action, composer control and menu entry the fixtures produce is one the
+// checks that every setup action, composer control, hover × action and menu entry the fixtures produce is one the
 // Windows window handles (clients/windows/UI/Onboarding.cs `Perform`, clients/windows/UI/RealtimeControls.cs
 // `UpdateComposer` and `BuildMenu`), and the
 // UICore wrappers the window uses. Mirrors `UICore.probeFixtures` in clients/macos/Core/UICore.swift.
@@ -47,6 +47,7 @@ foreach (var file in files)
                 case "composer" when ok is JsonObject:
                     foreach (var control in ok["trailing"]!.AsArray())
                         Check(composerControls.Contains(control!.GetValue<string>()), $"{name}: composer control {control}");
+                    Check(ok["dismiss"]?.GetValue<string>() is null or "collapse" or "hide", $"{name}: composer dismiss {ok["dismiss"]}");
                     break;
                 case "menu" when ok is JsonObject:
                     foreach (var item in ok["items"]!.AsArray())
@@ -95,10 +96,14 @@ Check(settings.Select(row => row.Id).SequenceEqual(["open", "stop", "reasoning",
     "includeUI", "compositeCursor", "rememberPrompts"]), "Windows settings rows");
 Check(settings.Single(row => row.Id == "rememberPrompts").Value!.GetValue<bool>() == false, "rememberPrompts default");
 var working = UICore.Composer(false, false, false, true, false, true, "Typing");
-Check(working.Trailing.SequenceEqual(["send", "stop"]) && working.CompactLabel == "Typing" && working.Label("stop") == "Stop",
-    "Working composer");
+Check(working.Trailing.SequenceEqual(["send", "stop"]) && working.CompactLabel == "Typing" && working.Label("stop") == "Stop" &&
+    working.Dismiss == UICore.Dismiss.Collapse && working.CompactLeading && working.CompactWide, "Working composer");
+var idle = UICore.Composer(false, false, false, false, false, false, null);
+Check(idle.Dismiss == UICore.Dismiss.Hide && !idle.CompactLeading && !idle.CompactWide && idle.Label("dismiss") == "Close",
+    "Idle composer");
 var coach = UICore.Composer(true, false, false, false, false, false, null);
-Check(coach.Trailing.SequenceEqual(["speak"]) && coach.VoiceTip?.Title == "Skydive is better with voice", "Voice tip");
+Check(coach.Trailing.SequenceEqual(["speak"]) && coach.VoiceTip?.Title == "Skydive is better with voice" && coach.Dismiss == null,
+    "Voice tip");
 var escape = UICore.Escape(7, null);
 Check(!escape.Stop && escape.Previous == 7 && UICore.Escape(7.9, escape.Previous) == (true, null), "Esc twice");
 var menu = UICore.Menu(new UICore.MenuInput(false, true, false, new UICore.Saved(true, true, 2), (5, 6),

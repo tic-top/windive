@@ -100,8 +100,7 @@ final class CommandRunner {
     }
 
     func userInput(_ type: NSEvent.EventType, key: UInt16? = nil, button: Int? = nil) {
-        guard capture != nil else { return }
-        if overlays.reviewing && type == .mouseMoved { return }
+        guard capture != nil, let session else { return }
         if let key {
             if type == .keyDown { physicalKeys.insert(key) }
             if type == .keyUp, physicalKeys.remove(key) == nil { return }
@@ -114,12 +113,7 @@ final class CommandRunner {
             default: break
             }
         }
-        let category: String
-        switch type {
-        case .keyDown, .keyUp, .flagsChanged: category = "keyboard"
-        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseUp, .rightMouseUp, .otherMouseUp: category = "click"
-        default: category = "pointer"
-        }
+        guard let category = RealtimeNack.Activity(type)?.rawValue else { return }
         let configured = peer?.isOfflineReplay == true ? 0 :
             UserDefaults.standard.double(forKey: "skydive.\(category)QuietPeriodMilliseconds")
         let milliseconds = configured.isFinite ? min(60_000, max(0, configured)) : 0
@@ -130,7 +124,8 @@ final class CommandRunner {
             capture?.recordInput(type, at: CMClockGetTime(CMClockGetHostTimeClock()),
                                  quietPeriod: CMTime(seconds: milliseconds / 1000, preferredTimescale: 1_000_000))
         }
-        interruptInput()
+        do { try session.dispatch("input", ["activity": category]) }
+        catch { session.finish(error.localizedDescription) }
     }
 
     func composerFocusChanged(_ focused: Bool) {
@@ -139,12 +134,22 @@ final class CommandRunner {
         if focused { interruptInput() }
     }
 
+    func takeoverFromInput() {
+        clearInput()
+    }
+
     private func interruptInput() {
-        guard let session, let peer, capture != nil else { return }
-        if commandRun != nil && !switchingDisplay {
-            do { try session.dispatch("interrupt") }
-            catch { session.finish(error.localizedDescription); return }
+        guard let session, commandRun != nil && !switchingDisplay else {
+            clearInput()
+            return
         }
+        do { try session.dispatch("interrupt") }
+        catch { session.finish(error.localizedDescription); return }
+        clearInput()
+    }
+
+    private func clearInput() {
+        guard let session, let peer, capture != nil else { return }
         commands.interrupt()
         releaseTimeout?.cancel()
         if !switchingDisplay { commandRun?.cancel() }

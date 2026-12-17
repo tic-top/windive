@@ -18,7 +18,7 @@ Run commands from the repository root. The replay probe starts a local service, 
 
 ### macOS
 
-Use macOS 14 or later, Xcode with the macOS 15 SDK or newer, Rust 1.89 or later via rustup, and Node.js 20 or later. You also need the .NET 8 SDK for C# changes.
+Use macOS 14 or later, Xcode with the macOS 15 SDK or newer, Rust 1.89 or later via rustup, and Node.js 20 or later. On macOS, use the .NET 8 SDK to check Windows C# changes with `dotnet build clients/windows/OpenSkydive.csproj -r win-x64` and the affected test projects, for example `dotnet run --project tests/NativeCommands`. The synthetic `tests/NativeSession` loopback needs `SKYDIVE_FFMPEG` set to the absolute path of FFmpeg with libx264.
 
 ```sh
 (cd core && cargo test --features c-reference && cargo clippy --all-targets)
@@ -44,7 +44,7 @@ npm ci --prefix tests/replay --ignore-scripts
 node tools/sd-probe.mjs
 ```
 
-For C# changes, run the relevant .NET projects on macOS and Windows, for example `dotnet run --project tests/WindowsSession` or `dotnet run --project tests/NativeCommands`. See the [Windows guide](clients/windows/README.md) for more probes. Never test against another person's desktop or use real system input for validation.
+Only native window, system API, capture, encoding or hardware changes require Windows machine checks before merge. See the [Windows guide](clients/windows/README.md) for more probes. Never test against another person's desktop or use real system input for validation.
 
 ## Design and review
 

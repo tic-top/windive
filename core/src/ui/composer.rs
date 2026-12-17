@@ -23,8 +23,8 @@ pub struct State {
 }
 
 /// The expanded composer's trailing controls, in order
-/// (Composer.swift:170-185), its caption and the compact pill
-/// (Composer.swift:206-243).
+/// (Composer.swift:170-185), its caption, what its hover × does (`dismiss`:
+/// `collapse`, `hide` or null) and the compact pill (Composer.swift:206-243).
 pub fn view(state: &State) -> Value {
     let caption = if state.voice_on {
         "composer.caption.voice"
@@ -67,6 +67,11 @@ pub fn view(state: &State) -> Value {
         text("composer.state.listening", &[])
     };
     let titled = (state.activity_label.is_some() || state.preview_label.is_some()) && state.working;
+    let compact_stop = state.working || state.voice_starting;
+    // The hover × (the original's `composer-dismiss`): a session collapses to the pill, an idle
+    // composer hides; neither ends a session. The voice coach beside the setup has none.
+    let collapse = state.voice_on || state.working || state.voice_starting;
+    let dismiss = (!state.voice_coach).then_some(if collapse { "collapse" } else { "hide" });
     json!({
         "caption": text(caption, &[]),
         "trailing": trailing,
@@ -81,6 +86,7 @@ pub fn view(state: &State) -> Value {
             "stopHelp": text("composer.stop", &[]),
             "orb": text(if state.voice_on { "composer.orb.voice" } else { "composer.orb" }, &[]),
             "dismissNotice": text("composer.dismissNotice", &[]),
+            "dismiss": text(if collapse { "composer.dismiss.collapse" } else { "composer.dismiss" }, &[]),
             "allowCapture": text("composer.allowCapture", &[]),
             "allowControl": text("composer.allowControl", &[]),
         },
@@ -88,11 +94,13 @@ pub fn view(state: &State) -> Value {
             "title": text("composer.voiceTip", &[]),
             "detail": text("composer.voiceTip.detail", &[]),
         })),
+        "dismiss": dismiss,
         "compact": {
             "label": label,
             "leading": state.working,
-            "wide": titled,
-            "stop": state.working || state.voice_starting,
+            // Stop and Resume together leave an 88 pt pill no room for "Paused".
+            "wide": titled || (compact_stop && state.suppress_commands),
+            "stop": compact_stop,
             "resumeVoice": state.suppress_commands,
         },
     })
@@ -221,5 +229,10 @@ mod tests {
         let paused = view(&State { voice_on: true, suppress_commands: true, ..State::default() });
         assert_eq!(paused["trailing"], json!(["waveform", "resumeVoice"]));
         assert_eq!(paused["labels"]["stop"], "Stop the current action and stay connected");
+        assert_eq!(idle["dismiss"], "hide");
+        assert_eq!(working["dismiss"], "collapse");
+        assert_eq!(view(&State { voice_coach: true, ..State::default() })["dismiss"], Value::Null);
+        let stopped = view(&State { voice_on: true, working: true, suppress_commands: true, ..State::default() });
+        assert_eq!(stopped["compact"]["wide"], true);
     }
 }
