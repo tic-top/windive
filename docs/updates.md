@@ -30,7 +30,7 @@ powershell -NoProfile -File tools\pack-windows-updates.ps1 -DesktopDir dist\desk
 
 Transfer the entire `windows-assets` directory to the signing Mac over a trusted channel. Check the installer and full package against the hashes recorded on the build machine. Never sign an untrusted feed. Preserve the file bytes, including line endings.
 
-**macOS** — after `./build.sh` and the [local checks](../CONTRIBUTING.md#macos), select an installed Developer ID Application identity and an existing `notarytool` keychain profile. Use the profile name, never credentials. With both variables set, the packer submits the signed app to Apple, waits for notarization, staples the ticket, and checks Gatekeeper before creating the final ZIP and Sparkle signatures.
+**macOS** — after `./build.sh` and the [local checks](../CONTRIBUTING.md#macos), select an installed Developer ID Application identity and an existing `notarytool` keychain profile. `WINDIVE_NOTARY_KEY_CONFIG` can point to a local App Store Connect configuration with `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_PATH` in place of the profile. The packer submits the signed DMG to Apple, staples the DMG and app, and checks Gatekeeper before creating the Sparkle ZIP and signatures.
 
 ```sh
 export WINDIVE_MAC_IDENTITY='Developer ID Application: YOUR NAME (TEAMID)'
@@ -41,12 +41,12 @@ node tools/prepare-updates.mjs 1.2.3 dist/mac-assets dist/windows-assets dist/ve
 
 With neither variable set the Mac packer produces an **ad hoc test build only**. Do not distribute it. Sparkle signatures are not Developer ID signatures. Verify the extracted final app with `xcrun stapler validate`, `syspolicy_check distribution` and `spctl --assess --type execute` before publication. Windows Authenticode signing is separate. Never modify a signed archive. Disclose signing status and confirm third-party terms, including `licenses/SIPSorcery.md`.
 
-Mac 正式包必须指定 Developer ID Application 身份和已有的公证配置名。打包脚本先提交 Apple 公证并附上公证票据，再创建最终 ZIP 和更新签名。两项都未设置时仅供本地测试，不能发布。更新签名不能替代系统签名和公证。
+Mac 正式包使用 Developer ID Application 身份及已有的钥匙串公证配置或 App Store Connect API 配置。打包脚本提交签名后的 DMG，附上公证票据，再创建 Sparkle 更新 ZIP。手动安装使用 DMG。两项都未设置时生成本地测试包。
 
 ## Release checklist
 
 1. Check the public source matches the reviewed build. Prepare the exact tag `v1.2.3` in the **distribution** repository, not the build repository. Use the actual version throughout.
-2. Only when publication is authorized, attach **all eight files** from `dist/verified` to one release: the Mac ZIP and `.sha256`, `appcast.xml`, `Windive-win-Setup.exe` and `.sha256`, the versioned `Windive-1.2.3-full.nupkg`, `releases.win.json` and its `.sig`. Do not rename them. Make it the latest stable release only when complete.
+2. Only when publication is authorized, attach **all ten files** from `dist/verified` to one release. Include the Mac DMG, Sparkle ZIP, Windows EXE and their `.sha256` files, `appcast.xml`, the versioned `Windive-1.2.3-full.nupkg`, `releases.win.json` and its `.sig`. Keep the filenames and make it the latest stable release once complete.
 3. Verify the three stable feed URLs anonymously and test the upgrade from a previous installed build on isolated machines. A prerelease does not drive the stable feed. Do not replace a published asset in place: fix forward with a higher version and build number.
 
 Offline regression checks: `node --test tests/macos-updates.test.mjs` after a Mac build, and `dotnet run --project tests/WindowsUpdates`. These use disposable keys and synthetic data; neither simulates an OS installing a public release.
