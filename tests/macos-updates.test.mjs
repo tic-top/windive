@@ -51,6 +51,7 @@ test('Sparkle signs a synthetic macOS release and rejects tampered XML and ZIP f
   execFileSync(process.execPath, [join(root, 'tools/init-update-keys.mjs')], { env })
   mkdirSync(join(work, 'tools'))
   copyFileSync(pack, join(work, 'tools/pack-macos-updates.sh'))
+  copyFileSync(join(root, 'tools/package-macos.sh'), join(work, 'tools/package-macos.sh'))
   symlinkSync(join(root, '.build'), join(work, '.build'))
   writeFileSync(join(work, 'build.sh'), `#!/bin/bash
 set -eu
@@ -97,6 +98,16 @@ codesign --force --sign - "$app"
   const windowsSignature = Buffer.from(readFileSync(join(assets, 'releases.win.json.sig'), 'utf8'), 'base64')
   assert.ok(verifySignature('sha256', readFileSync(index), readFileSync(join(keys, 'windows-public.pem')), windowsSignature))
   assert.notEqual(assemble().status, 0)
+  rmSync(assets, { recursive: true })
+  const diskImage = 'Windive-macos-universal.dmg'
+  const imageBytes = Buffer.from('synthetic disk image')
+  writeFileSync(join(output, diskImage), imageBytes)
+  const withImage = assemble()
+  assert.equal(withImage.status, 0, withImage.stderr)
+  assert.equal(readdirSync(assets).length, 10)
+  assert.deepEqual(readFileSync(join(assets, diskImage)), imageBytes)
+  assert.equal(readFileSync(join(assets, `${diskImage}.sha256`), 'utf8'),
+    `${createHash('sha256').update(imageBytes).digest('hex')}  ${diskImage}\n`)
   rmSync(assets, { recursive: true })
   asset.Version = '0.0.2'
   serialize()

@@ -22,7 +22,7 @@
 | 平台 | 运行要求 | 安装方法 | 唤出浮条 |
 | --- | --- | --- | --- |
 | Windows x64 | Windows 10 内部版本 19041 或更高。Windows N 版需要安装媒体功能包。 | 用普通用户运行 `Windive-win-Setup.exe`。 | `Ctrl` + `Alt` + `Space` |
-| macOS | macOS 14 或更高，支持 Apple 芯片和 Intel。 | 解压 `Windive-macos-universal.zip`，将 `OpenSkydive.app` 拖到「应用程序」。 | `Control` + `Space` |
+| macOS | macOS 14 或更高，支持 Apple 芯片和 Intel。 | 打开 `Windive-macos-universal.dmg`，将 `OpenSkydive.app` 拖到「应用程序」。 | `Control` + `Space` |
 
 **Windows 视频：** 当前源码构建的版本优先使用 H.264 硬件编码。如果硬件编码器都无法输出首帧，程序会自动使用 Windows 软件编码器，不要求独立显卡。软件编码会增加 CPU 负载。旧安装包可能不支持这一功能。
 

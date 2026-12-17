@@ -13,6 +13,7 @@ if (process.argv.length !== 6 || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.t
 }
 
 const archive = 'Windive-macos-universal.zip'
+const diskImage = 'Windive-macos-universal.dmg'
 const installer = 'Windive-win-Setup.exe'
 const packageName = `Windive-${version}-full.nupkg`
 const index = 'releases.win.json'
@@ -61,6 +62,10 @@ try {
   for (const name of [archive, 'appcast.xml']) copyFileSync(join(mac, name), join(work, name))
   for (const name of [installer, index, packageName]) copyFileSync(join(windows, name), join(work, name))
   verifyMac(work)
+  if (existsSync(join(mac, diskImage))) {
+    copyFileSync(join(mac, diskImage), join(work, diskImage))
+    writeFileSync(join(work, `${diskImage}.sha256`), `${digest(readFileSync(join(work, diskImage)))}  ${diskImage}\n`)
+  }
   signWindows(work)
   renameSync(work, output)
   console.log(`Ready for Windive v${version}: ${output} (local only)`)
