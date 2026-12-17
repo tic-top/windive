@@ -68,17 +68,10 @@ if (detectedOS) {
   const card = document.querySelector(`.dl-card[data-os="${detectedOS}"]`)
   if (card) card.classList.add("recommended")
 
-  const installer = card?.querySelector("a.btn-primary")
-  const hero = document.querySelector("#hero-download")
-  if (hero && installer) hero.href = installer.href
-
-  const heroLabel = document.querySelector("#hero-download-label")
-  if (heroLabel) {
-    if (detectedOS === "windows") {
-      heroLabel.textContent = chinese ? "下载 Windows 版" : "Download for Windows"
-    } else {
-      heroLabel.textContent = chinese ? "下载 macOS 版" : "Download for macOS"
-    }
+  for (const link of document.querySelectorAll(".hero-actions [data-os]")) {
+    const recommended = link.dataset.os === detectedOS
+    link.classList.toggle("btn-primary", recommended)
+    link.classList.toggle("btn-secondary", !recommended)
   }
 
   const termBtn = document.querySelector(`.terminal-tabs button[data-term-os="${detectedOS}"]`)
