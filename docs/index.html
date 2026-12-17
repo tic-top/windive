@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#ffefd2">
-  <title>Windive · Skydive on Windows and macOS</title>
-  <meta name="description" content="Windive (OpenSkydive) is an independent Skydive client for Windows and macOS. Type or speak a task and watch the agent use your desktop.">
-  <meta property="og:title" content="Windive · Skydive on Windows and macOS">
-  <meta property="og:description" content="Type or speak a task and watch Skydive use your desktop on Windows or macOS.">
+  <meta name="theme-color" content="#070a10" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
+  <title>Windive · Native Skydive Client for Windows and macOS</title>
+  <meta name="description" content="Windive (OpenSkydive) is an independent native Skydive client for Windows and macOS built on one shared Rust core. Type or speak a task and watch the agent use your desktop.">
+  <meta property="og:title" content="Windive · Native Skydive Client for Windows and macOS">
+  <meta property="og:description" content="Type or speak a task and watch Skydive use your desktop on Windows or macOS. Native Swift and C#/C++ clients sharing one Rust core.">
   <meta property="og:image" content="https://tic-top.github.io/windive/rescue.jpg">
   <link rel="stylesheet" href="style.css">
   <link rel="alternate" hreflang="zh-CN" href="zh-CN.html">
@@ -19,197 +20,496 @@
     <symbol id="wing" viewBox="0 0 44 36">
       <path fill="currentColor" d="M0 5h15L25 26 17 34ZM19 5h8l3 8-4 8ZM31 5h13L32 16Z"/>
     </symbol>
-    <symbol id="arrow" viewBox="0 0 24 24">
-      <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12h16m-7-7 7 7-7 7"/>
-    </symbol>
     <symbol id="download" viewBox="0 0 24 24">
       <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>
     </symbol>
     <symbol id="github" viewBox="0 0 16 16">
       <path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
     </symbol>
+    <symbol id="apple" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"/>
+    </symbol>
+    <symbol id="windows" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M3 5.55 10.95 4.4v7.05H3V5.55zm8.95-1.3L21 3v8.45h-9.05V4.25zM3 12.55h7.95v7.05L3 18.45v-5.9zm8.95 0H21V21l-9.05-1.25v-7.2z"/>
+    </symbol>
+    <symbol id="sun" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3v2m0 14v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M3 12h2m14 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/>
+    </symbol>
+    <symbol id="moon" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/>
+    </symbol>
+    <symbol id="check" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m5 13 4 4L19 7"/>
+    </symbol>
+    <symbol id="ic-screen" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5Zm5 16h8m-4-4v4"/>
+    </symbol>
+    <symbol id="ic-mic" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm7 8a7 7 0 0 1-14 0m7 7v3m-4 0h8"/>
+    </symbol>
+    <symbol id="ic-shield" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3 4 6.5V12c0 4.6 3.4 7.8 8 9 4.6-1.2 8-4.4 8-9V6.5L12 3Zm-3 9 2 2 4-4"/>
+    </symbol>
+    <symbol id="ic-hand" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M18 11V6a2 2 0 0 0-4 0v4m0-4V5a2 2 0 0 0-4 0v5m0-3V6a2 2 0 0 0-4 0v8a6 6 0 0 0 12 0v-3a2 2 0 0 0-2-2Z"/>
+    </symbol>
+    <symbol id="ic-displays" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M2 5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5Zm13 2h5a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-2"/>
+    </symbol>
+    <symbol id="ic-eye" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/>
+      <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    </symbol>
+    <symbol id="ic-cpu" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M7 7h10v10H7V7Zm3-4v4m4-4v4m-4 10v4m4-4v4M3 10h4m-4 4h4m10-4h4m-4 4h4"/>
+    </symbol>
+    <symbol id="ic-plug" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9 3v5m6-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4"/>
+    </symbol>
   </svg>
 
-  <header id="top">
-    <nav class="wrap" aria-label="Main">
-      <a href="#top" class="brand"><svg><use href="#wing"/></svg>Windive</a>
-      <div class="links">
-        <a href="#how">How it works</a><a href="#features">Features</a><a href="#source">Source</a><a href="#faq">FAQ</a>
+  <header class="topbar" id="top">
+    <nav class="wrap nav" aria-label="Main">
+      <a href="#top" class="brand">
+        <span class="brand-mark"><svg><use href="#wing"/></svg></span>
+        Windive
+      </a>
+      <div class="nav-links">
+        <a href="#download">Download</a>
+        <a href="#how">How it works</a>
+        <a href="#features">Features</a>
+        <a href="#source">Build</a>
+        <a href="#faq">FAQ</a>
       </div>
-      <a class="language" href="zh-CN.html" lang="zh-CN" hreflang="zh-CN">简体中文</a>
-      <a class="github" href="https://github.com/tic-top/windive">GitHub <svg><use href="#arrow"/></svg></a>
+      <div class="nav-right">
+        <a class="nav-pill" href="zh-CN.html" lang="zh-CN" hreflang="zh-CN">简体中文</a>
+        <button class="nav-pill icon-only" id="theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle color theme">
+          <svg id="theme-icon"><use href="#moon"/></svg>
+        </button>
+        <a class="nav-pill" href="https://github.com/tic-top/windive" aria-label="GitHub repository">
+          <svg><use href="#github"/></svg>
+          <span>GitHub</span>
+        </a>
+        <a class="nav-pill primary-sm" href="#download">Download</a>
+      </div>
     </nav>
-    <div class="wrap intro">
-      <div class="label"><i></i> COMPUTER-USE AGENT &nbsp; / &nbsp; WINDOWS + macOS</div>
-      <h1>Windive</h1>
-      <p>Skydive for Windows and macOS.<br>Type or speak a task to control your desktop.</p>
-      <div class="actions">
-        <a class="primary" href="https://github.com/tic-top/windive/releases"><svg><use href="#download"/></svg>Download</a>
-        <a class="secondary" href="https://github.com/tic-top/windive"><svg><use href="#github"/></svg>View on GitHub</a>
-      </div>
-    </div>
   </header>
 
+  <section class="hero">
+    <div class="wrap">
+      <div class="hero-inner">
+        <a class="release-pill" href="https://github.com/tic-top/windive/releases/latest" id="release-pill">
+          <span class="release-dot" aria-hidden="true"></span>
+          <span>Latest release</span>
+          <span class="sep" aria-hidden="true">·</span>
+          <span class="ver" id="release-version">Windows x64 &amp; macOS Universal</span>
+        </a>
+        <h1>Skydive for Windows<br>and macOS.</h1>
+        <p class="hero-sub">
+          An independent, native computer-use client built on one shared Rust core. Type or speak a task and watch the agent operate your desktop.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#download" id="hero-download">
+            <svg><use href="#download"/></svg>
+            <span id="hero-download-label">Download Windive</span>
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/tic-top/windive">
+            <svg><use href="#github"/></svg>
+            <span>View on GitHub</span>
+          </a>
+        </div>
+        <div class="hero-meta">
+          <span><svg><use href="#check"/></svg>No API key required</span>
+          <span><svg><use href="#check"/></svg>Notarized macOS DMG &amp; Windows EXE</span>
+          <span><svg><use href="#check"/></svg>Instant user takeover</span>
+        </div>
+      </div>
+
+      <div class="hero-preview" id="platforms">
+        <div class="preview-bar">
+          <div class="preview-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="segmented options" role="group" aria-label="Choose a screen">
+            <button type="button" aria-pressed="true" aria-controls="shot-ask" data-caption="Ask · Type or speak a task">Ask</button>
+            <button type="button" aria-pressed="false" aria-controls="shot-working" data-caption="Working · Compact floating status bar">Working</button>
+            <button type="button" aria-pressed="false" aria-controls="shot-confirm" data-caption="Confirm · Review before sensitive actions">Confirm</button>
+            <button type="button" aria-pressed="false" aria-controls="shot-setup" data-caption="Setup · Global shortcut onboarding">Setup</button>
+          </div>
+          <span class="preview-caption" id="preview-caption">Ask · Type or speak a task</span>
+        </div>
+
+        <div class="shots" id="shot-ask">
+          <figure class="shot-pane mac">
+            <figcaption class="shot-head">
+              <span class="os-tag"><svg><use href="#apple"/></svg>macOS · Native Swift</span>
+              <span class="os-hint">Control + Space</span>
+            </figcaption>
+            <div class="shot-stage">
+              <img src="ui-snapshots/macos/composer-typing.png" width="1018" height="232" alt="macOS composer with a typed task">
+            </div>
+          </figure>
+          <figure class="shot-pane win">
+            <figcaption class="shot-head">
+              <span class="os-tag"><svg><use href="#windows"/></svg>Windows · Native C# &amp; C++</span>
+              <span class="os-hint">Ctrl + Alt + Space</span>
+            </figcaption>
+            <div class="shot-stage">
+              <img class="task-bar" src="ui-snapshots/windows/composer-typing.png" width="684" height="120" alt="Windows floating bar with a calendar request, Send and microphone buttons, and a screen sharing notice">
+            </div>
+          </figure>
+        </div>
+
+        <div class="shots" id="shot-working" hidden>
+          <figure class="shot-pane mac">
+            <figcaption class="shot-head">
+              <span class="os-tag"><svg><use href="#apple"/></svg>macOS · Working</span>
+              <span class="os-hint">Esc × 2 to stop</span>
+            </figcaption>
+            <div class="shot-stage">
+              <img src="ui-snapshots/macos/composer-working.png" loading="lazy" width="1018" height="308" alt="macOS composer collapsed to Working, with a stop button">
+            </div>
+          </figure>
+          <figure class="shot-pane win">
+            <figcaption class="shot-head">
+              <span class="os-tag"><svg><use href="#windows"/></svg>Windows · Compact bar</span>
+              <span class="os-hint">Esc × 2 to stop</span>
+            </figcaption>
+            <div class="shot-stage">
+              <img class="compact-bar" src="ui-snapshots/windows/composer-compact.png" loading="lazy" width="205" height="57" alt="Windows floating bar collapsed to Working with a stop button">
+            </div>
+          </figure>
+        </div>
+
+        <div class="shots" id="shot-confirm" hidden>
+          <figure class="shot-pane mac">
+            <figcaption class="shot-head">
+              <span class="os-tag"><svg><use href="#apple"/></svg>macOS · Action confirmation</span>
+              <span class="os-hint">Allow once / Deny</span>
+            </figcaption>
+            <div class="shot-stage">
+              <img src="ui-snapshots/macos/confirmation.png" loading="lazy" width="816" height="468" alt="macOS confirmation: Allow this action once? Send message">
+            </div>
+          </figure>
+          <figure class="shot-pane win">
+            <figcaption class="shot-head">
+              <span class="os-tag"><svg><use href="#windows"/></svg>Windows · Action confirmation</span>
+              <span class="os-hint">Allow once / Deny</span>
+            </figcaption>
+            <div class="shot-stage">
+              <img src="ui-snapshots/windows/confirmation.png" loading="lazy" width="552" height="272" alt="Windows confirmation: Allow this action once? Send message">
+            </div>
+          </figure>
+        </div>
+
+        <div class="shots" id="shot-setup" hidden>
+          <figure class="shot-pane mac">
+            <figcaption class="shot-head">
+              <span class="os-tag"><svg><use href="#apple"/></svg>macOS · Onboarding</span>
+              <span class="os-hint">macOS 14+</span>
+            </figcaption>
+            <div class="shot-stage">
+              <img src="img/macos-setup-shortcut.jpg" loading="lazy" width="640" height="640" alt="macOS setup: Press Control-Space to open Skydive">
+            </div>
+          </figure>
+          <figure class="shot-pane win">
+            <figcaption class="shot-head">
+              <span class="os-tag"><svg><use href="#windows"/></svg>Windows · Onboarding</span>
+              <span class="os-hint">Windows 10/11</span>
+            </figcaption>
+            <div class="shot-stage">
+              <img src="ui-snapshots/windows/setup-shortcut.png" loading="lazy" width="904" height="947" alt="Windows setup: Press Ctrl+Alt+Space to open Skydive">
+            </div>
+          </figure>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="spec-strip">
+    <div class="wrap spec-grid">
+      <div class="spec-item">
+        <strong>One Shared Rust Core</strong>
+        <span>Session logic, command queue, takeover and frame pacing shared across both OSes.</span>
+      </div>
+      <div class="spec-item">
+        <strong>100% Native UI &amp; Capture</strong>
+        <span>Swift on macOS, C# and C++ on Windows. No Electron overhead.</span>
+      </div>
+      <div class="spec-item">
+        <strong>Signed Updates &amp; Notarized DMG</strong>
+        <span>Apple-notarized macOS Universal DMG and signed in-app update channel.</span>
+      </div>
+      <div class="spec-item">
+        <strong>Open Source &amp; Auditable</strong>
+        <span>Inspect every line of code, build locally, or point to your own SD service.</span>
+      </div>
+    </div>
+  </div>
+
   <main class="wrap">
-    <section id="how" class="card wide">
-      <div class="label">01 &nbsp; / &nbsp; HOW IT WORKS</div>
-      <h2>Three steps, no API key.</h2>
-      <p>Windive is an independent client for Skydive. The agent sees your shared screen and can click, type and scroll on your computer. Hide sensitive content before you start and stay nearby to supervise.</p>
+    <section id="download" class="section">
+      <div class="section-head">
+        <div class="eyebrow">01 · Releases</div>
+        <h2>Download for your desktop.</h2>
+        <p class="section-lead">
+          Both platforms ship from the same versioned release with identical core behavior. View checksums and full changelogs on <a href="https://github.com/tic-top/windive/releases">GitHub Releases</a>.
+        </p>
+      </div>
+      <div class="download-grid">
+        <article class="dl-card" id="card-windows" data-os="windows">
+          <div class="dl-top">
+            <div class="dl-os">
+              <div class="dl-icon"><svg><use href="#windows"/></svg></div>
+              <div>
+                <h3>Windows</h3>
+                <p>Windows 10 (19041+) &amp; Windows 11 · x64</p>
+              </div>
+            </div>
+            <span class="badge" data-badge-win>x64 EXE</span>
+          </div>
+          <ul class="dl-specs">
+            <li>Hardware H.264 with automatic Windows software H.264 fallback — no dedicated GPU required</li>
+            <li>Movable floating task bar with compact Working state and signed in-app updater</li>
+            <li>Windows on Arm runs the x64 build via Windows 11 emulation (Snapdragon unverified)</li>
+          </ul>
+          <div class="dl-actions">
+            <a class="btn btn-primary" id="dl-win" href="https://github.com/tic-top/windive/releases/latest">
+              <svg><use href="#download"/></svg>
+              <span>Download for Windows</span>
+            </a>
+            <span class="dl-note" id="dl-win-note">Installer EXE · Releases</span>
+          </div>
+        </article>
+
+        <article class="dl-card" id="card-macos" data-os="macos">
+          <div class="dl-top">
+            <div class="dl-os">
+              <div class="dl-icon"><svg><use href="#apple"/></svg></div>
+              <div>
+                <h3>macOS</h3>
+                <p>macOS 14 Sonoma or later · Universal</p>
+              </div>
+            </div>
+            <span class="badge" data-badge-mac>Apple Silicon &amp; Intel</span>
+          </div>
+          <ul class="dl-specs">
+            <li>Apple-notarized Universal DMG covering both Apple silicon and Intel Macs</li>
+            <li>Native ScreenCaptureKit capture, Accessibility input, and Sparkle-style signed updates</li>
+            <li>Old v0.1.0 ZIP is not notarized — use the latest DMG or <a class="inline-link" href="#source">build locally</a></li>
+          </ul>
+          <div class="dl-actions">
+            <a class="btn btn-primary" id="dl-mac" href="https://github.com/tic-top/windive/releases/latest">
+              <svg><use href="#download"/></svg>
+              <span>Download for macOS</span>
+            </a>
+            <span class="dl-note" id="dl-mac-note">Notarized DMG · Releases</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="how" class="section">
+      <div class="section-head">
+        <div class="eyebrow">02 · Quick Start</div>
+        <h2>Three steps, no API key.</h2>
+        <p class="section-lead">
+          The agent sees your shared screen and can click, type and scroll on your computer. Hide sensitive content before you start and stay nearby to supervise.
+        </p>
+      </div>
       <ol class="steps">
         <li>
-          <span class="num">01</span>
+          <span class="step-num">01</span>
           <h3>Sign in with ChatGPT</h3>
           <p>Use a ChatGPT or Codex desktop app that includes the Codex sign-in helper. Your account needs access to Skydive. The standalone CLI won’t work.</p>
         </li>
         <li>
-          <span class="num">02</span>
-          <h3>Download Windive</h3>
-          <p>Choose the Windows EXE or a notarized Mac DMG in <a href="https://github.com/tic-top/windive/releases">Releases</a>. The old v0.1.0 Mac ZIP is not notarized. If macOS blocks it, <a href="https://github.com/tic-top/windive#build-and-test-locally">build locally</a> instead of bypassing the warning.</p>
+          <span class="step-num">02</span>
+          <h3>Install Windive</h3>
+          <p>Download the Windows EXE or notarized Mac DMG from <a class="inline-link" href="https://github.com/tic-top/windive/releases">Releases</a>, and grant screen recording and input permissions when prompted.</p>
         </li>
         <li>
-          <span class="num">03</span>
+          <span class="step-num">03</span>
           <h3>Press the shortcut and ask</h3>
           <p>Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> on Windows or <kbd>Control</kbd> <kbd>Space</kbd> on macOS. Try “Open a calculator and multiply 37 by 24.” Press <kbd>Esc</kbd> twice to stop.</p>
         </li>
       </ol>
     </section>
 
-    <section id="platforms" class="card wide">
-      <div class="label">02 &nbsp; / &nbsp; SAME APP, TWO PLATFORMS</div>
-      <h2>One experience on Windows and macOS.</h2>
-      <p>Type a task or use the microphone. Once the task starts, the bar shrinks to show its status and a stop button.</p>
-      <div class="options" role="group" aria-label="Choose a screen">
-        <button aria-pressed="false" aria-controls="shot-setup">Setup</button>
-        <button aria-pressed="true" aria-controls="shot-ask">Ask</button>
-        <button aria-pressed="false" aria-controls="shot-working">Working</button>
-        <button aria-pressed="false" aria-controls="shot-confirm">Confirm</button>
+    <section id="features" class="section">
+      <div class="section-head">
+        <div class="eyebrow">03 · Capabilities</div>
+        <h2>Built for speed, safety and control.</h2>
+        <p class="section-lead">
+          Every frame, click and confirmation is designed to stay responsive, predictable and easy to interrupt.
+        </p>
       </div>
-      <div class="shots" id="shot-setup" hidden>
-        <figure><figcaption>macOS</figcaption><div><img src="img/macos-setup-shortcut.jpg" width="640" height="640" alt="macOS setup: Press Control-Space to open Skydive"></div></figure>
-        <figure><figcaption>Windows</figcaption><div><img src="ui-snapshots/windows/setup-shortcut.png" width="904" height="947" alt="Windows setup: Press Ctrl+Alt+Space to open Skydive"></div></figure>
-      </div>
-      <div class="shots" id="shot-ask">
-        <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/composer-typing.png" width="1018" height="232" alt="macOS composer with a typed task"></div></figure>
-        <figure><figcaption>Windows</figcaption><div><img class="task-bar" src="ui-snapshots/windows/composer-typing.png" width="684" height="120" alt="Windows floating bar with a calendar request, Send and microphone buttons, and a screen sharing notice"></div></figure>
-      </div>
-      <div class="shots" id="shot-working" hidden>
-        <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/composer-working.png" loading="lazy" width="1018" height="308" alt="macOS composer collapsed to Working, with a stop button"></div></figure>
-        <figure><figcaption>Windows</figcaption><div><img class="compact-bar" src="ui-snapshots/windows/composer-compact.png" loading="lazy" width="205" height="57" alt="Windows floating bar collapsed to Working with a stop button"></div></figure>
-      </div>
-      <div class="shots" id="shot-confirm" hidden>
-        <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/confirmation.png" loading="lazy" width="816" height="468" alt="macOS confirmation: Allow this action once? Send message"></div></figure>
-        <figure><figcaption>Windows</figcaption><div><img src="ui-snapshots/windows/confirmation.png" loading="lazy" width="552" height="272" alt="Windows confirmation: Allow this action once? Send message"></div></figure>
-      </div>
-    </section>
-
-    <section id="features" class="card wide">
-      <div class="label">03 &nbsp; / &nbsp; FEATURES</div>
-      <h2>What it does.</h2>
       <div class="features">
-        <div>
-          <h3>Sees your screen, uses your computer</h3>
-          <p>Your screen streams to Skydive as live video. The actions it sends back, such as clicks, typing, scrolling and drags, run on your machine with the real mouse and keyboard.</p>
+        <div class="feature-card">
+          <div class="feature-icon"><svg><use href="#ic-screen"/></svg></div>
+          <div>
+            <h3>Sees your screen, uses your computer</h3>
+            <p>Your screen streams to Skydive as live video. The actions it sends back, such as clicks, typing, scrolling and drags, run on your machine with the real mouse and keyboard.</p>
+          </div>
         </div>
-        <div>
-          <h3>Talk or type</h3>
-          <p>Type a task and press Enter, or click the microphone and speak. You can add to a task while it runs. The microphone stays off until you turn it on.</p>
+        <div class="feature-card">
+          <div class="feature-icon"><svg><use href="#ic-mic"/></svg></div>
+          <div>
+            <h3>Talk or type</h3>
+            <p>Type a task and press Enter, or click the microphone and speak. You can add to a task while it runs. The microphone stays off until you turn it on.</p>
+          </div>
         </div>
-        <div>
-          <h3>Review a requested action</h3>
-          <p>When Skydive asks for confirmation, check the target inside the orange ring. Choose <b>Allow once</b> or <b>Deny</b>. A timeout counts as a denial. Not every action requires confirmation.</p>
+        <div class="feature-card">
+          <div class="feature-icon"><svg><use href="#ic-shield"/></svg></div>
+          <div>
+            <h3>Review a requested action</h3>
+            <p>When Skydive asks for confirmation, check the target inside the orange ring. Choose <b>Allow once</b> or <b>Deny</b>. A timeout counts as a denial. Not every action requires confirmation.</p>
+          </div>
         </div>
-        <div>
-          <h3>Take over at any time</h3>
-          <p>Move the mouse, use the touchpad or press a key, and Skydive steps back. Press <kbd>Esc</kbd> twice to stop.</p>
+        <div class="feature-card">
+          <div class="feature-icon"><svg><use href="#ic-hand"/></svg></div>
+          <div>
+            <h3>Take over at any time</h3>
+            <p>Move the mouse, use the touchpad or press a key, and Skydive steps back. Press <kbd>Esc</kbd> twice to stop immediately.</p>
+          </div>
         </div>
-        <div>
-          <h3>Multiple displays</h3>
-          <p>Pick which display to share on Windows, or turn on <b>Share all displays</b> in Settings so Skydive can see every screen and switch between them.</p>
+        <div class="feature-card">
+          <div class="feature-icon"><svg><use href="#ic-displays"/></svg></div>
+          <div>
+            <h3>Multiple displays</h3>
+            <p>Pick which display to share on Windows, or turn on <b>Share all displays</b> in Settings so Skydive can see every screen and switch between them.</p>
+          </div>
         </div>
-        <div>
-          <h3>Control what you share</h3>
-          <p>By default, Windive asks the system to exclude its controls from capture. Other windows, notifications and content on the shared display may be visible to the service.</p>
+        <div class="feature-card">
+          <div class="feature-icon"><svg><use href="#ic-eye"/></svg></div>
+          <div>
+            <h3>Control what you share</h3>
+            <p>By default, Windive asks the system to exclude its controls from capture. Other windows, notifications and content on the shared display may be visible to the service.</p>
+          </div>
         </div>
-        <div>
-          <h3>One shared Rust core</h3>
-          <p>Session handling, the command queue, takeover, frame pacing and settings live in one Rust core, so both clients behave the same. Each client is native: Swift on macOS, C# and C++ on Windows.</p>
+        <div class="feature-card">
+          <div class="feature-icon"><svg><use href="#ic-cpu"/></svg></div>
+          <div>
+            <h3>One shared Rust core</h3>
+            <p>Session handling, the command queue, takeover, frame pacing and settings live in one Rust core, so both clients behave the same. Each client is native: Swift on macOS, C# and C++ on Windows.</p>
+          </div>
         </div>
-        <div>
-          <h3>Connect your own service</h3>
-          <p>By default, Windive connects to <code>chatgpt.com/realtime/sd</code>. Set <code>SKYDIVE_SIGNAL</code> to use a trusted SD-compatible service instead. A custom service does not receive your ChatGPT sign-in details.</p>
+        <div class="feature-card">
+          <div class="feature-icon"><svg><use href="#ic-plug"/></svg></div>
+          <div>
+            <h3>Connect your own service</h3>
+            <p>By default, Windive connects to <code>chatgpt.com/realtime/sd</code>. Set <code>SKYDIVE_SIGNAL</code> to use a trusted SD-compatible service instead. A custom service does not receive your ChatGPT sign-in details.</p>
+          </div>
         </div>
       </div>
     </section>
 
-    <section id="source" class="card">
-      <div>
-        <div class="label">04 &nbsp; / &nbsp; SOURCE CODE</div>
-        <h2>Read it, build it, improve it.</h2>
-        <p>Windive is the project name. The app and executable are called OpenSkydive. Build from a fresh checkout with the commands here.</p>
-        <ul class="links-list">
-          <li><a href="https://github.com/tic-top/windive">Source on GitHub ↗</a></li>
-          <li><a href="https://github.com/tic-top/windive/blob/main/README.md">Getting started ↗</a></li>
-          <li><a href="replay.html" hreflang="zh-CN">Click timing and protocol replay (中文) ↗</a></li>
-          <li><a href="https://github.com/tic-top/windive/issues">Issues: bugs and questions ↗</a></li>
-          <li><a href="https://github.com/tic-top/windive/pulls">Pull requests ↗</a></li>
-        </ul>
-        <p class="fine">Building needs Rust and Node.js 20+. macOS: macOS 14+ and Xcode with the macOS 15 SDK. Windows: .NET 8 SDK, Windows SDK, C++/WinRT and Visual Studio 2022.</p>
-      </div>
-      <div class="terminal">
-        <div class="options" role="group" aria-label="Choose a platform">
-          <button aria-pressed="true" aria-controls="build-mac" data-hint="macOS · Terminal">macOS</button>
-          <button aria-pressed="false" aria-controls="build-windows" data-hint="Windows · VS 2022 x64 Native Tools command prompt">Windows</button>
+    <section id="source" class="section">
+      <div class="source-grid">
+        <div>
+          <div class="eyebrow">04 · Open Source</div>
+          <h2>Read it, build it, improve it.</h2>
+          <p class="section-lead">
+            Windive is the project name. The app and executable are called OpenSkydive. Build from a fresh checkout with the commands on the right.
+          </p>
+          <ul class="links-grid">
+            <li><a href="https://github.com/tic-top/windive"><span>Source on GitHub</span><span class="arrow">↗</span></a></li>
+            <li><a href="https://github.com/tic-top/windive/blob/main/README.md"><span>Getting started</span><span class="arrow">↗</span></a></li>
+            <li><a href="replay.html" hreflang="zh-CN"><span>Protocol replay (中文)</span><span class="arrow">↗</span></a></li>
+            <li><a href="https://github.com/tic-top/windive/issues"><span>Issues &amp; bugs</span><span class="arrow">↗</span></a></li>
+            <li><a href="https://github.com/tic-top/windive/pulls"><span>Pull requests</span><span class="arrow">↗</span></a></li>
+            <li><a href="https://github.com/tic-top/windive/releases"><span>All releases</span><span class="arrow">↗</span></a></li>
+          </ul>
+          <p class="fine">
+            Building needs Rust and Node.js 20+. macOS: macOS 14+ and Xcode with the macOS 15 SDK. Windows: .NET 8 SDK, Windows SDK, C++/WinRT and Visual Studio 2022.
+          </p>
         </div>
-        <pre id="build-mac">git clone https://github.com/tic-top/windive.git
+
+        <div class="terminal">
+          <div class="terminal-top">
+            <div class="terminal-tabs options" role="group" aria-label="Choose a platform">
+              <button type="button" aria-pressed="true" aria-controls="build-mac" data-hint="macOS · Terminal" data-term-os="macos">macOS</button>
+              <button type="button" aria-pressed="false" aria-controls="build-windows" data-hint="Windows · VS 2022 x64 Native Tools command prompt" data-term-os="windows">Windows</button>
+            </div>
+            <div class="preview-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+          </div>
+          <pre id="build-mac">git clone https://github.com/tic-top/windive.git
 cd windive
 ./build.sh
 open dist/OpenSkydive.app</pre>
-        <pre id="build-windows" hidden>git clone https://github.com/tic-top/windive.git
+          <pre id="build-windows" hidden>git clone https://github.com/tic-top/windive.git
 cd windive
 call clients\windows\BuildNative.cmd "%CD%\dist\win-x64" --desktop
 dist\win-x64\OpenSkydive.exe</pre>
-        <div class="toolbar"><span id="hint">macOS · Terminal</span><button id="copy">Copy</button></div>
+          <div class="terminal-foot">
+            <span id="hint">macOS · Terminal</span>
+            <button id="copy" type="button">Copy</button>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section id="faq" class="card wide">
-      <div class="label">05 &nbsp; / &nbsp; FAQ</div>
-      <h2>Questions.</h2>
+    <section id="faq" class="section">
+      <div class="section-head">
+        <div class="eyebrow">05 · FAQ</div>
+        <h2>Frequently asked questions.</h2>
+      </div>
       <div class="faq">
         <details open>
           <summary>Do I need an API key?</summary>
-          <p>No. For the default service, choose <b>Open desktop app</b> if prompted, sign in with ChatGPT, then choose <b>Check again</b>. Windive checks again when you start a session. An API key cannot replace this sign-in.</p>
+          <div class="faq-body">
+            <p>No. For the default service, choose <b>Open desktop app</b> if prompted, sign in with ChatGPT, then choose <b>Check again</b>. Windive checks again when you start a session. An API key cannot replace this sign-in.</p>
+          </div>
         </details>
         <details>
           <summary>How do I update Windive?</summary>
-          <p>When a signed update is ready, right-click the tray or menu bar icon and choose <b>Restart and Update</b>. If you have an older version or a Windows portable ZIP, quit OpenSkydive and install an updater-enabled build from <a href="https://github.com/tic-top/windive/releases">Releases</a> first.</p>
+          <div class="faq-body">
+            <p>When a signed update is ready, right-click the tray or menu bar icon and choose <b>Restart and Update</b>. If you have an older version or a Windows portable ZIP, quit OpenSkydive and install an updater-enabled build from <a class="inline-link" href="https://github.com/tic-top/windive/releases">Releases</a> first.</p>
+          </div>
         </details>
         <details>
           <summary>What leaves my computer?</summary>
-          <p>The service receives live video of the shared screen, task text, action results and microphone audio if voice is on. Actions run locally. Stopping an action can leave voice connected; choose <b>Disconnect voice</b> when you finish.</p>
+          <div class="faq-body">
+            <p>The service receives live video of the shared screen, task text, action results and microphone audio if voice is on. Actions run locally. Stopping an action can leave voice connected; choose <b>Disconnect voice</b> when you finish.</p>
+          </div>
         </details>
         <details>
           <summary>Is this official?</summary>
-          <p>No. Windive is an independent community project. It is not made, endorsed or supported by OpenAI. It relies on an interface that is not public, so it may stop working if the service changes.</p>
+          <div class="faq-body">
+            <p>No. Windive is an independent community project. It is not made, endorsed or supported by OpenAI. It relies on an interface that is not public, so it may stop working if the service changes.</p>
+          </div>
         </details>
         <details>
           <summary>Which OS versions are supported?</summary>
-          <p><b>Windows:</b> Windows 10 build 19041 or later, x64, on an interactive desktop. Current source builds use Windows software H.264 if hardware encoding cannot start. No dedicated GPU is required. Windows N editions need the Media Feature Pack. Older installers may lack this fallback.</p>
-          <p><b>Windows on Arm:</b> The x64 build relies on Windows 11 emulation. Snapdragon devices have not been verified. There is no native Arm64 installer.</p>
-          <p><b>macOS:</b> macOS 14 Sonoma or later, on Apple silicon or Intel. Grant Screen Recording and Accessibility, plus Microphone for voice.</p>
+          <div class="faq-body">
+            <p><b>Windows:</b> Windows 10 build 19041 or later, x64, on an interactive desktop. Current source builds use Windows software H.264 if hardware encoding cannot start. No dedicated GPU is required. Windows N editions need the Media Feature Pack. Older installers may lack this fallback.</p>
+            <p><b>Windows on Arm:</b> The x64 build relies on Windows 11 emulation. Snapdragon devices have not been verified. There is no native Arm64 installer.</p>
+            <p><b>macOS:</b> macOS 14 Sonoma or later, on Apple silicon or Intel. Grant Screen Recording and Accessibility, plus Microphone for voice.</p>
+          </div>
         </details>
         <details>
           <summary>How do I stop it?</summary>
-          <p>Press <kbd>Esc</kbd> twice, or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>.</kbd> on Windows and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>.</kbd> on macOS. Moving the mouse or pressing a key also interrupts it. Actions already done cannot be undone.</p>
+          <div class="faq-body">
+            <p>Press <kbd>Esc</kbd> twice, or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>.</kbd> on Windows and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>.</kbd> on macOS. Moving the mouse or pressing a key also interrupts it. Actions already done cannot be undone.</p>
+          </div>
         </details>
       </div>
     </section>
   </main>
 
-  <footer class="wrap">
-    <a class="brand" href="#top"><svg><use href="#wing"/></svg>Windive</a>
-    <span>Windive (OpenSkydive) is an unofficial community project. It is not affiliated with or endorsed by OpenAI. Skydive, Codex and ChatGPT are trademarks of their respective owners.</span>
-    <a href="https://github.com/tic-top/windive">GitHub ↗</a>
+  <footer>
+    <div class="wrap footer-inner">
+      <a class="brand" href="#top">
+        <span class="brand-mark"><svg><use href="#wing"/></svg></span>
+        Windive
+      </a>
+      <span class="footer-disclaimer">
+        Windive (OpenSkydive) is an unofficial community project. It is not affiliated with or endorsed by OpenAI. Skydive, Codex and ChatGPT are trademarks of their respective owners.
+      </span>
+      <div class="footer-links">
+        <a href="zh-CN.html" lang="zh-CN" hreflang="zh-CN">简体中文</a>
+        <a href="https://github.com/tic-top/windive/releases">Releases</a>
+        <a href="https://github.com/tic-top/windive">GitHub ↗</a>
+      </div>
+    </div>
   </footer>
 </body>
 </html>
