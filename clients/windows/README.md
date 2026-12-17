@@ -27,7 +27,9 @@ NMAKE 分别缓存视频程序和探针的 C++ 主体，各编译一次，再链
 
 在 VS 2022 x64 Native Tools 命令提示符中进入 `clients/windows` 目录，运行 `.\BuildNative.cmd bin\desktop-x64 --desktop` 构建无控制台窗口的桌面版。诊断脚本仍使用下文默认的控制台构建，两者输出到不同目录。
 
-- 打开桌面版 `OpenSkydive.exe`，或按 Ctrl+Alt+Space 唤出顶部浮条。输入任务按 Enter 发送。左侧省略号打开菜单，右侧按钮在空闲时隐藏窗口，在会话中收起。多显示器时可在共享前或接管暂停后选屏。
+- 打开桌面版 `OpenSkydive.exe`，或按 Ctrl+Alt+Space 唤出顶部浮条。输入任务按 Enter 发送。左侧省略号打开菜单。多显示器时可在共享前或接管暂停后选屏。
+- 拖动空输入框、浮条空白处、状态提示或收起条左端的圆点可移动窗口。展开和收起共用拖动位置，退出应用后恢复默认位置。会话中点上箭头只收起，点右上角 × 则停止会话并隐藏窗口。空闲时点 × 隐藏窗口并保留输入草稿。
+- 报错时点击提示右侧的复制图标，可复制完整错误（包括被省略的文字），再按 Ctrl+V 粘贴。粘贴给他人前请确认内容适合分享。
 - 发送后状态条不抢焦点，点击文字展开。停止和语音恢复遵循共享核心。Windows 接管暂停时点击播放键恢复共享。模型指针在状态条覆盖区域操作时，状态条暂时隐藏。无法应用窗口采集策略时回退到最小化。通知区菜单 Quit 退出。
 - 原版记录提供顶部居中位置。Windows 展开时为共享提示和选屏保留空间，收起态参照 Swift 的 `compactControls`。正常启动不显示测速窗。
 
@@ -87,7 +89,7 @@ OpenSkydive.exe --rtc-loopback
 - Windows 查找当前用户安装的 Codex 或 ChatGPT 桌面应用，仅接受包族匹配、Store 签名且状态正常的 MSIX 包。助手应在包内 `app\resources\codex.exe` 或 `app\resources\codex-cli\bin\codex.exe`。`CODEX_CLI_PATH` 只能指定其中一个可信候选的完整路径。系统 PATH、独立 CLI、npm 启动脚本及旧的 `SKYDIVE_CODEX` 不参与查找。`OpenSkydive.exe --login-helper-probe` 只检查定位，不启动助手或读取登录信息。
 - 也可以在启动时将 `SKYDIVE_SIGNAL` 设为可信 SD 服务的完整 HTTPS 地址或回环 HTTP 地址，此时不发送 ChatGPT 凭据，offer 用 Windows 平台标识。服务需接受 Windows 的 WebRTC offer，支持 H.264、Opus 和有序数据通道 0，返回匹配的 `session.created`。真实控制要求连续 `batch_seq` 及命中已发送帧的 `input_video_capture_ntp_ms`。
 - `--realtime --pattern` 只发送合成图。若使用上面的构建路径，在仓库根目录运行 `npm ci --prefix tests/replay --ignore-scripts` 后执行 `node tools/sd-probe.mjs clients/windows/bin/native-x64/OpenSkydive.exe`，可在本机自动启动回放网关并检查双目标命中及回执，不需要官方授权。
-- 不带参数启动或 `--realtime` 时，首次先显示引导窗，然后打开控制窗，任务框为空。`--realtime --execute "任务"` 会预填任务。`--realtime --voice` 直接开始只用语音的会话。流程和文案与 macOS 浮条相同，见 macOS baseline：选择显示器，点 Send 开始文字任务，点 Speak to Skydive 开始语音会话；任务、画布和检查点在右键菜单中，采集选项和推理强度在设置中。关闭窗口只是隐藏到通知区，通知区菜单的 Quit 退出，Ctrl+Alt+Space 重新打开。按 Ctrl+Shift+. 或 1 秒内按两次 Esc 停止并隐藏窗口。
+- 不带参数启动或 `--realtime` 时，首次先显示引导窗，然后打开控制窗，任务框为空。`--realtime --execute "任务"` 会预填任务。`--realtime --voice` 直接开始只用语音的会话。流程和文案与 macOS 浮条相同，见 macOS baseline：选择显示器，点 Send 开始文字任务，点 Speak to Skydive 开始语音会话；任务、画布和检查点在右键菜单中，采集选项和推理强度在设置中。关闭窗口会停止活动会话并隐藏到通知区，通知区菜单的 Quit 退出，Ctrl+Alt+Space 重新打开。按 Ctrl+Shift+. 或 1 秒内按两次 Esc 停止并隐藏窗口。
 - 单独 `dotnet publish` 只构建主程序。实时模式还需要同目录的 `SkydiveCore.dll` 和 `NativeVideoNVIDIA.exe` 或 `NativeVideoAMD.exe`，详见 [原生视频源](NativeVideo.md)。辅助程序目前按 x64 验证。硬编无法输出首帧时自动尝试 Windows 软件编码，不要求独立显卡。
 - 分发前请阅读输出中的 `licenses/SIPSorcery.md`。所用 10.0.22 包含额外地域使用和分发限制。
 

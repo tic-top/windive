@@ -217,7 +217,7 @@ sealed partial class SessionController : IDisposable
         watch.Stop();
         result = success ? 0 : 1;
         Console.Error.WriteLine(notice ?? (success ? "Completed" : "Stopped"));
-        host.SetStatus(notice ?? "");
+        host.SetStatus(notice ?? "", isError: !success);
         try { peer?.SetMicrophoneEnabled(false); }
         catch (Exception error) { Console.Error.WriteLine(error.Message); }
         try { Runner.ReleaseInput(); }
@@ -584,7 +584,7 @@ sealed partial class SessionController : IDisposable
     /// macOS shows tasks in the menu and a notice when the history could not be read.
     internal void UpdateTasks()
     {
-        if (history.LastIssue != null && !pattern) host.SetStatus(UICore.Text("notice.tasksUnavailable"));
+        if (history.LastIssue != null && !pattern) host.SetStatus(UICore.Text("notice.tasksUnavailable"), isError: true);
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll")]

@@ -347,6 +347,8 @@ VideoAdapter pickAdapter() {
     throw DXGI_ERROR_NOT_FOUND;
 }
 
+struct InvalidEncoderOutput {};
+
 struct Encoder {
     void (*deliver)(const BYTE*, DWORD, const Slot&) = nullptr;
     ComPtr<IMFActivate> activation;
@@ -493,7 +495,10 @@ struct Encoder {
             auto found = pending.find(stamp);
             if (found == pending.end() || !length) {
                 data->Unlock();
-                throw E_FAIL;
+                std::fprintf(stderr, "H264 output: %s pts=%lld oldest=%lld bytes=%lu pending=%zu submitted=%d matched=%d\n",
+                    length ? "unmatched_pts" : "empty_sample", stamp, pending.empty() ? -1LL : pending.begin()->first,
+                    length, pending.size(), submitted, matched);
+                throw InvalidEncoderOutput{};
             }
             try { deliver(pointer, length, *found->second); }
             catch (...) { data->Unlock(); throw; }

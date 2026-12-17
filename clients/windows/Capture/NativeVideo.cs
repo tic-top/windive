@@ -70,6 +70,8 @@ internal static partial class NativeVideo
             }, token, source, refresh, idle, encoded, software)).ConfigureAwait(false);
     }
 
+    sealed class EncoderOutputFailure(string message, Exception cause) : IOException(message, cause);
+
     internal static async Task StartEncoder(string nvidia, string standard, bool softwareOnly, CancellationToken token,
         Func<string, bool, Action, Task> run)
     {
@@ -84,6 +86,16 @@ internal static partial class NativeVideo
             try
             {
                 await run(path, software, () => started = true).ConfigureAwait(false);
+                return;
+            }
+            catch (EncoderOutputFailure failure) when (started)
+            {
+                token.ThrowIfCancellationRequested();
+                try { await run(fallback, true, () => { }).ConfigureAwait(false); }
+                catch (IOException retry) when (!token.IsCancellationRequested)
+                {
+                    throw new IOException($"{failure.Message}\nSoftware recovery failed: {retry.Message}", retry);
+                }
                 return;
             }
             catch (Exception error) when (!started)
@@ -114,7 +126,8 @@ internal static partial class NativeVideo
         if (encoded != null) start.Environment["SKYDIVE_PIPE_TIMING"] = "1";
         else start.Environment.Remove("SKYDIVE_PIPE_TIMING");
         var duration = new byte[sizeof(double)];
-        using var process = Process.Start(start) ?? throw new IOException(path);
+        string helper = $"{Path.GetFileName(path)} ({(software ? "software" : "hardware")}, {size.Width}x{size.Height})";
+        using var process = Process.Start(start) ?? throw new IOException(helper);
         var errors = process.StandardError.ReadToEndAsync();
         var input = process.StandardInput.BaseStream;
         var output = process.StandardOutput.BaseStream;
@@ -124,6 +137,7 @@ internal static partial class NativeVideo
         long previous = 0;
         int seen = Volatile.Read(ref requests);
         bool hidden = false;
+        bool exchangingHeader = false;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         using var interrupt = timeout.Token.Register(() =>
         {
@@ -141,6 +155,7 @@ internal static partial class NativeVideo
                 bool next = card && blue();
                 bool fresh = refresh?.Invoke() == true;
                 bool agent = !pattern && agentPointer;
+                exchangingHeader = true;
                 if (next != color || current != seen || fresh || agent != hidden)
                 {
                     if (agent != hidden) input.WriteByte((byte)(agent ? 'H' : 'S'));
@@ -152,6 +167,7 @@ internal static partial class NativeVideo
                     seen = current;
                 }
                 await output.ReadExactlyAsync(header, timeout.Token).ConfigureAwait(false);
+                exchangingHeader = false;
                 int length = BinaryPrimitives.ReadInt32LittleEndian(header);
                 long stamp = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(4));
                 if (source?.Single != true && previous > 0 && length == 0 && stamp == 0)
@@ -182,11 +198,16 @@ internal static partial class NativeVideo
         catch (Exception error) when (timeout.IsCancellationRequested)
         {
             token.ThrowIfCancellationRequested();
-            throw new TimeoutException($"{path} stopped producing H264 frames", error);
+            throw new TimeoutException($"{helper} stopped producing H264 frames", error);
         }
-        catch (EndOfStreamException error)
+        catch (IOException error) when (exchangingHeader)
         {
-            throw new IOException($"{path} ended: {await errors.WaitAsync(timeout.Token).ConfigureAwait(false)}", error);
+            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            var detail = (await errors.ConfigureAwait(false)).Trim();
+            string message = $"{helper} ended (exit {process.ExitCode}): {detail}";
+            if (process.ExitCode == 3 && detail.Contains("H264 output: ", StringComparison.Ordinal))
+                throw new EncoderOutputFailure(message, error);
+            throw new IOException(message, error);
         }
         finally
         {

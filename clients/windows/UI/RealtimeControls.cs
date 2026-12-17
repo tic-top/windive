@@ -42,7 +42,7 @@ sealed partial class Realtime
     void ConfigureControls(bool restoring)
     {
         BuildFloatingComposer();
-        status.Text = viewState.Consent(restoring);
+        SetComposerStatus(viewState.Consent(restoring), controller.SignalError != null);
         prompt.Text = controller.InitialTask;
         AcceptButton = share;
         // macOS `.contextMenu` on the composer.
@@ -172,7 +172,7 @@ sealed partial class Realtime
     /// The composer's microphone (macOS `activateMicrophone` and `toggleVoice`).
     void Speak()
     {
-        if (controller.SignalError is { } signalError) { status.Text = signalError; return; }
+        if (controller.SignalError is { } signalError) { SetComposerStatus(signalError, true); return; }
         if (setup is { View.Step: "microphone" })
         {
             if (!setup.RequestMicrophone()) return;
@@ -181,7 +181,7 @@ sealed partial class Realtime
         if (controller.Running) return;
         if (!SetupState.MicrophoneAllowed())
         {
-            status.Text = UICore.Text("windows.microphone.denied");
+            SetComposerStatus(UICore.Text("windows.microphone.denied"), true);
             return;
         }
         Begin(true);
@@ -191,7 +191,7 @@ sealed partial class Realtime
     void Begin(bool voiceSession)
     {
         if (Live) return;
-        if (controller.SignalError is { } signalError) { status.Text = signalError; return; }
+        if (controller.SignalError is { } signalError) { SetComposerStatus(signalError, true); return; }
         if (controller.Stopping)
         {
             Restart(voiceSession);
@@ -199,7 +199,7 @@ sealed partial class Realtime
         }
         if (!voiceSession && string.IsNullOrWhiteSpace(prompt.Text)) return;
         try { controller.Begin(voiceSession, prompt.Text); }
-        catch (Exception error) { status.Text = error.Message; }
+        catch (Exception error) { SetComposerStatus(error.Message, true); }
     }
 
     void SetComposerFocus(bool editorFocused, bool visible, FormWindowState state)
@@ -327,6 +327,7 @@ sealed partial class Realtime
     void ShowWindow(bool focus = true)
     {
         LeaveCompact();
+        if (!probing) LayoutComposer();
         passive = !focus;
         try { if (!Visible) Show(); }
         finally { passive = false; }
@@ -457,7 +458,7 @@ sealed partial class Realtime
         UpdatePill(viewState.Starting && !probing
             ? view with { CompactLabel = UICore.Text("composer.state.starting"), CompactStop = true }
             : view);
-        if (view.VoiceTip is { } tip) status.Text = tip.Title + "\n" + tip.Detail;
+        if (view.VoiceTip is { } tip && !canCopyError) SetComposerStatus(tip.Title + "\n" + tip.Detail);
         Text = Working || Live ? $"{UICore.Text("app.name")} · {view.CompactLabel}" : UICore.Text("app.name");
     }
 
@@ -482,7 +483,7 @@ sealed partial class Realtime
     void UpdateSharingStatus()
     {
         if (controller.Pattern || controller.Stopping) return;
-        status.Text = viewState.SharingStatus(displays.SelectedIndex);
+        SetComposerStatus(viewState.SharingStatus(displays.SelectedIndex));
         UpdateComposer();
     }
 
@@ -492,7 +493,7 @@ sealed partial class Realtime
         // macOS `finish` expands the composer; a hidden window (stopped and hidden) stays hidden.
         WindowState = FormWindowState.Normal;
         displays.Enabled = true;
-        if (string.IsNullOrWhiteSpace(status.Text)) status.Text = viewState.Consent(false);
+        if (string.IsNullOrWhiteSpace(status.Text)) SetComposerStatus(viewState.Consent(false), controller.SignalError != null);
         if (compact) ShowWindow(false);
         UpdateComposer();
     }

@@ -914,6 +914,7 @@ int wmain(int argc, wchar_t** argv) {
         if (FAILED(MFStartup(MF_VERSION))) return 1;
         int result = 1;
         try { result = composeProbe(argv[2]); }
+        catch (const InvalidEncoderOutput&) { result = 3; }
         catch (HRESULT error) { std::fprintf(stderr, "failed=%08lx\n", error); }
         catch (const winrt::hresult_error& error) { std::fprintf(stderr, "WinRT=%08lx\n", long(error.code())); }
         MFShutdown();
@@ -978,6 +979,7 @@ int wmain(int argc, wchar_t** argv) {
     if (FAILED(MFStartup(MF_VERSION))) return 1;
     int result = 1;
     try { streamVideo(target.pattern); result = 0; }
+    catch (const InvalidEncoderOutput&) { result = 3; }
     catch (HRESULT error) { std::fprintf(stderr, "failed=%08lx\n", error); }
     catch (const winrt::hresult_error& error) { std::fprintf(stderr, "WinRT=%08lx\n", long(error.code())); }
     MFShutdown();

@@ -6,6 +6,10 @@ sealed partial class Realtime
 {
     readonly ToolTip composerTips = new();
     readonly Button more = new ComposerButton("menu"), dismiss = new ComposerButton("close");
+    readonly Button collapse = new ComposerButton("collapse") { Text = "Collapse" };
+    readonly ComposerButton copyError = new("copy") { Text = "Copy error", AccessibleName = "Copy error", Visible = false };
+    bool canCopyError;
+    static Point? composerAnchor;
     CompactComposer? pill;
     bool compact;
     bool floatingReady, passive;
@@ -51,13 +55,74 @@ sealed partial class Realtime
         form.AutoScaleMode = AutoScaleMode.None;
         form.BackColor = Color.White;
         form.ForeColor = Ink;
+        EnableDrag(form, form);
     }
 
-    static void PlaceAtTop(Form form, Screen screen)
+    static Point ComposerLocation(Point anchor, Size size, Rectangle area) => new(
+        Math.Clamp(anchor.X - size.Width / 2, area.Left, Math.Max(area.Left, area.Right - size.Width)),
+        Math.Clamp(anchor.Y, area.Top, Math.Max(area.Top, area.Bottom - size.Height)));
+
+    static void PlaceComposer(Form form, Screen screen)
     {
+        if (composerAnchor is Point saved) screen = Screen.FromPoint(saved);
         var area = screen.WorkingArea;
-        form.Location = new Point(area.Left + (area.Width - form.Width) / 2,
-            Math.Min(area.Bottom - form.Height, Math.Max(area.Top, screen.Bounds.Top + form.LogicalToDeviceUnits(42))));
+        var anchor = composerAnchor ?? new Point(area.Left + area.Width / 2, screen.Bounds.Top + form.LogicalToDeviceUnits(42));
+        form.Location = ComposerLocation(anchor, form.Size, area);
+    }
+
+    static void EnableDrag(Form form, Control surface)
+    {
+        Size? offset = null;
+        surface.MouseDown += (_, mouse) =>
+        {
+            if (mouse.Button == MouseButtons.Left && (surface is not TextBox || surface.Text.Length == 0))
+                offset = (Size)form.PointToClient(surface.PointToScreen(mouse.Location));
+        };
+        surface.MouseMove += (_, mouse) =>
+        {
+            if (mouse.Button == MouseButtons.None && surface is not TextBox) Cursor.Current = Cursors.SizeAll;
+            if (offset is not Size grab || !mouse.Button.HasFlag(MouseButtons.Left)) return;
+            var location = surface.PointToScreen(mouse.Location) - grab;
+            composerAnchor = new Point(location.X + form.Width / 2, location.Y);
+            form.Location = location;
+        };
+        void EndDrag()
+        {
+            if (offset == null) return;
+            offset = null;
+            if (composerAnchor != null && !form.Disposing && !form.IsDisposed)
+                PlaceComposer(form, Screen.FromControl(form));
+        }
+        surface.MouseUp += (_, _) => EndDrag();
+        surface.MouseCaptureChanged += (_, _) => EndDrag();
+    }
+
+    void SetComposerStatus(string text, bool isError = false)
+    {
+        canCopyError = isError && !string.IsNullOrWhiteSpace(text);
+        copyError.Symbol = "copy";
+        copyError.Invalidate();
+        if (text == status.Text) LayoutComposer();
+        else status.Text = text;
+    }
+
+    void CopyError(Action<string> write)
+    {
+        if (!canCopyError) return;
+        string feedback;
+        try
+        {
+            write(status.Text);
+            copyError.Symbol = "copied";
+            feedback = "Copied";
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            copyError.Symbol = "copy";
+            feedback = "Clipboard busy. Try again.";
+        }
+        copyError.Invalidate();
+        if (!probing) composerTips.Show(feedback, copyError, 0, copyError.Height, 1600);
     }
 
     void BuildFloatingComposer()
@@ -71,19 +136,24 @@ sealed partial class Realtime
         prompt.ForeColor = Ink;
         prompt.TabIndex = 0;
         prompt.HandleCreated += (_, _) => UpdateCue();
+        EnableDrag(this, prompt);
         status.BackColor = Mist;
         status.ForeColor = Color.FromArgb(61, 82, 104);
         status.Font = new Font("Segoe UI", 9);
         status.TextAlign = ContentAlignment.MiddleLeft;
         status.AutoEllipsis = true;
         status.UseMnemonic = false;
+        EnableDrag(this, status);
         displays.Font = status.Font;
         displays.FlatStyle = FlatStyle.Flat;
-        Controls.AddRange([prompt, more, dismiss, status, displays, share, speak, progress,
+        Controls.AddRange([prompt, more, dismiss, collapse, status, copyError, displays, share, speak, progress,
             cancelVoice, disconnectVoice, resumeVoice, stop, pause]);
         more.Text = UICore.Text("app.name");
         more.Click += (_, _) => menu.Show(more, new Point(0, more.Height));
-        dismiss.Click += (_, _) => { if (Live) CollapseComposer(); else Hide(); };
+        dismiss.Click += (_, _) => StopAndHide(StopCause.WindowClose);
+        collapse.Click += (_, _) => CollapseComposer();
+        composerTips.SetToolTip(copyError, copyError.Text);
+        copyError.Click += (_, _) => CopyError(Clipboard.SetText);
         status.TextChanged += (_, _) => LayoutComposer();
         DpiChanged += (_, _) => LayoutComposer();
         prompt.GotFocus += (_, _) => Invalidate();
@@ -108,9 +178,12 @@ sealed partial class Realtime
         var screen = Screen.FromControl(this);
         int width = Math.Min(Px(456), screen.WorkingArea.Width);
         int row = Px(49), icon = Px(32), pad = Px(12);
-        int textHeight = TextRenderer.MeasureText(status.Text, status.Font, new Size(width - 2 * pad, int.MaxValue),
+        int copySize = Px(26);
+        int textWidth = Math.Max(1, width - 2 * pad - (canCopyError ? copySize + Px(6) : 0));
+        int textHeight = TextRenderer.MeasureText(status.Text, status.Font, new Size(textWidth, int.MaxValue),
             TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
         int notice = string.IsNullOrEmpty(status.Text) ? 0 : Math.Min(Px(100), textHeight + Px(14));
+        if (canCopyError) notice = Math.Max(notice, copySize + Px(10));
         bool picker = displays.Items.Count > 1 && displays.Enabled;
         var size = new Size(width, row + notice + (picker ? displays.PreferredHeight + pad : 0));
         SuspendLayout();
@@ -133,10 +206,15 @@ sealed partial class Realtime
                 }
             }
             Icon(more, Px(8), icon);
-            dismiss.Text = Live ? "Collapse" : "Hide";
-            ((ComposerButton)dismiss).Symbol = Live ? "collapse" : "close";
+            dismiss.Text = Live ? "Stop and close" : "Close";
             Icon(dismiss, width - Px(7) - icon, icon);
             int right = dismiss.Left;
+            collapse.Visible = Live;
+            if (Live)
+            {
+                right -= icon + Px(3);
+                Icon(collapse, right, icon);
+            }
             foreach (Control c in composerShown.Reverse())
             {
                 int w = c == progress ? Px(45) : icon;
@@ -145,11 +223,13 @@ sealed partial class Realtime
             }
             prompt.SetBounds(more.Right + Px(6), (row - prompt.PreferredHeight) / 2,
                 Math.Max(Px(40), right - more.Right - pad), prompt.PreferredHeight);
-            status.SetBounds(pad, row + Px(2), width - 2 * pad, Math.Max(0, notice - Px(5)));
+            status.SetBounds(pad, row + Px(2), textWidth, Math.Max(0, notice - Px(5)));
             status.Visible = notice > 0;
+            copyError.Visible = canCopyError;
+            if (canCopyError) copyError.SetBounds(width - pad - copySize, row + (notice - copySize) / 2, copySize, copySize);
             displays.Visible = picker;
             if (picker) displays.SetBounds(pad, row + notice, width - 2 * pad, displays.PreferredHeight);
-            if (!probing && WindowState == FormWindowState.Normal) PlaceAtTop(this, screen);
+            if (!probing && WindowState == FormWindowState.Normal) PlaceComposer(this, screen);
         }
         finally { ResumeLayout(); }
     }
@@ -254,12 +334,12 @@ sealed partial class Realtime
             if (Size == size) return;
             Size = size;
             Round(this, Px(19));
-            if (Visible && !offscreen) PlaceAtTop(this, Screen.FromControl(this));
+            if (Visible && !offscreen) PlaceComposer(this, Screen.FromControl(this));
         }
 
         internal void Present(Screen screen)
         {
-            PlaceAtTop(this, screen);
+            PlaceComposer(this, screen);
             if (!Visible) Show();
         }
 
@@ -283,7 +363,7 @@ sealed partial class Realtime
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(Parent?.BackColor ?? Color.White);
+            g.Clear(Symbol is "copy" or "copied" ? Mist : Parent?.BackColor ?? Color.White);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.ScaleTransform(Width / 32f, Height / 32f);
             bool hover = ClientRectangle.Contains(PointToClient(MousePosition)) || Focused;
@@ -296,6 +376,8 @@ sealed partial class Realtime
             void Line(int x, int y, int a, int b) => g.DrawLine(pen, x, y, a, b);
             switch (Symbol)
             {
+                case "copy": g.DrawRectangle(pen, 12, 12, 11, 13); Line(9, 20, 9, 8); Line(9, 8, 19, 8); break;
+                case "copied": Line(8, 16, 14, 22); Line(14, 22, 24, 10); break;
                 case "send": Line(16, 23, 16, 9); Line(10, 15, 16, 9); Line(22, 15, 16, 9); break;
                 case "mic": g.DrawEllipse(pen, 13, 7, 6, 12); g.DrawArc(pen, 9, 9, 14, 14, 0, 180); Line(16, 23, 16, 26); break;
                 case "stop": g.FillRectangle(brush, 11, 11, 10, 10); break;
