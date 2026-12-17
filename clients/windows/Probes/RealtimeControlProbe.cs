@@ -105,6 +105,17 @@ sealed partial class Realtime
         Place(window);
         if (!window.collapse.Visible || window.collapse.Right >= window.dismiss.Left || window.dismiss.Text != "Stop and close")
             throw new InvalidDataException("Live composer needs separate collapse and close buttons");
+        if (!window.pause.Visible || window.composerShown.Contains(window.pause) || window.pause.Top < window.prompt.Bottom ||
+            window.status.Right >= window.pause.Left || window.pause.Right > window.Width || window.pause.Bottom > window.Height)
+            throw new InvalidDataException("Takeover Pause must sit on the sharing line, not beside the microphone");
+        window.controller.SetupProbeVoice();
+        window.UpdateComposer();
+        if (!window.cancelVoice.Visible || window.dismiss.Visible || window.pauseShown)
+            throw new InvalidDataException("Voice starting shows two close buttons");
+        window.controller.EndProbeSession();
+        window.controller.SetupProbeTask();
+        window.UpdateComposer();
+        if (!window.dismiss.Visible) throw new InvalidDataException("Close button did not return");
         window.collapse.PerformClick();
         if (!window.compact || !window.Live) throw new InvalidDataException("Collapse stopped the session");
         window.ShowWindow(false);
@@ -206,15 +217,22 @@ sealed partial class Realtime
         session.SetupProbeTask();
         controls.UpdateComposer();
         Check(Shown(controls.share) && Shown(controls.stop) && !Shown(controls.speak) && controls.stop.Text == "Stop" &&
-            Shown(controls.pause) && controls.Text == "OpenSkydive · Working", "Working composer");
+            !Shown(controls.pause) && controls.pauseShown && controls.pause.Text == "Pause" &&
+            controls.Text == "OpenSkydive · Working", "Working composer: Pause belongs to the sharing line");
+        // The server's activity label is the compact label and title (macOS), never notice-row text.
+        session.Info = new ApplicationCore.SessionInfo("Starting work", null);
+        controls.UpdateSharingStatus();
+        Check(controls.Text == "OpenSkydive · Starting work" && !controls.status.Text.Contains("Starting work"),
+            "Activity label leaked into the notice row: " + controls.status.Text);
+        session.Info = null;
         session.SetupProbePause(true);
         controls.UpdateComposer();
-        Check(controls.Text == "OpenSkydive · Paused", "Paused composer");
+        Check(controls.Text == "OpenSkydive · Paused" && controls.pause.Text == "Resume", "Paused composer");
         session.SetupProbePause(false);
         // A voice-only session: starting, listening, working, stopped (macOS suppressCommands).
         session.SetupProbeVoice();
         controls.UpdateComposer();
-        Check(Shown(controls.progress) && Shown(controls.cancelVoice) && !Shown(controls.pause) &&
+        Check(Shown(controls.progress) && Shown(controls.cancelVoice) && !controls.pauseShown &&
             controls.Text == "OpenSkydive · Starting", "Voice starting");
         session.SetupProbeListening();
         controls.prompt.Text = "";

@@ -28,8 +28,8 @@ if (args.FirstOrDefault() == "--pattern")
 {
     if (args.Length == 3)
     {
-        bool software = Environment.GetEnvironmentVariable("SKYDIVE_VIDEO_ENCODER") == "software";
-        if (!software && args[1] == "640")
+        // 640: fails before its first frame; 644: fails after it; 642: streams until stdin closes.
+        if (args[1] == "640")
         {
             Console.Error.WriteLine("line=478 hr=0x887a0002");
             Environment.ExitCode = 1;
@@ -40,10 +40,10 @@ if (args.FirstOrDefault() == "--pattern")
         frame.Write(Stopwatch.GetTimestamp());
         frame.Write(key);
         frame.Flush();
-        if (!software || args[1] == "644")
+        if (args[1] == "644")
         {
-            Console.Error.WriteLine(args[1] == "648" ? "aborted" : software ? "H264 output: empty_sample" : "H264 output: unmatched_pts");
-            Environment.ExitCode = args[1] == "646" ? 1 : 3;
+            Console.Error.WriteLine("H264 poll: ProcessOutput (HRESULT 0x8000FFFF)");
+            Environment.ExitCode = 1;
             return;
         }
         Console.OpenStandardInput().ReadByte();
@@ -454,104 +454,61 @@ Console.WriteLine("PASS telemetry, ready, paused suppression, one refresh, old c
 if (Environment.GetEnvironmentVariable("DOTNET_ROOT") == null)
     Environment.SetEnvironmentVariable("DOTNET_ROOT", new DirectoryInfo(RuntimeEnvironment.GetRuntimeDirectory()).Parent!.Parent!.Parent!.FullName);
 string child = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "WindowsInspection.exe" : "WindowsInspection");
-using (var fallbackStop = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+const string startupFailure = "无法启动屏幕视频";
+try
 {
-    var attempts = new List<bool>();
-    bool delivered = false;
-    try
-    {
-        await NativeVideo.StartEncoder(child, child, false, fallbackStop.Token, (path, software, started) =>
-        {
-            attempts.Add(software);
-            return NativeVideo.ReadAsync(path, video, true, () => false, (data, _, idr, _) =>
-            {
-                started();
-                delivered = idr && data.SequenceEqual(key);
-                fallbackStop.Cancel();
-            }, fallbackStop.Token, null, null, null, software: software);
-        });
-    }
-    catch (OperationCanceledException) when (fallbackStop.IsCancellationRequested) { }
-    Check(delivered && attempts.SequenceEqual([false, false, true]));
-    attempts.Clear();
-    try
-    {
-        await NativeVideo.StartEncoder(child, child, false, CancellationToken.None, (_, software, started) =>
-        {
-            attempts.Add(software);
-            started();
-            throw new IOException("after first frame");
-        });
-        Check(false);
-    }
-    catch (IOException error) when (error.Message == "after first frame") { }
-    Check(attempts.SequenceEqual([false]));
-    attempts.Clear();
-    await NativeVideo.StartEncoder(child, child, true, CancellationToken.None, (_, software, _) =>
-    {
-        attempts.Add(software);
-        return Task.CompletedTask;
-    });
-    Check(attempts.SequenceEqual([true]));
-    attempts.Clear();
-    using var cancelStartup = new CancellationTokenSource();
-    try
-    {
-        await NativeVideo.StartEncoder(child, child, false, cancelStartup.Token, (_, software, _) =>
-        {
-            attempts.Add(software);
-            cancelStartup.Cancel();
-            throw new IOException("stopped");
-        });
-        Check(false);
-    }
-    catch (OperationCanceledException error) when (error.CancellationToken == cancelStartup.Token) { }
-    Check(attempts.SequenceEqual([false]));
-    try
-    {
-        await NativeVideo.StartEncoder(child, child, false, CancellationToken.None,
-            (path, _, _) => throw new IOException(path));
-        Check(false);
-    }
-    catch (IOException error)
-    {
-        Check(!error.Message.Contains(child) && error.InnerException is AggregateException { InnerExceptions.Count: 3 });
-    }
-    Console.WriteLine("PASS DXGI_ERROR_NOT_FOUND fallback, software override, cancellation, startup errors and no callback retry");
+    await NativeVideo.StartAsync(child, video, true, () => false, (_, _, _, _) => Check(false),
+        CancellationToken.None, null, null, null);
+    Check(false);
 }
-
-foreach (var (width, softwareOnly) in new[] { (642, false), (644, false), (644, true), (646, false), (648, false) })
+catch (IOException error) when (error.InnerException is IOException cause)
 {
-    using var stopping = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-    var attempts = new List<bool>();
-    long prior = 0;
-    int frames = 0;
+    Check(error.Message.StartsWith(startupFailure) && !cause.Message.Contains(child) &&
+          cause.Message.Contains("640x480") && cause.Message.Contains("exit 1") && cause.Message.Contains("0x887a0002"));
+}
+int helperFrames = 0;
+try
+{
+    await NativeVideo.StartAsync(child, new Size(644, 480), true, () => false, (data, _, idr, _) =>
+    {
+        Check(idr && data.SequenceEqual(key));
+        helperFrames++;
+    }, CancellationToken.None, null, null, null);
+    Check(false);
+}
+catch (IOException error)
+{
+    // After the first frame the helper's own report goes up unchanged, and nothing is restarted.
+    Check(helperFrames == 1 && !error.Message.StartsWith(startupFailure) && !error.Message.Contains(child) &&
+          error.Message.Contains("644x480") && error.Message.Contains("exit 1") && error.Message.Contains("0x8000FFFF"));
+}
+using (var stopping = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+{
+    helperFrames = 0;
     try
     {
-        await NativeVideo.StartEncoder(child, child, softwareOnly, stopping.Token, (path, software, started) =>
+        await NativeVideo.StartAsync(child, new Size(642, 480), true, () => false, (_, _, _, _) =>
         {
-            attempts.Add(software);
-            return NativeVideo.ReadAsync(path, new Size(width, 480), true, () => false, (data, ticks, idr, _) =>
-            {
-                started();
-                Check(idr && data.SequenceEqual(key) && ticks > prior);
-                prior = ticks;
-                frames++;
-                if (width == 642 && software) stopping.Cancel();
-            }, stopping.Token, null, null, null, software: software);
-        });
+            helperFrames++;
+            stopping.Cancel();
+        }, stopping.Token, null, null, null);
         Check(false);
     }
-    catch (OperationCanceledException) when (width == 642 && stopping.IsCancellationRequested) { }
-    catch (IOException failure) when (width != 642)
-    {
-        Check(!failure.Message.Contains(child) && failure.Message.Contains($"{width}x480"));
-        Check(failure.Message.Contains(width == 648 ? "aborted" : softwareOnly ? "empty_sample" : "unmatched_pts"));
-        Check(failure.Message.Contains("Software recovery failed") == (width == 644));
-    }
-    Check(attempts.SequenceEqual(width >= 646 ? [false] : new[] { softwareOnly, true }) && attempts.Count == frames);
+    catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
+    Check(helperFrames == 1);
 }
-Console.WriteLine("PASS midstream H264 failure: fresh software IDR, one recovery only, ordinary exits not retried");
+using (var precancelled = new CancellationTokenSource())
+{
+    precancelled.Cancel();
+    try
+    {
+        await NativeVideo.StartAsync(child, video, true, () => false, (_, _, _, _) => Check(false),
+            precancelled.Token, null, null, null);
+        Check(false);
+    }
+    catch (OperationCanceledException error) when (error.CancellationToken == precancelled.Token) { }
+}
+Console.WriteLine("PASS one helper: startup failure names the cause, later failure reported once, cancellation");
 var pipe = new NativeVideo.Source(bounds, null);
 var packets = new List<bool>();
 int pulses = 0;

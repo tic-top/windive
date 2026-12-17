@@ -8,7 +8,9 @@ sealed partial class Realtime
     readonly Button more = new ComposerButton("menu"), dismiss = new ComposerButton("close");
     readonly Button collapse = new ComposerButton("collapse") { Text = "Collapse" };
     readonly ComposerButton copyError = new("copy") { Text = "Copy error", AccessibleName = "Copy error", Visible = false };
-    readonly ComposerButton reconnect = new("reconnect") { Text = UICore.Text("composer.reconnectVoice"), Visible = false };
+    // The notice row's actions are labelled like macOS `noticeRow` (Reconnect voice), so they never read as
+    // another composer icon beside the microphone.
+    readonly NoticeButton reconnect = new(UICore.Text("composer.reconnectVoice")) { Visible = false };
     bool canCopyError;
     bool canReconnectVoice;
     static Point? composerAnchor;
@@ -157,8 +159,6 @@ sealed partial class Realtime
         collapse.Click += (_, _) => CollapseComposer();
         composerTips.SetToolTip(copyError, copyError.Text);
         copyError.Click += (_, _) => CopyError(Clipboard.SetText);
-        reconnect.AccessibleName = reconnect.Text;
-        composerTips.SetToolTip(reconnect, reconnect.Text);
         reconnect.Click += (_, _) =>
         {
             if (canReconnectVoice && !controller.Running && prompt.TextLength == 0) Speak();
@@ -187,14 +187,20 @@ sealed partial class Realtime
         var screen = Screen.FromControl(this);
         int width = Math.Min(Px(456), screen.WorkingArea.Width);
         int row = Px(49), icon = Px(32), pad = Px(12);
-        int copySize = Px(26);
+        int copySize = Px(26), gap = Px(6);
         bool showReconnect = canReconnectVoice && !controller.Running && prompt.TextLength == 0;
-        int buttons = showReconnect ? 2 : canCopyError ? 1 : 0;
-        int textWidth = Math.Max(1, width - 2 * pad - buttons * (copySize + Px(6)));
+        // The notice row's actions, right-aligned after its text: Reconnect voice, the Windows takeover
+        // Pause or Resume (it belongs to the sharing line, not to the composer's voice controls), copy.
+        var actions = new List<Control>();
+        if (showReconnect) actions.Add(reconnect);
+        if (pauseShown) actions.Add(pause);
+        if (canCopyError) actions.Add(copyError);
+        int ActionWidth(Control c) => c is NoticeButton b ? b.Fit(Px(18)) : copySize;
+        int textWidth = Math.Max(1, width - 2 * pad - actions.Sum(c => ActionWidth(c) + gap));
         int textHeight = TextRenderer.MeasureText(status.Text, status.Font, new Size(textWidth, int.MaxValue),
             TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
         int notice = string.IsNullOrEmpty(status.Text) ? 0 : Math.Min(Px(100), textHeight + Px(14));
-        if (canCopyError) notice = Math.Max(notice, copySize + Px(10));
+        if (actions.Count > 0) notice = Math.Max(notice, copySize + Px(10));
         bool picker = displays.Items.Count > 1 && displays.Enabled;
         var size = new Size(width, row + notice + (picker ? displays.PreferredHeight + pad : 0));
         SuspendLayout();
@@ -218,8 +224,12 @@ sealed partial class Realtime
             }
             Icon(more, Px(8), icon);
             dismiss.Text = Live ? "Stop and close" : "Close";
+            // While voice starts, its own ✕ (Cancel voice connection) is the way out; a second ✕ beside it
+            // would ask the user to tell two identical icons apart (macOS shows only the one).
+            bool showDismiss = !composerShown.Contains(cancelVoice);
+            dismiss.Visible = showDismiss;
             Icon(dismiss, width - Px(7) - icon, icon);
-            int right = dismiss.Left;
+            int right = showDismiss ? dismiss.Left : width - Px(4);
             collapse.Visible = Live;
             if (Live)
             {
@@ -236,10 +246,16 @@ sealed partial class Realtime
                 Math.Max(Px(40), right - more.Right - pad), prompt.PreferredHeight);
             status.SetBounds(pad, row + Px(2), textWidth, Math.Max(0, notice - Px(5)));
             status.Visible = notice > 0;
-            copyError.Visible = canCopyError;
-            if (canCopyError) copyError.SetBounds(width - pad - copySize, row + (notice - copySize) / 2, copySize, copySize);
-            reconnect.Visible = showReconnect;
-            if (showReconnect) reconnect.SetBounds(copyError.Left - Px(6) - copySize, copyError.Top, copySize, copySize);
+            foreach (var c in new Control[] { reconnect, pause, copyError }) c.Visible = actions.Contains(c);
+            int x = width - pad;
+            foreach (var c in Enumerable.Reverse(actions))
+            {
+                int w = ActionWidth(c), h = c is NoticeButton ? Px(24) : copySize;
+                x -= w;
+                c.SetBounds(x, row + (notice - h) / 2, w, h);
+                x -= gap;
+                c.AccessibleName = c.Text;
+            }
             displays.Visible = picker;
             if (picker) displays.SetBounds(pad, row + notice, width - 2 * pad, displays.PreferredHeight);
             if (!probing && WindowState == FormWindowState.Normal) PlaceComposer(this, screen);
@@ -370,13 +386,32 @@ sealed partial class Realtime
         protected override void Dispose(bool disposing) { if (disposing) tips.Dispose(); base.Dispose(disposing); }
     }
 
+    /// A labelled action in the notice row (macOS `noticeRow` buttons): text, not an icon.
+    sealed class NoticeButton : Button
+    {
+        public NoticeButton(string text)
+        {
+            Text = AccessibleName = text;
+            FlatStyle = FlatStyle.Flat;
+            UseMnemonic = false;
+            Cursor = Cursors.Hand;
+            BackColor = Color.White;
+            ForeColor = Ink;
+            Font = new Font("Segoe UI", 9);
+            FlatAppearance.BorderColor = Edge;
+            FlatAppearance.MouseOverBackColor = Color.FromArgb(214, 229, 242);
+        }
+
+        internal int Fit(int padding) => TextRenderer.MeasureText(Text, Font).Width + padding;
+    }
+
     sealed class ComposerButton(string symbol) : Button
     {
         internal string Symbol { get; set; } = symbol;
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(Symbol is "copy" or "copied" or "reconnect" ? Mist : Parent?.BackColor ?? Color.White);
+            g.Clear(Symbol is "copy" or "copied" ? Mist : Parent?.BackColor ?? Color.White);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.ScaleTransform(Width / 32f, Height / 32f);
             bool hover = ClientRectangle.Contains(PointToClient(MousePosition)) || Focused;
@@ -391,12 +426,10 @@ sealed partial class Realtime
             {
                 case "copy": g.DrawRectangle(pen, 12, 12, 11, 13); Line(9, 20, 9, 8); Line(9, 8, 19, 8); break;
                 case "copied": Line(8, 16, 14, 22); Line(14, 22, 24, 10); break;
-                case "reconnect": g.DrawArc(pen, 7, 7, 18, 18, 0, 310); Line(22, 4, 22, 10); Line(22, 10, 16, 10); break;
                 case "send": Line(16, 23, 16, 9); Line(10, 15, 16, 9); Line(22, 15, 16, 9); break;
                 case "mic": g.DrawEllipse(pen, 13, 7, 6, 12); g.DrawArc(pen, 9, 9, 14, 14, 0, 180); Line(16, 23, 16, 26); break;
                 case "stop": g.FillRectangle(brush, 11, 11, 10, 10); break;
                 case "resume": g.FillPolygon(brush, new Point[] { new(12, 9), new(23, 16), new(12, 23) }); break;
-                case "pause": Line(13, 10, 13, 22); Line(19, 10, 19, 22); break;
                 case "wave": Line(9, 14, 9, 18); Line(14, 8, 14, 24); Line(19, 11, 19, 21); Line(24, 14, 24, 18); break;
                 case "menu": for (int i = 8; i <= 22; i += 7) g.FillEllipse(brush, i, 14, 3, 3); break;
                 case "collapse": Line(10, 18, 16, 12); Line(16, 12, 22, 18); break;

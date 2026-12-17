@@ -9,7 +9,7 @@ const output = join('bin', `dev-${mode}-x64`);
 const stamp = join('obj', `dev-${mode}-x64.json`);
 const assets = 'obj/project.assets.json';
 const core = '../../core';
-const nativeFiles = ['SkydiveCore.dll', 'NativeVideoAMD.exe', 'NativeVideoNVIDIA.exe'];
+const nativeFiles = ['SkydiveCore.dll', 'NativeVideo.exe'];
 
 function files(directory) {
     return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {

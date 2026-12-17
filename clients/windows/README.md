@@ -71,7 +71,7 @@ NMAKE 分别缓存视频程序和探针的 C++ 主体，各编译一次，再链
 
 Windows 通过 WGC、D3D11 和 Media Foundation 采集并编码，WebRTC 使用 .NET SIPSorcery。主进程通过匿名管道接收 Annex B H.264 和 QPC 时间戳。macOS 和 Windows 共用 Rust core（`core/`）的帧节拍、批号及动作时效校验、STIME 和 SVIEW 编码。WinMM 和 Opus 支持双向语音，麦克风默认关闭。
 
-在 VS 2022 x64 Native Tools 命令提示符中进入 `clients/windows`，使用 .NET 8 SDK、Windows SDK 和 C++/WinRT 构建。选择新的输出目录。
+在 VS 2022 x64 Native Tools 命令提示符中进入 `clients/windows`，使用 .NET 8 SDK、Windows SDK 和 C++/WinRT 构建。选择新的输出目录。测试机 上的 .NET SDK 不在系统 PATH，而在检出目录的 `.tools\dotnet`：先按 `tools/release-windows.ps1` 设好 `DOTNET_ROOT`、`DOTNET_CLI_HOME`、`NUGET_PACKAGES` 和 PATH 再构建。`.tools` 已被 git 忽略，是发布流程的工具目录，不要删除。
 
 ```cmd
 call .\BuildNative.cmd bin\native-x64
@@ -91,7 +91,7 @@ OpenSkydive.exe --rtc-loopback
 - 也可以在启动时将 `SKYDIVE_SIGNAL` 设为可信 SD 服务的完整 HTTPS 地址或回环 HTTP 地址，此时不发送 ChatGPT 凭据，offer 用 Windows 平台标识。服务需接受 Windows 的 WebRTC offer，支持 H.264、Opus 和有序数据通道 0，返回匹配的 `session.created`。真实控制要求连续 `batch_seq` 及命中已发送帧的 `input_video_capture_ntp_ms`。
 - `--realtime --pattern` 只发送合成图。若使用上面的构建路径，在仓库根目录运行 `npm ci --prefix tests/replay --ignore-scripts` 后执行 `node tools/sd-probe.mjs clients/windows/bin/native-x64/OpenSkydive.exe`，可在本机自动启动回放网关并检查双目标命中及回执，不需要官方授权。
 - 不带参数启动或 `--realtime` 时，首次先显示引导窗，然后打开控制窗，任务框为空。`--realtime --execute "任务"` 会预填任务。`--realtime --voice` 直接开始只用语音的会话。流程和文案与 macOS 浮条相同，见 macOS baseline：选择显示器，点 Send 开始文字任务，点 Speak to Skydive 开始语音会话；任务、画布和检查点在右键菜单中，采集选项和推理强度在设置中。关闭窗口会停止活动会话并隐藏到通知区，通知区菜单的 Quit 退出，Ctrl+Alt+Space 重新打开。按 Ctrl+Shift+. 或 1 秒内按两次 Esc 停止并隐藏窗口。
-- 单独 `dotnet publish` 只构建主程序。实时模式还需要同目录的 `SkydiveCore.dll` 和 `NativeVideoNVIDIA.exe` 或 `NativeVideoAMD.exe`，详见 [原生视频源](NativeVideo.md)。辅助程序目前按 x64 验证。硬编无法输出首帧时自动尝试 Windows 软件编码，不要求独立显卡。
+- 单独 `dotnet publish` 只构建主程序。实时模式还需要同目录的 `SkydiveCore.dll` 和 `NativeVideo.exe`，详见 [原生视频源](NativeVideo.md)。辅助程序目前按 x64 验证。它实测后选用编码器，所有显卡的硬件编码器都不可用时才用 Windows 软件编码，不要求独立显卡。
 - 分发前请阅读输出中的 `licenses/SIPSorcery.md`。所用 10.0.22 包含额外地域使用和分发限制。
 
 ### 动作时序
@@ -110,7 +110,7 @@ OpenSkydive.exe --rtc-loopback
 
 两块以上显示器时可在设置中勾选 “Share all displays with Skydive for this app run”。显示器按左、上、设备名排序，活动屏另加 112 像素缩略栏，竖屏用底栏，其余用右栏。helper 为每块屏各开一个 WGC 会话，约每秒刷新一次缩略图，GPU 上用 VideoProcessor 缩放、D2D 绘边框，再转 NV12 编码。鼠标所在屏为红框，其余灰框。每帧附带 helper 按当时指针位置算出的 SVIEW，单屏不发 SVIEW。模型移到缩略图上只预看，左键点击后切到该屏，等新屏首帧送出后才回执。高清帧同样带栏，栏宽按比例放大，坐标经 `skydive_display_remap` 映射回普通帧。布局、命中、路由和 SVIEW 载荷都调用与 Mac 相同的 C ABI，差异见 `core/DISPLAY-DIVERGENCES.md`。
 
-`NativeVideoAMD.exe --compose-probe <目录>`（或 NVIDIA 版）不需要第二块屏。它在主屏旁虚构横屏和竖屏显示器，用纯色纹理检查红灰边框、缩略图、活动区、栏底、箭头和编码，再用 WGC 仅采集探针自己创建的测试卡窗口，检查绿色目标。每组写出画布 `.bmp` 与编码后的 `.h264`，标准输出逐组打印 `PASS/FAIL`、布局、SVIEW 和缩略图矩形。设置 `SKYDIVE_VIDEO_ENCODER=software` 可验证 WARP 和软件编码。
+`NativeVideo.exe --compose-probe <目录>` 不需要第二块屏。它在主屏旁虚构横屏和竖屏显示器，用纯色纹理检查红灰边框、缩略图、活动区、栏底、箭头和编码，再用 WGC 仅采集探针自己创建的测试卡窗口，检查绿色目标。每组写出画布 `.bmp` 与编码后的 `.h264`，标准输出逐组打印 `PASS/FAIL`、布局、SVIEW 和缩略图矩形。
 
 2026-12-16 测试机 接了第二块屏，两块屏都是 144 dpi（150%）、横屏：`\\.\DISPLAY1` 2560×1600 接 AMD 610M，`\\.\DISPLAY6` 3840×2160 接 RTX 4070 Laptop，测过两种排列（DISPLAY1 主屏在左，以及 DISPLAY6 主屏、DISPLAY1 在 (-2560,550)）。合成探针 `--compose-probe` 在两块 GPU 上均通过：横屏 1056×590（活动区 944×590，右栏，缩略图 `(950,28,100,56)`、`(950,137,100,63)`），竖屏 532×1056（活动区 532×944，底栏），鼠标在活动屏时 SVIEW 为 `02 02 00 00 05 00 00 00 03 20`，在虚构左屏时为 `02 01 ff ff f9 ac 00 00 00 50`。实时两屏测试先用不透明的全屏测试卡盖住两块屏，管道读写，每块屏轮流作活动屏（两种顺序），指针在两屏间移动（SetCursorPos），两块 GPU、system 和 composite 两种光标模式都测了。DISPLAY1 活动时解码帧为 1056×590，缩略图 `(950,25,100,63)`、`(950,140,100,56)`；DISPLAY6 活动时为 1184×604（点 2560×1440 → 1072×604），缩略图 `(1078,25,100,63)`、`(1078,140,100,56)`。两者都与 C# `VideoSize`/`DisplayLayout` 和 core `skydive_display_layout` 一致。第二种排列下 8 组共 598 帧，SVIEW 零错误，例如 DISPLAY1 活动、指针在 DISPLAY6 (1920,1080) 时为 `01 02 00 00 07 80 00 00 04 38`。红框跟着指针所在的屏走，箭头只在指针位于活动屏时出现在活动区（composite 模式为 helper 画的箭头）。另一屏测试卡变色后，最慢 1.054 秒进入缩略图。用真实的 `RealtimeInspection` 和 GPU helper 做带缩略栏的 inspect，两块屏都成功：DISPLAY1 解码 IDR 1490×832（活动区 1332×832，栏 158），DISPLAY6 为 2010×1024（活动区 1820×1024，栏 190），等于 `DetailLayout`；栏内点经 `Remap` 落回普通帧的同一缩略图。仿照 `SwitchDisplay` 停掉旧屏、启动新屏，到新屏第一帧分别用了 788 ms 和 775 ms，首帧就是新布局，在 10 秒等待之内。实测还发现 WGC 时间戳系统性超前（见 [NativeVideo.md](NativeVideo.md)），`captureCounter` 会把它截到取帧时刻。仍未验证的有三项：OEM 箭头热点为 `(0,0)`，非零热点的缩放没测；完整客户端由模型驱动切屏、inspect 没经回放网关跑（测试机 的 `replay/node_modules` 缺 `werift`）；没有物理竖屏。
 
@@ -293,15 +293,7 @@ WebView2 本机合成 H.264 回环，顺序 ABCD DCBA。A、B 是 800×500 源�
 
 #### D3D11 与 Media Foundation 实时探针
 
-`Probes/GpuProbe.cpp` 是独立的 Windows 原生控制台程序。使用 VS 2022 x64 Native Tools 和带 C++/WinRT 的 Windows SDK。在 `clients/windows` 目录编译到临时目录，依次运行以下命令。
-
-```bat
-call .\BuildGpuProbe.cmd "%TEMP%\OpenSkydiveProbe"
-"%TEMP%\OpenSkydiveProbe\GpuProbeAMD.exe"
-"%TEMP%\OpenSkydiveProbe\GpuProbeNVIDIA.exe"
-"%TEMP%\OpenSkydiveProbe\GpuProbeAMD.exe" --window
-"%TEMP%\OpenSkydiveProbe\GpuProbeNVIDIA.exe" --window
-```
+以下是早期独立探针 `GpuProbeAMD.exe`/`GpuProbeNVIDIA.exe` 的记录。该探针已删除：视频助手改用 TailRemote 编码器后，每次启动由 `tv::selectEncoder` 实测选择编码器（见 [原生视频源](NativeVideo.md)），`Probes/GpuProbe.cpp` 只保留助手共用的采集源。需要复现时从 git 历史取回。
 
 默认直接在选定适配器的 BGRA 纹理上绘制 1920×1200 的动态文本、帧号及移动色块。`--window` 改为 WGC 采集进程自己创建的无焦点窗口，无外部窗口句柄或显示器入口。WGC 帧池绑定选定设备，窗口合成可能涉及系统跨卡复制。两种模式均由 D3D11 VideoProcessor 在 GPU 上缩放并转成 1600×1000 NV12，按适配器 LUID 筛选硬件 H.264 MFT，将同一设备通过 DXGI Device Manager 交给编码器。未配置软件回退、网络或文件输出。按 Esc 终止。
 
@@ -310,7 +302,7 @@ call .\BuildGpuProbe.cmd "%TEMP%\OpenSkydiveProbe"
 - `latency_ms` 为调用 `ProcessInput` 前至 `ProcessOutput` 返回的 P50/P95，含驱动等待和应用轮询，不含提交前的绘制、取帧及转换调用。未完成的 GPU 工作仍可能在提交后耗时。`depth` 为成功提交后尚未匹配的样本数 P50/P95/最大值，含刚提交的样本。`fps` 用稳定期首末输出间隔计算，`kbps` 为同一时段内除首帧外的编码负载位数除以毫秒数。
 - `late` 是调度跳过，`blocked` 是没有输入请求或没有空闲纹理，`no_source` 是窗口未提供递增时间戳帧，`discarded` 是主动释放的旧窗口帧。`pending` 是结束时未匹配的输入，`unknown` 是未找到输入的输出。`missed` 为 720 减全部匹配数，`stable_missed` 为 600 减稳定匹配数。WGC 只检查时间戳更新，未逐帧解码识别文字。
 
-测试机 首轮使用 Windows SDK 10.0.26100.0 和 VS 2022 x64。AMD 610M 选中 `AMDh264Encoder`。RTX 4070 Laptop 上唯一的 `NVIDIA H.264 Encoder MFT` 最初在 `ActivateObject` 返回 `0x8000FFFF`。仅加入探针进程的 `NvOptimusEnablement` 导出后成功，但相同程序在 AMD 上激活失败，返回 `0x8007000E`。因此构建脚本用同一源码生成两个独立程序，仅 NVIDIA 版定义 `GPU_PROBE_OPTIMUS`，不改系统 GPU 偏好。以下是各路径首次成功的数据。
+测试机 首轮使用 Windows SDK 10.0.26100.0 和 VS 2022 x64。AMD 610M 选中 `AMDh264Encoder`。RTX 4070 Laptop 上唯一的 `NVIDIA H.264 Encoder MFT` 最初在 `ActivateObject` 返回 `0x8000FFFF`。仅加入探针进程的 `NvOptimusEnablement` 导出后成功，但相同程序在 AMD 上激活失败，返回 `0x8007000E`。因此构建脚本用同一源码生成两个独立程序，仅 NVIDIA 版定义 `GPU_PROBE_OPTIMUS`，不改系统 GPU 偏好。视频助手曾照此分为两个程序，现已合并为一个不带导出的 `NativeVideo.exe`，打不开的编码器由 `tv::selectEncoder` 跳过。以下是各路径首次成功的数据。
 
 |适配器与源|就绪/首提交/首包 ms|稳定匹配/600|FPS|提交到码流 P50/P95 ms|实际 kbps|
 |---|---|---:|---:|---|---:|
@@ -321,7 +313,7 @@ call .\BuildGpuProbe.cmd "%TEMP%\OpenSkydiveProbe"
 
 上述四轮稳定队列 P50/P95/最大值均为 1/1/1，全部提交均有精确 PTS 匹配。按表中顺序，全程匹配 717、708、719、688 帧。`late/blocked/no_source` 分别为 2/1/0、0/1/11、0/1/0、5/0/27。NVIDIA 窗口额外主动释放 3 个旧帧。低延迟设置均返回成功。NVIDIA 的显式 B 帧数量设置返回 `0x80070057`，四轮首切片检查均为 0 个 B 帧、0 个无法解析的样本。AMD 实际码率接近请求值两倍，未强制 CBR，不能作等码率画质比较。
 
-**最终构建复测**。用 `BuildGpuProbe.cmd` 从同一份源码构建两个 x64 程序。下表按实际运行顺序记录。四组退出码均为 0。稳定期深度 P50/P95/最大值全为 1/1/1；未匹配、未解析和 B 帧均为 0。NVIDIA 对 B 帧设置的返回值与首轮相同。
+**最终构建复测**。用当时的 `BuildGpuProbe.cmd` 从同一份源码构建两个 x64 程序。下表按实际运行顺序记录。四组退出码均为 0。稳定期深度 P50/P95/最大值全为 1/1/1；未匹配、未解析和 B 帧均为 0。NVIDIA 对 B 帧设置的返回值与首轮相同。
 
 |适配器与源|就绪/首提交/首包 ms|首帧提交耗时 ms|稳定匹配/600|FPS|提交到码流 P50/P95 ms|实际 kbps|全程提交并匹配|late/blocked/no_source|
 |---|---|---:|---:|---:|---|---:|---:|---|

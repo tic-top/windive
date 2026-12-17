@@ -1,34 +1,28 @@
 # Windows 原生视频源
 
-在 VS 2022 x64 Native Tools 命令行进入 `clients/windows`，运行 `call .\BuildGpuVideo.cmd out`。需要 Windows SDK、C++/WinRT 和 Rust。脚本先用 cargo 构建 `../../core`，再把 `SkydiveCore.dll` 放进输出目录，两个程序运行时从自身目录加载它。将 `out\NativeVideoNVIDIA.exe` 和 `out\NativeVideoAMD.exe` 与应用放在同一目录。`BuildGpuProbe.cmd` 仍单独构建性能探针。
+在 VS 2022 x64 Native Tools 命令行进入 `clients/windows`，运行 `call .\BuildGpuVideo.cmd out`。需要 Windows SDK、C++/WinRT 和 Rust。脚本先用 cargo 构建 `../../core`，再把 `SkydiveCore.dll` 放进输出目录，`NativeVideo.exe` 运行时从自身目录加载它。将 `out\NativeVideo.exe` 与应用放在同一目录。编码器取自 TailRemote（AGPL-3.0），来源与本地改动见 [third_party/tailremote](third_party/tailremote/README.md)。
 
 `NativeVideo.RunAsync(size, pattern, blue, frame, token)` 每个回调交付一个 Annex B 访问单元和 Windows QPC 计数。使用 `Stopwatch.GetElapsedTime(stamp)` 计算帧龄。显示器时间取自 WGC 的 `SystemRelativeTime`，换算为 QPC。它若晚于取帧时刻（`TryGetNextFrame` 后读的 QPC），超前不超过 20 ms 时截到取帧时刻，超过则报错，因此不会发出未来时间。2026-12-16 测试机 实测（AMD 610M，DISPLAY1，一次覆盖测试卡的实时运行）74 帧中有 70 帧（94.6%）被截，超前中位 8.29 ms、P95 9.33 ms、最大 9.93 ms。超前几乎每帧稳定在约 8 ms，是系统性偏移而不是抖动，所以截断后的 STIME 和帧龄比 WGC 原值晚约 8 ms。动作后的新鲜度判断和 STIME 都以截断后的值为准。原因未证实：8.3 ms 正好是 120 Hz 的一个刷新周期，`SystemRelativeTime` 可能是 DWM 这一帧预定上屏（vblank）的时刻，而不是合成完成的时刻。这一次只测了一台机器，不能当作其他机器的上限。合成时间取自绘制完成时。回调应尽快返回，以免管道反压。`NativeVideo.RequestKeyFrame()` 在下一次提交前请求硬件发出 IDR。取消由调用方捕获 `OperationCanceledException`。
 
-`pattern=true` 时 640×480 绘制绿蓝卡，1600×1000 绘制动态文字。实时入口使用 `NativeVideo.RunAsync(inspection, false, ...)`，传入用户所选屏幕的设备名、物理边界和尺寸。首帧前依次尝试 NVIDIA 专用助手、通用助手，再使用 WARP 和 Windows 自带的 H.264 软件编码器。软件编码可能增加 CPU 负载，Windows N 版需安装媒体功能包。
+`pattern=true` 时 640×480 绘制绿蓝卡，1600×1000 绘制动态文字。实时入口使用 `NativeVideo.RunAsync(inspection, false, ...)`，传入用户所选屏幕的设备名、物理边界和尺寸。父进程只启动一个 `NativeVideo.exe`，不换进程重试。助手在驱动所选屏幕的显卡上采集（按 `IDXGIOutput::GetDesc` 的 `HMONITOR` 匹配），测试卡或找不到时用第一块硬件显卡，没有硬件显卡时用 WARP，标准错误记一行 `adapter=`。编码器由 TailRemote 的 `tv::selectEncoder` 实测后选定：先试采集显卡上的硬件编码器，每个试编 16 帧，均摊耗时不足一个帧周期且积压不超过一帧才算达标；没有达标的再试其他显卡，都打不开时才用微软软件编码器。标准错误记一行 `encoder=`，打不开的候选各记一行原因。首帧前失败时父进程报“无法启动屏幕视频”，附助手的退出码和标准错误；首帧后退出时原样报告退出码和标准错误。Windows N 版需安装媒体功能包。
 
-交付首帧后，若编码器输出空样本（`empty_sample`）或时间戳无法对应提交帧（`unmatched_pts`），助手丢弃该输出，记录帧计数和时间戳，以代码 3 退出。父进程只对这一类故障尝试一次全新的软件编码进程，保留原会话与选屏，重新要求带 SPS/PPS 的 IDR 首帧。不猜测时间戳，不重放输入，取消、普通进程退出或消费帧的回调报错时不重试。
+编码器的异常输出不结束视频流（`Capture/TailEncoder.h`）：空样本表示编码器跳过了这一帧，助手丢弃它；输出越过了更早的提交时，那些提交也算跳过；时间戳被改写的输出归最早的待输出帧（无 B 帧，按序输出）。首个 IDR 之前不交付。请求的 IDR 被跳过或编成了 P 帧时，助手像刷新命令 `R` 一样取一帧比此刻更新的画面重新作为 IDR 提交。不重交被跳过的帧，因为编码器里可能已有更晚的帧，重交会让采集时间倒退。2026-12-17 骁龙 X Elite（Adreno X1-85）实屏测得，硬件编码器在操作后的强制关键帧附近会这样跳帧；旧助手当时以代码 3 退出并改用软件编码，服务端约 0.6 秒内返回 `internal_error` 并关闭会话。单帧模式（`single`）在约 2 秒内反复提交同一画面，直到得到 IDR。
 
-`NativeVideoAMD.exe` 是应用自带的通用视频助手，不是 AMD 驱动。旧版只尝试 AMD 和 Intel，可能在高通 Adreno 上报告 `0x887A0002`（`DXGI_ERROR_NOT_FOUND`）。新版跳过软件适配器和由专用助手处理的 NVIDIA，按每块设备的 LUID 查询 Media Foundation 的 NV12 → H.264 硬件编码器，跳过没有匹配编码器的设备。x64 进程能否使用骁龙驱动提供的编码器仍需实机验证。在新版应用输出目录用 PowerShell 强制测试软件路径，不采集桌面：
+刷新采集（`R`，或屏幕静止时等新画面）会关闭当前 WGC 会话并新建。同一台骁龙上，在旧 frame pool 上新建会话稳定返回 `E_UNEXPECTED`（`WinRT=8000ffff`），之后的光标开关返回 `RO_E_CLOSED`。旧版助手随即以代码 1 退出，会话报错结束。现在每次刷新连同 frame pool 一起重建；仍失败时 100 ms 后再试，连续 5 次失败才退出。光标开关失败时留到下次刷新再生效。实屏压测：每 0.3 秒交替发 `R`/`H`/`K`/`S`，旧版 5 秒内退出，新版 40 秒、127 条指令无错误。
 
-```powershell
-$previous = $env:SKYDIVE_VIDEO_ENCODER
-try {
-    $env:SKYDIVE_VIDEO_ENCODER = 'software'
-    .\OpenSkydive.exe --rtc-loopback
-} finally {
-    $env:SKYDIVE_VIDEO_ENCODER = $previous
-}
-```
+软件编码只是兜底，完整会话里服务端不接受它，所以 `tv::selectEncoder` 只在所有显卡的硬件编码器都打不开或测不出输出时才用它。2026-12-17 在同一台骁龙上，强制软件编码（当时的 `SKYDIVE_VIDEO_ENCODER=software`，现已删除）的真实会话每次都在 `input.accepted` 之后约 0.1 秒收到 `internal_error` 并关闭；紧接着用同一份构建、同一屏幕的硬件编码对照，会话正常执行 20 多条指令。只用合成画面、minimal offer 的 `--realtime --pattern`（640×480）配软件编码可以正常运行。已逐项排除的原因：软件流在 macOS VideoToolbox 上整段解码无错，画面亮度与硬件流一致；每帧单 slice（编码类型设置前先设 `CODECAPI_AVEncSliceControlMode=2`、`AVEncNumWorkerThreads=1`）、去掉微软编码器写在首个 IDR 前的两个 SEI、改用 GPU 设备而不用 WARP 采集，三者都仍被拒；`K`/`R` 请求都能立即出 IDR；采集时间单调，编码耗时中位 9 ms。剩余位流差别只有 SPS 的 `log2_max_frame_num`（8，硬件为 4）、P 帧的 `nal_ref_idc`（3，硬件为 2）、`num_ref_idx_active_override`，以及 PPS 的初始 QP，都符合 H.264 规范。随后又做了三组实验，仍被拒：在助手里把软件流逐位改写成硬件的写法（去 SEI、`log2_max_frame_num` 改为 4、P 帧 `nal_ref_idc` 改为 2、去掉与 PPS 默认值相同的 override），改写后 SPS 与硬件流逐字节相同，VideoToolbox 解码仍无错；从 offer 去掉 `inspect`、`previews`、`drawing`、`command_extensions`、`frame_telemetry`；真实会话里改发 1024×682 合成画面。最后一组的硬件对照正常执行指令，所以拒收只跟编码器有关，与画面内容、offer 字段和位流头部都无关，剩下的差别在宏块层，客户端改不了。要让软件路径可用，只能换一个软件编码器（例如 OpenH264），这需要产品决定。在此之前，硬件编码器的故障必须在硬件路径里恢复（见上两段），不能依赖改用软件编码。
+
+旧版按显卡分两个助手：`NativeVideoNVIDIA.exe` 带 `NvOptimusEnablement` 导出，只用 NVIDIA；`NativeVideoAMD.exe` 用其他显卡，失败时父进程再以软件编码重启。原因是 测试机 上 NVIDIA 编码器只在带导出的进程里能激活，带导出的进程却激活不了 AMD 编码器（见 [Windows README](README.md#d3d11-与-media-foundation-实时探针)）。现在只有一个不带导出的 `NativeVideo.exe`，某块显卡的编码器打不开时 `tv::selectEncoder` 记下原因，接着试下一个候选。2026-12-17 在骁龙 X Elite（Adreno X1-85，x64 应用在 ARM64 上模拟运行）实测，旧通用助手能用上骁龙驱动提供的硬件编码器。
 
 启用延迟监测时，父进程只给当前视频子进程设置 `SKYDIVE_PIPE_TIMING=1`。新助手给非空包的 32 位长度置最高位，在原有 12 或 22 字节头之后、H.264 之前附上小端 double（毫秒，编码提交到输出），该值不计入长度、不发往 WebRTC。旧助手没有此位时仍按原格式读取，编码耗时留空。未开启监测和心跳包的格式不变。
 
-静止时管道的零长度、零时间戳包仅表示采集进程存活，不上传、不推进帧时钟，不能解除动作后的等待。高清检查会单独启动编码器，也支持软件编码。`BuildNative.cmd` 同时带上共享的 `SkydiveCore.dll`，在实际提交 WebRTC 前插入 STIME v3，共享全部显示器时附带 helper 给出的 SVIEW v1。
+静止时管道的零长度、零时间戳包仅表示采集进程存活，不上传、不推进帧时钟，不能解除动作后的等待。高清检查单独启动一个助手进程。`BuildNative.cmd` 同时带上共享的 `SkydiveCore.dll`，在实际提交 WebRTC 前插入 STIME v3，共享全部显示器时附带 helper 给出的 SVIEW v1。
 
 实屏 helper 的参数为 `--monitor 左 上 宽 高 设备名 stream|single B|G system|composite`，后接可选的 `栏宽 活动下标` 与每块显示器的 `左 上 宽 高`（按缩略图顺序，最多 16 块，活动屏须等于前面的边界）。`system` 采集系统光标，`composite` 关闭采集光标并合成箭头。带显示器列表时每包头部为 22 字节：长度 4、QPC 8、SVIEW 载荷 10（首字节为 0 表示无快照，心跳全零），否则保持 12 字节。缩略图首帧最多等 1 秒，之后约每秒刷新。`--compose-probe <目录>` 见 [Windows README](README.md#光标和多屏)。
 
 ## 本地合成测试
 
-在 `clients/windows` 目录运行以下 PowerShell，使用独立临时目录。可只复制一个 helper 隔离 GPU。测试不调用主屏采集。
+在 `clients/windows` 目录运行以下 PowerShell，使用独立临时目录。测试不调用主屏采集。
 
 ```powershell
 $check = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
@@ -57,7 +51,7 @@ dotnet "$check\out\Check.dll"
 
 ## rtc11 本机回环
 
-将两份 helper 放入应用目录，仅在测试进程设置 `SKYDIVE_FFMPEG` 指向本机 FFmpeg 绝对路径。使用经哈希校验的自包含构建。测试机 的 NuGet 源当时未提供 SIPSorcery 10.0.22，独立还原应用报 NU1102。三组运行均退出 0。
+将 helper 放入应用目录，仅在测试进程设置 `SKYDIVE_FFMPEG` 指向本机 FFmpeg 绝对路径。使用经哈希校验的自包含构建。测试机 的 NuGet 源当时未提供 SIPSorcery 10.0.22，独立还原应用报 NU1102。三组运行均退出 0。
 
 | 参数 | 进程耗时 | 结果 |
 |---|---:|---|
@@ -104,7 +98,7 @@ rtc11 的 `--rtc-loopback` 两端均绑定 `IPAddress.Loopback`，通过进程�
 
 ## 合成超时诊断
 
-在有 `cl.exe` 的 x64 开发者 PowerShell 中运行 `.\NativeVideoTimeoutTest.ps1 -OutputDirectory (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))`。脚本仅在新的临时目录编译测试副本，使用 NVIDIA 和 640×480 合成输入，禁止主屏入口。首个匹配输出后，逐次模拟无输入额度、纹理槽全忙、空轮询、陈旧时间戳。前两项设置模拟状态，后两项注入对应计数并暂停提交，用于检查两秒检测和错误输出，未调用 WGC。各项应退出 1，记录相应非零计数和 `failed=800705b4`。计数是轮询或事件次数，不能直接解释为丢帧数。该测试不能反推旧版主屏停帧的具体原因。
+在有 `cl.exe` 的 x64 开发者 PowerShell 中运行 `.\NativeVideoTimeoutTest.ps1 -OutputDirectory (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))`。脚本仅在新的临时目录编译测试副本，使用第一块硬件显卡和 640×480 合成输入，禁止主屏入口。首个匹配输出后，逐次模拟无输入额度、纹理槽全忙、空轮询、陈旧时间戳。前两项设置模拟状态，后两项注入对应计数并暂停提交，用于检查两秒检测和错误输出，未调用 WGC。各项应退出 1，记录相应非零计数和 `failed=800705b4`。计数是轮询或事件次数，不能直接解释为丢帧数。该测试不能反推旧版主屏停帧的具体原因。
 
 测试机 在 `测试机` 独立编译。未注入故障时两种尺寸各交付 420 帧，均为 60.00 FPS。640×480 首帧 2782.10 ms，P50/P95 2.00/2.16 ms。1600×1000 首帧 1573.85 ms，P50/P95 3.23/3.63 ms。
 

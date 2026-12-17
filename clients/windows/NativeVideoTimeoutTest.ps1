@@ -5,7 +5,11 @@ $coreRoot = Join-Path $PSScriptRoot '..\..\core'
 $capture = New-Item -ItemType Directory -Path (Join-Path $folder 'Capture')
 $probes = New-Item -ItemType Directory -Path (Join-Path $folder 'Probes')
 Copy-Item (Join-Path $PSScriptRoot 'Probes\GpuProbe.cpp') $probes.FullName
+Copy-Item (Join-Path $PSScriptRoot 'Capture\TailEncoder.h') $capture.FullName
 Copy-Item (Join-Path $coreRoot 'include\SkydiveCore.h') $capture.FullName
+$tail = Join-Path $PSScriptRoot 'third_party\tailremote'
+New-Item -ItemType Directory -Path (Join-Path $folder 'third_party') | Out-Null
+Copy-Item $tail (Join-Path $folder 'third_party') -Recurse
 $file = Join-Path $capture.FullName 'GpuVideo.cpp'
 Copy-Item (Join-Path $PSScriptRoot 'Capture\GpuVideo.cpp') $file
 $source = [IO.File]::ReadAllText($file)
@@ -32,7 +36,12 @@ $exe = Join-Path $folder 'SyntheticTimeout.exe'
 & (Join-Path $PSScriptRoot 'BuildCore.cmd') $folder
 if ($LASTEXITCODE) { throw 'Rust core build failed' }
 $core = Join-Path $coreRoot 'target\x86_64-pc-windows-msvc\release'
-& cl.exe /nologo /std:c++20 /EHsc /O2 /fp:precise /utf-8 /DGPU_PROBE_OPTIMUS $file (Join-Path $PSScriptRoot 'Capture\GpuVendor.cpp') "/Fo$folder/" "/Fe$exe" /link (Join-Path $core 'SkydiveCore.dll.lib')
+$flags = '/nologo','/c','/std:c++20','/EHsc','/O2','/fp:precise','/utf-8',"/Fo$folder/"
+& cl.exe @flags /DNOMINMAX /DTAILREMOTE_UNTAGGED_COLOR (Join-Path $tail 'Encoder.cpp')
+if ($LASTEXITCODE) { throw 'TailRemote encoder build failed' }
+& cl.exe @flags /DNOMINMAX (Join-Path $tail 'EncoderSelection.cpp')
+if ($LASTEXITCODE) { throw 'TailRemote selection build failed' }
+& cl.exe /nologo /std:c++20 /EHsc /O2 /fp:precise /utf-8 $file (Join-Path $folder 'Encoder.obj') (Join-Path $folder 'EncoderSelection.obj') "/Fo$folder/" "/Fe$exe" /link (Join-Path $core 'SkydiveCore.dll.lib')
 if ($LASTEXITCODE) { throw 'SyntheticTimeout build failed' }
 foreach ($fault in @{ 2='noCredit'; 4='noSlot'; 6='emptyPolls'; 8='staleFrames' }.GetEnumerator()) {
     $info = [Diagnostics.ProcessStartInfo]::new($exe, '--pattern 640 480')

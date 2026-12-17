@@ -24,4 +24,4 @@ where cl >nul 2>&1 || (
 )
 call .\BuildGpuVideo.cmd "obj\native-x64" || exit /b 1
 dotnet %publishArgs% -o "%~1" || exit /b 1
-for %%G in (SkydiveCore.dll NativeVideoAMD.exe NativeVideoNVIDIA.exe) do copy /y "obj\native-x64\%%G" "%~1\" >nul || exit /b 1
+for %%G in (SkydiveCore.dll NativeVideo.exe) do copy /y "obj\native-x64\%%G" "%~1\" >nul || exit /b 1

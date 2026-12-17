@@ -1,0 +1,149 @@
+// TailRemote's encoder (third_party/tailremote, AGPL-3.0) behind the interface streamVideo uses.
+// Included by GpuVideo.cpp after GpuProbe.cpp (Slot, nowMs, HR).
+#pragma once
+#include "../third_party/tailremote/Encoder.h"
+#include <cstring>
+#include <map>
+#include <memory>
+#include <string>
+
+namespace tv {
+std::string formatHr(HRESULT result, const char* operation) {
+    char text[160];
+    std::snprintf(text, sizeof(text), "%s (HRESULT 0x%08lX)", operation, static_cast<unsigned long>(result));
+    return text;
+}
+} // namespace tv
+
+bool containsIdr(const uint8_t* data, size_t length) {
+    for (size_t index = 0; index + 3 < length; ++index)
+        if (!data[index] && !data[index+1] && data[index+2] == 1 && (data[index+3] & 31) == 5) return true;
+    return false;
+}
+
+// tv::Encoder::encode copies the texture before it returns, so a slot is free again right away;
+// `pending` keeps only what deliverFrame needs from each submitted frame.
+//
+// Output rules, so a misbehaving encoder never ends the stream:
+// - an empty sample means the encoder skipped that frame (Adreno X1-85, 2026-12-17): drop it;
+// - output that skips older submissions means those were dropped too;
+// - a timestamp the encoder rewrote belongs to the oldest submission (no B-frames, in order);
+// - nothing is delivered before the first IDR, and an IDR request stays open until one with a
+//   newer capture arrives; a lost one sets `keyFrameLost` so the caller fetches a fresh capture.
+struct TailEncoder {
+    void (*deliver)(const BYTE*, DWORD, const Slot&) = nullptr;
+    std::unique_ptr<tv::Encoder> encoder;
+    std::string implementation;
+    std::map<int64_t, Slot> pending;
+    int credits = 1, submitted = 0, matched = 0, skipped = 0, unmatched = 0;
+    bool keyFrameLost = false;
+    LONGLONG origin = 0, frequency = 1;
+    int64_t lastPts = -1;
+    // An IDR is owed to every capture submitted after `keyAfter`; `keyPts` is the submission asked
+    // to be one (-1: none in flight).
+    bool wantKey = true, started = false;
+    int64_t keyAfter = -1, keyPts = -1;
+
+    // Hardware encoders on the capture GPU first, then on other GPUs, then Microsoft's software MFT,
+    // each measured on `sample` (tv::selectEncoder).
+    void setup(ID3D11Texture2D* sample) {
+        LARGE_INTEGER rate{};
+        QueryPerformanceFrequency(&rate);
+        frequency = rate.QuadPart;
+        std::string error;
+        encoder = tv::selectEncoder(sample, 0, tv::VideoCodec::H264, 60, 4000000, implementation, {}, &error);
+        if (!encoder) {
+            std::fprintf(stderr, "No H264 encoder: %s\n", error.c_str());
+            throw E_FAIL;
+        }
+        std::fprintf(stderr, "encoder=%s name=%s\n", implementation.c_str(), encoder->friendlyName().c_str());
+    }
+
+    void requestKey() {
+        wantKey = true;
+        keyAfter = lastPts;
+        keyPts = -1;
+    }
+
+    void lostKey() {
+        keyPts = -1;
+        keyFrameLost = true;
+    }
+
+    void output(const tv::EncodedPacket& packet) {
+        auto found = pending.find(packet.pts);
+        if (!packet.size) {
+            if (found != pending.end()) {
+                if (found->first == keyPts) lostKey();
+                pending.erase(found);
+                ++skipped;
+            }
+            return;
+        }
+        if (found == pending.end()) {
+            if (!unmatched++) std::fprintf(stderr, "H264 output pts=%lld matched no submission\n", (long long)packet.pts);
+            if (pending.empty()) return;
+            found = pending.begin();
+        }
+        for (auto entry = pending.begin(); entry != found; ++skipped) {
+            if (entry->first == keyPts) lostKey();
+            entry = pending.erase(entry);
+        }
+        const int64_t pts = found->first;
+        Slot frame = std::move(found->second);
+        pending.erase(found);
+        const bool idr = containsIdr(packet.data, packet.size);
+        if (pts == keyPts) {
+            keyPts = -1;
+            if (!idr) keyFrameLost = true;
+        }
+        if (idr && pts > keyAfter) wantKey = false;
+        if (!started && !idr) return;
+        started = true;
+        ++matched;
+        deliver(packet.data, DWORD(packet.size), frame);
+    }
+
+    void submit(Slot& slot, int tick) {
+        if (!origin) origin = slot.captured.QuadPart - 1;
+        int64_t pts = (slot.captured.QuadPart - origin) * 90000 / frequency;
+        if (pts <= lastPts) pts = lastPts + 1;
+        lastPts = pts;
+        const bool key = wantKey && keyPts < 0;
+        if (key) keyPts = pts;
+        Slot& frame = pending[pts];
+        frame.captured = slot.captured;
+        frame.tick = slot.tick = tick;
+        frame.submitted = slot.submitted = nowMs();
+        std::memcpy(frame.viewPayload, slot.viewPayload, sizeof frame.viewPayload);
+        ++submitted;
+        std::string error;
+        if (!encoder->encode(slot.texture.Get(), pts, key, [this](const tv::EncodedPacket& packet) { output(packet); }, &error)) {
+            std::fprintf(stderr, "H264 encode: %s\n", error.c_str());
+            throw E_FAIL;
+        }
+        slot.busy = false;
+    }
+
+    void pump() {
+        std::string error;
+        if (!encoder->poll([this](const tv::EncodedPacket& packet) { output(packet); }, &error)) {
+            std::fprintf(stderr, "H264 poll: %s\n", error.c_str());
+            throw E_FAIL;
+        }
+    }
+
+    // One IDR for an inspect snapshot: poll, then resubmit the frame until one arrives. A resubmission
+    // gets a later encoder timestamp but keeps the capture time.
+    void finishSingle(Slot& slot, int tick) {
+        for (int attempt = 0; !matched; ++attempt) {
+            for (double until = nowMs() + 250; !matched && nowMs() < until; Sleep(2)) pump();
+            if (matched) return;
+            if (attempt == 8) {
+                std::fprintf(stderr, "No IDR for the snapshot: submitted=%d skipped=%d\n", submitted, skipped);
+                throw HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+            }
+            submit(slot, ++tick);
+        }
+    }
+};
