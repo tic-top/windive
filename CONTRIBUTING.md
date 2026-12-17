@@ -55,4 +55,4 @@ Only native window, system API, capture, encoding or hardware changes require Wi
 
 Open a focused PR against `main` using the [PR template](.github/pull_request_template.md). Describe the user-visible change and paste concise pass/fail results. List any missing checks and why. Tests run locally; do not add or trigger GitHub Actions. Merge `main` into a shared branch to resolve conflicts instead of force-pushing.
 
-By contributing, you agree to license your contribution under the [Apache License 2.0](LICENSE). Third-party components retain their own licenses.
+Contributions to Windive default to the [Apache License 2.0](LICENSE). Contributions to the [TailRemote encoder](clients/windows/third_party/tailremote/) follow [GNU AGPL v3](clients/windows/third_party/tailremote/LICENSE). We distribute the complete Windows video helper under that license. Record changes to the encoder and their dates in [NOTICE](NOTICE). Other third-party components retain their own licenses.

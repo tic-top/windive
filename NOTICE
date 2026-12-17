@@ -1,0 +1,24 @@
+Windive
+
+Windive's own code is licensed under the Apache License, Version 2.0,
+except where specified below or in the source tree. Third-party components
+retain their respective licenses.
+
+Windows video helper (NativeVideo.exe)
+
+Windive distributes the complete helper under the GNU Affero General Public
+License, version 3 (AGPL-3.0). It incorporates a modified encoder from
+TailRemote by LewisOrton and contributors.
+
+Upstream: https://github.com/LewisOrton/tailremote/tree/1337acd67440b6a2463724e3be6c0294875066b2
+Windive changes on 2026-12-17 include asynchronous output polling, encoder
+selection and timing, quantization settings and color metadata handling.
+See clients/windows/third_party/tailremote/README.md for details and
+clients/windows/third_party/tailremote/LICENSE for the full terms.
+Windows packages include the license in licenses/TailRemote-AGPL-3.0.txt.
+
+For the complete corresponding source, including the build scripts and
+shared core, download the source archive for your installed version at
+https://github.com/tic-top/windive/releases and follow the Windows build
+instructions in CONTRIBUTING.md. When redistributing the helper, provide
+the corresponding source under the terms of the GNU AGPL v3.

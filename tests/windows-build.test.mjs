@@ -25,7 +25,8 @@ test('Windows development builds reuse only successful, intact outputs', async c
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, text)
   }
-  for (const file of ['../../core/Cargo.toml', '../../core/Cargo.lock', '../../core/build.rs',
+  const licenses = ['../../LICENSE', '../../NOTICE', 'third_party/tailremote/LICENSE']
+  for (const file of [...licenses, '../../core/Cargo.toml', '../../core/Cargo.lock', '../../core/build.rs',
     '../../core/src/lib.rs', '../../core/include/SkydiveCore.h', '../../Brand/SkydiveAppIcon.ico',
     '../../updates/windows-public.pem', 'OpenSkydive.csproj', 'NativePeer.props', 'BuildNative.cmd', 'BuildDev.mjs', 'UI/App.cs',
     'Capture/GpuVideo.cpp', 'Probes/GpuProbe.cpp', 'Gpu.mak']) write(file)
@@ -62,6 +63,10 @@ test('Windows development builds reuse only successful, intact outputs', async c
   const full = ['core', 'VideoObjects', 'restore+publish', 'NativeVideo']
   assert.deepEqual(await build(), full)
   assert.deepEqual(await build(), [])
+  for (const path of licenses) {
+    write(path, 'updated terms')
+    assert.deepEqual(await build(), ['publish'])
+  }
   write('../../updates/windows-public.pem', 'rotated')
   assert.deepEqual(await build(), ['publish'])
   write('UI/App.cs', 'changed')
