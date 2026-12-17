@@ -6,10 +6,10 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#070a10" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
-  <title>Windive · Native Skydive Client for Windows and macOS</title>
-  <meta name="description" content="Windive (OpenSkydive) is an independent native Skydive client for Windows and macOS built on one shared Rust core. Type or speak a task and watch the agent use your desktop.">
-  <meta property="og:title" content="Windive · Native Skydive Client for Windows and macOS">
-  <meta property="og:description" content="Type or speak a task and watch Skydive use your desktop on Windows or macOS. Native Swift and C#/C++ clients sharing one Rust core.">
+  <title>Windive · Connect directly to OpenAI’s Skydive service on Windows</title>
+  <meta name="description" content="Windive is an independent client for OpenAI’s non-public Skydive API. Windows and macOS share one Rust state machine. Sign in with a ChatGPT Pro account that has Skydive access.">
+  <meta property="og:title" content="Windive · Connect directly to OpenAI’s Skydive service on Windows">
+  <meta property="og:description" content="Give Skydive desktop tasks by voice or text. One Rust state machine manages sessions, commands and user takeover on Windows and macOS.">
   <meta property="og:image" content="https://tic-top.github.io/windive/rescue.jpg">
   <link rel="stylesheet" href="style.css">
   <link rel="alternate" hreflang="zh-CN" href="zh-CN.html">
@@ -106,8 +106,9 @@
           <span class="ver" id="release-version">Windows x64 &amp; macOS Universal</span>
         </a>
         <h1>Windive</h1>
-        <p class="hero-tagline">Talk to your desktop.</p>
-        <p class="hero-sub">Ask Skydive to open a browser, research a topic, or organize files by voice or text. Move the mouse to take over.</p>
+        <p class="hero-tagline">Skydive, directly on Windows</p>
+        <p class="hero-sub">Windive connects directly to OpenAI’s non-public Skydive API. Give it tasks by voice or text. One <strong>Rust state machine</strong> handles execution, pauses and takeover on Windows and macOS.</p>
+        <p class="hero-account">Sign in with a <strong>ChatGPT Pro</strong> account with Skydive access.</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="https://github.com/tic-top/windive/releases/latest/download/Windive-win-Setup.exe" data-os="windows">
             <svg><use href="#windows"/></svg>Get for Windows
@@ -224,8 +225,8 @@
   <div class="spec-strip">
     <div class="wrap spec-grid">
       <div class="spec-item">
-        <strong>One Shared Rust Core</strong>
-        <span>Session logic, command queue, takeover and frame pacing shared across both OSes.</span>
+        <strong>One Rust state machine</strong>
+        <span>Move your mouse to interrupt an action. The state machine rejects commands based on stale frames and keeps voice connected.</span>
       </div>
       <div class="spec-item">
         <strong>100% Native UI &amp; Capture</strong>
@@ -307,7 +308,7 @@
     <section id="how" class="section">
       <div class="section-head">
         <div class="eyebrow">02 · Quick Start</div>
-        <h2>Three steps, no API key.</h2>
+        <h2>Get started with ChatGPT Pro.</h2>
         <p class="section-lead">
           The agent sees your shared screen and can click, type and scroll on your computer. Hide sensitive content before you start and stay nearby to supervise.
         </p>
@@ -315,8 +316,8 @@
       <ol class="steps">
         <li>
           <span class="step-num">01</span>
-          <h3>Sign in with ChatGPT</h3>
-          <p>Use a ChatGPT or Codex desktop app that includes the Codex sign-in helper. Your account needs access to Skydive. The standalone CLI won’t work.</p>
+          <h3>Sign in and check Skydive access</h3>
+          <p>Sign in to the ChatGPT or Codex desktop app with ChatGPT Pro. Check that your account has Skydive access. A Pro subscription alone doesn’t guarantee access. The standalone CLI won’t work.</p>
         </li>
         <li>
           <span class="step-num">02</span>
@@ -385,8 +386,8 @@
         <div class="feature-card">
           <div class="feature-icon"><svg><use href="#ic-cpu"/></svg></div>
           <div>
-            <h3>One shared Rust core</h3>
-            <p>Session handling, the command queue, takeover, frame pacing and settings live in one Rust core, so both clients behave the same. Each client is native: Swift on macOS, C# and C++ on Windows.</p>
+            <h3>How the Rust state machine handles takeover</h3>
+            <p>Hold a key or mouse button to block conflicting actions. When you let go, the state machine checks whether new commands use a fresh screen capture. Taking over doesn’t require Resume. Pausing voice control does.</p>
           </div>
         </div>
         <div class="feature-card">
@@ -451,9 +452,9 @@ dist\win-x64\OpenSkydive.exe</pre>
       </div>
       <div class="faq">
         <details open>
-          <summary>Do I need an API key?</summary>
+          <summary>Do I need an API key for OpenAI’s Skydive service?</summary>
           <div class="faq-body">
-            <p>No. For the default service, choose <b>Open desktop app</b> if prompted, sign in with ChatGPT, then choose <b>Check again</b>. Windive checks again when you start a session. An API key cannot replace this sign-in.</p>
+            <p>No. Choose <b>Open desktop app</b>, sign in with a ChatGPT Pro account that has Skydive access, then choose <b>Check again</b>. An API key cannot replace sign-in or grant Skydive access.</p>
           </div>
         </details>
         <details>

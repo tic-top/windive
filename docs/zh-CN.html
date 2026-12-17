@@ -6,10 +6,10 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#070a10" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
-  <title>Windive · Windows 与 macOS 原生 Skydive 客户端</title>
-  <meta name="description" content="Windive（OpenSkydive）是基于同一套 Rust 核心构建的 Windows 与 macOS 独立原生 Skydive 客户端。说出或输入任务，让智能体看着屏幕操作电脑。">
-  <meta property="og:title" content="Windive · Windows 与 macOS 原生 Skydive 客户端">
-  <meta property="og:description" content="用语音或文字让 Skydive 操作 Windows 和 macOS 桌面。Swift 与 C#/C++ 原生客户端共享同一套 Rust 核心。">
+  <title>Windive · 在 Windows 上直连 OpenAI 的 Skydive 服务</title>
+  <meta name="description" content="Windive 是独立客户端，通过非公开 API 直连 OpenAI 的 Skydive 服务。Windows 和 macOS 共用一套 Rust 状态机。请用已开通 Skydive 权限的 ChatGPT Pro 账号登录。">
+  <meta property="og:title" content="Windive · 在 Windows 上直连 OpenAI 的 Skydive 服务">
+  <meta property="og:description" content="用语音或文字让 Skydive 操作电脑。Windows 和 macOS 共用一套 Rust 状态机，统一管理会话、任务执行和鼠标接管。">
   <meta property="og:image" content="https://tic-top.github.io/windive/rescue.jpg">
   <link rel="stylesheet" href="style.css">
   <link rel="alternate" hreflang="en" href="index.html">
@@ -106,8 +106,9 @@
           <span class="ver" id="release-version">Windows x64 与 macOS 通用版</span>
         </a>
         <h1>Windive</h1>
-        <p class="hero-tagline">说出任务，让电脑动起来。</p>
-        <p class="hero-sub">用语音或文字让 Skydive 查资料、整理文件。<br>想自己操作时，移动鼠标就能接管。</p>
+        <p class="hero-tagline">在 Windows 上直连 Skydive</p>
+        <p class="hero-sub">Windive 通过 OpenAI 的非公开 API，让你用语音或文字指挥 Skydive 操作电脑。Windows 和 macOS 共用一套 <strong>Rust 状态机</strong>，管理任务执行、暂停和接管。</p>
+        <p class="hero-account">请用已开通 Skydive 权限的 <strong>ChatGPT Pro</strong> 账号登录。</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="https://github.com/tic-top/windive/releases/latest/download/Windive-win-Setup.exe" data-os="windows">
             <svg><use href="#windows"/></svg>下载 Windows 版
@@ -224,8 +225,8 @@
   <div class="spec-strip">
     <div class="wrap spec-grid">
       <div class="spec-item">
-        <strong>两端共享 Rust 核心</strong>
-        <span>会话状态、命令队列、用户接管与视频帧节拍统一实现，双端行为一致。</span>
+        <strong>两端共用一套 Rust 状态机</strong>
+        <span>你移动鼠标时，状态机中断当前操作，拒绝基于旧画面的命令，语音保持连接。</span>
       </div>
       <div class="spec-item">
         <strong>100% 原生界面与采集</strong>
@@ -307,7 +308,7 @@
     <section id="how" class="section">
       <div class="section-head">
         <div class="eyebrow">02 · 快速开始</div>
-        <h2>三步开始，无需 API 密钥。</h2>
+        <h2>使用 ChatGPT Pro 账号开始。</h2>
         <p class="section-lead">
           智能体能看到你共享的屏幕，在电脑上点击、输入和滚动。开始前请收起敏感内容，任务进行时留意它的操作。
         </p>
@@ -315,8 +316,8 @@
       <ol class="steps">
         <li>
           <span class="step-num">01</span>
-          <h3>用 ChatGPT 账号登录</h3>
-          <p>安装带有 Codex 登录助手的 ChatGPT 或 Codex 桌面版，登录有权使用 Skydive 服务的账号。仅安装独立的命令行工具无法登录。</p>
+          <h3>登录并确认 Skydive 权限</h3>
+          <p>在 ChatGPT 或 Codex 桌面版中登录 ChatGPT Pro 账号。请确认账号已开通 Skydive，订阅 Pro 不代表已获得访问权限。仅安装命令行工具无法登录。</p>
         </li>
         <li>
           <span class="step-num">02</span>
@@ -385,8 +386,8 @@
         <div class="feature-card">
           <div class="feature-icon"><svg><use href="#ic-cpu"/></svg></div>
           <div>
-            <h3>两端共享 Rust 核心</h3>
-            <p>两端共用 Rust 核心处理会话、命令队列、用户接管、视频帧节拍和设置。原生客户端分别用 Swift（macOS）、C# 和 C++（Windows）实现。</p>
+            <h3>Rust 状态机如何交还控制权？</h3>
+            <p>你按住按键或鼠标时，状态机会拦住可能冲突的操作。松开后，它会检查新命令引用的画面是否足够新。单纯接管不需要点「继续」，主动暂停语音则需要手动恢复。</p>
           </div>
         </div>
         <div class="feature-card">
@@ -451,9 +452,9 @@ dist\win-x64\OpenSkydive.exe</pre>
       </div>
       <div class="faq">
         <details open>
-          <summary>需要 API 密钥吗？</summary>
+          <summary>连接 OpenAI 的 Skydive 服务需要 API 密钥吗？</summary>
           <div class="faq-body">
-            <p>不需要。使用默认服务时，按引导点 <b>Open desktop app</b>，在桌面应用中登录 ChatGPT，然后返回点 <b>Check again</b>。开始会话时会再次检查账号。API 密钥不能替代登录。</p>
+            <p>不需要。点 <b>Open desktop app</b>，用已开通 Skydive 权限的 ChatGPT Pro 账号登录，再返回点 <b>Check again</b>。API 密钥不能替代账号登录，也不能开通 Skydive 权限。</p>
           </div>
         </details>
         <details>
