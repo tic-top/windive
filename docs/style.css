@@ -326,6 +326,18 @@ button {
   margin: 14px 0 0;
 }
 
+.hero-account {
+  margin: 16px 0 0;
+  font-size: 15px;
+  color: var(--ink-secondary);
+  text-wrap: balance;
+}
+
+.hero-account strong, .hero-sub strong {
+  color: var(--ink);
+  white-space: nowrap;
+}
+
 @media (min-width: 901px) {
   .hero-inner {
     position: relative;
