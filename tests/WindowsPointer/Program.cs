@@ -261,14 +261,16 @@ using (var pointer = new RealtimePointer(display, handHost)
     Check(pointer.ReturnWhenIdle() is { Moved: false, Reason: "not_borrowed" });
     await Hover(1120, 620);
     Check(handHost.User == home && pointer.ReturnWhenIdle().Moved && handHost.Position == home);
-    // One pixel off where the agent left it (a touch on the touchpad): the user moved, the pointer stays.
     await Hover(320, 620);
     pointer.Apply(pointer.Translate(Json(new { type = "computer.scroll", dx = 0, dy = -120 }), frame));
     var left = handHost.Position;
     handHost.Position = left + new Size(1, 0);
+    Check(pointer.ReturnWhenIdle().Moved && handHost.Position == home);
+    await Hover(320, 620);
+    handHost.Position = left + new Size(2, 0);
     decision = pointer.ReturnWhenIdle();
     Check(decision is { Moved: false, Reason: "user_moved" } && decision.Expected == left &&
-          decision.Position == left + new Size(1, 0) && handHost.Position == left + new Size(1, 0) && handHost.User is null);
+          decision.Position == left + new Size(2, 0) && handHost.Position == left + new Size(2, 0) && handHost.User is null);
     Check(pointer.ReturnWhenIdle() is { Moved: false, Reason: "not_borrowed" });
 }
 // The client trace a live hand check writes (SKYDIVE_TRACE): meta first, then control events and notes, one per line.
@@ -339,6 +341,27 @@ using (var pointer = new RealtimePointer(display, motionHost) { CursorSpeed = 1,
     Check(motionHost.Events[^2] == "up" && pointer.RequiresAbsoluteMove && motionHost.Model is null);
 }
 var takeoverHost = new FakeHost(home) { PointsPerPixel = 0.5 };
+using (var application = new ApplicationCore())
+{
+    application.Dispatch("start", new() { ["voice"] = false });
+    application.Dispatch("server", new() { ["expectedSessionId"] = "test",
+        ["event"] = System.Text.Json.Nodes.JsonNode.Parse("""{"type":"session.created","session":{"id":"test"}}""") });
+    var revision = application.UpdateControl().Revision;
+    var guarded = new FakeHost(home) { PointsPerPixel = 0.5 };
+    using var pointer = new RealtimePointer(display, guarded)
+    {
+        CursorSpeed = 1, Clock = Motion.Clock.Virtual(), Permitted = () => application.Permits(revision)
+    };
+    await pointer.ApplyAsync(pointer.Translate(first, frame), default);
+    guarded.DuringPresent = () =>
+    {
+        if (guarded.Presented.Count != 2) return;
+        application.UpdateControl(new(1, 0, ApplicationCore.ControlKind.ButtonDown, 0));
+        application.UpdateControl(new(1, 0, ApplicationCore.ControlKind.ButtonUp, 0));
+    };
+    var (path, error) = await Travel(pointer, guarded, to);
+    Check(error is OperationCanceledException && path.Count == 3 && path[^1] is null && pointer.RequiresAbsoluteMove);
+}
 using (var pointer = new RealtimePointer(display, takeoverHost) { CursorSpeed = 0, Clock = Motion.Clock.Virtual(_ => 3_000_000) })
 {
     await pointer.ApplyAsync(pointer.Translate(first, frame), default);

@@ -70,6 +70,7 @@ sealed partial class RealtimePointer : IDisposable
     /// <summary>Cursor speed preset at session start (0 deliberate, 1 balanced, 2 fast).</summary>
     public int CursorSpeed { get; init; } = Motion.Configured;
     internal Motion.Clock Clock { get; init; } = Motion.Clock.Live;
+    internal Func<bool>? Permitted { get; init; }
     /// <summary>Scroll carry and wheel settings for this session's scrolls.</summary>
     internal NativeCommands.Wheel Wheel { get; init; } = new();
 
@@ -146,7 +147,7 @@ sealed partial class RealtimePointer : IDisposable
         try
         {
             CheckPosition();
-            host.CheckReady();
+            CheckReady();
             Borrow();
             ulong began = Clock.Now(), elapsed = 0;
             while (true)
@@ -155,7 +156,7 @@ sealed partial class RealtimePointer : IDisposable
                 token.ThrowIfCancellationRequested();
                 if (stopped || generation != revision) throw new OperationCanceledException("Pointer control changed");
                 CheckPosition();
-                host.CheckReady();
+                CheckReady();
                 elapsed = Clock.Now() - began;
                 var step = Motion.Advance(ref plan, elapsed);
                 var local = step.Done != 0 ? target : new Point(
@@ -202,7 +203,7 @@ sealed partial class RealtimePointer : IDisposable
                 return;
             }
             CheckPosition();
-            host.CheckReady();
+            CheckReady();
             if (type == "move")
             {
                 var local = new Point(action.GetProperty("x").GetInt32(), action.GetProperty("y").GetInt32());
@@ -242,10 +243,10 @@ sealed partial class RealtimePointer : IDisposable
             Borrow();
             host.Present(target, borrowedFrom, degrees);
             if (generation != revision) throw new OperationCanceledException("Pointer control changed");
-            host.CheckReady();
+            CheckReady();
             MoveSystem(target, handover: true);
             CheckPosition();
-            host.CheckReady();
+            CheckReady();
             host.Perform(action);
         }
         catch (InvalidDataException) { Refuse(); throw; }
@@ -271,6 +272,12 @@ sealed partial class RealtimePointer : IDisposable
         host.Present(display.Global(model), borrowedFrom, degrees);
     }
 
+    void CheckReady()
+    {
+        if (Permitted?.Invoke() == false) throw new OperationCanceledException("Control changed");
+        host.CheckReady();
+    }
+
     void CheckPosition()
     {
         if (!host.DisplayCurrent) throw new IOException("Display changed");
@@ -285,12 +292,6 @@ sealed partial class RealtimePointer : IDisposable
         host.Move(ExpectedPosition, target, handover);
         ExpectedPosition = target;
     }
-
-    /// <summary>
-    /// How long after the last pointer action the system pointer goes back to the user
-    /// (macOS `RealtimePointer.returnWhenIdle`; macOS baseline: a project value).
-    /// </summary>
-    public static readonly TimeSpan IdleReturn = TimeSpan.FromMilliseconds(350);
 
     /// <summary>
     /// Like macOS, the agent drives the system pointer itself, so moves hover: from its first
@@ -323,13 +324,21 @@ sealed partial class RealtimePointer : IDisposable
         Handback decision;
         try
         {
-            if (!host.DisplayCurrent) decision = Skip("display_changed", user);
-            else if ((position = host.Position) != expected) decision = Skip("user_moved", user, position);
-            else if (!display.VirtualDesktop.Contains(user)) decision = Skip("user_outside_desktop", user, position);
-            else
+            bool same = host.DisplayCurrent && display.VirtualDesktop.Contains(user);
+            if (same) position = host.Position;
+            switch (ApplicationCore.Handback(true, same, position is Point current && display.Bounds.Contains(current),
+                (double)(position?.X ?? 0) - expected.X, (double)(position?.Y ?? 0) - expected.Y))
             {
-                MoveSystem(user, handover: true);
-                decision = new(true, null, user, position, expected);
+                case 0:
+                    ExpectedPosition = position!.Value;
+                    MoveSystem(user, handover: true);
+                    decision = new(true, null, user, position, expected);
+                    break;
+                case 1: decision = Skip("not_borrowed"); break;
+                case 2: decision = Skip("display_changed", user); break;
+                case 3: decision = Skip("outside_display", user, position); break;
+                case 4: decision = Skip("user_moved", user, position); break;
+                default: throw new InvalidDataException("Unknown handback action");
             }
         }
         catch (Exception error) when (error is OperationCanceledException or IOException or InvalidDataException)

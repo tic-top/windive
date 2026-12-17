@@ -47,6 +47,15 @@ sealed class RealtimeNack : IDisposable
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    static extern bool skydive_nack_active(Handle handle);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
+    static extern void skydive_nack_record(Handle handle, uint activity, long at, long quiet);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
     static extern IntPtr skydive_nack_call(IntPtr handle, byte[] request);
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
@@ -78,8 +87,7 @@ sealed class RealtimeNack : IDisposable
     public void Record(Activity activity, long timestamp, TimeSpan quietPeriod = default)
     {
         if (quietPeriod < TimeSpan.Zero) return;
-        Call(new JsonObject { ["op"] = "record", ["activity"] = Name(activity), ["time"] = Nanoseconds(timestamp),
-                              ["quiet"] = quietPeriod.Ticks * 100 }, quiet: true);
+        lock (gate) skydive_nack_record(handle, (uint)activity + 1, Nanoseconds(timestamp), quietPeriod.Ticks * 100);
     }
 
     /// Sends pending NACK lines through `send`, then returns the observation
@@ -87,18 +95,16 @@ sealed class RealtimeNack : IDisposable
     /// lines are sent again before the next frame.
     public Observation? BeforeFrame(long capturedAt, string[]? heldModifiers, Action<JsonObject> send)
     {
-        lock (gate)
+        lock (gate) if (!skydive_nack_active(handle)) return null;
+        var request = new JsonObject { ["op"] = "beforeFrame", ["capturedAt"] = Nanoseconds(capturedAt) };
+        if (heldModifiers != null) request["heldModifiers"] = new JsonArray(heldModifiers.Select(name => (JsonNode?)name).ToArray());
+        if (Call(request) is not JsonObject result || result["observation"] is not JsonObject observation) return null;
+        if (result["event"] is JsonObject line && result["advertised"] is JsonObject advertised)
         {
-            var request = new JsonObject { ["op"] = "beforeFrame", ["capturedAt"] = Nanoseconds(capturedAt) };
-            if (heldModifiers != null) request["heldModifiers"] = new JsonArray(heldModifiers.Select(name => (JsonNode?)name).ToArray());
-            if (Call(request) is not JsonObject result || result["observation"] is not JsonObject observation) return null;
-            if (result["event"] is JsonObject line && result["advertised"] is JsonObject advertised)
-            {
-                send(line.DeepClone().AsObject());
-                Call(new JsonObject { ["op"] = "sent", ["advertised"] = advertised.DeepClone() });
-            }
-            return new Observation(observation.DeepClone().AsObject(), this);
+            send(line);
+            Call(new JsonObject { ["op"] = "sent", ["advertised"] = advertised.DeepClone() });
         }
+        return new Observation(observation, this);
     }
 
     public void DidSubmit(Observation observation, IEnumerable<Activity>? cleaningUp = null, bool buttonsDown = false)

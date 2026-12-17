@@ -1,3 +1,4 @@
+pub(crate) mod control;
 mod protocol;
 
 use serde::Serialize;
@@ -90,6 +91,7 @@ effects! {
 
 #[derive(Default)]
 pub struct Application {
+    control: control::Control,
     generation: u64,
     operation: u64,
     connection: Connection,
@@ -237,7 +239,8 @@ impl Application {
                 let generation = self.generation.checked_add(1).ok_or("generationLimit")?;
                 let history =
                     if self.prepared_history { std::mem::take(&mut self.history) } else { Default::default() };
-                *self = Self { generation, connection: Connection::Connecting, voice, history, ..Self::default() };
+                let control = control::Control::start(generation);
+                *self = Self { generation, connection: Connection::Connecting, voice, history, control, ..Self::default() };
                 return Ok(self.snapshot(transition));
             }
             _ => (),
@@ -246,6 +249,12 @@ impl Application {
             return Ok(self.ignored());
         }
         match op {
+            "control" => {
+                let events: Vec<control::Event> = serde_json::from_value(request["events"].clone()).map_err(|_| "badRequest")?;
+                let now = request["nowNs"].as_u64().ok_or("badRequest")?;
+                let state = self.control_events(self.generation, now, &events).ok_or("badRequest")?;
+                return Ok(json!(state));
+            }
             "disconnect" => {
                 *self =
                     Self { generation: self.generation, history: std::mem::take(&mut self.history), ..Self::default() };
@@ -278,10 +287,9 @@ impl Application {
                     Some(_) => return Err("badActivity"),
                     None => return Err("badRequest"),
                 };
-                if self.review == Review::Pending && activity == "pointer" {
+                if !self.pulse(activity) {
                     return Ok(self.ignored());
                 }
-                self.end_execution();
                 transition.effects.push(Takeover);
             }
             "stop" => {
@@ -291,6 +299,7 @@ impl Application {
                 } else if self.voice == Voice::Listening {
                     self.commands.receipts.clear();
                     self.voice = Voice::Paused;
+                    self.control.invalidate();
                     self.task = Task::Paused;
                     self.end_execution();
                     transition.effects.push(Pause);
@@ -302,12 +311,13 @@ impl Application {
                 let kind = request["kind"].as_str().ok_or("badRequest")?;
                 if self.execution != Execution::Idle
                     || self.commands.safety.checking()
-                    || self.voice == Voice::Paused && !commands::api::allowed_without_input(kind)
+                    || !self.accepts_input(request["nowNs"].as_u64()) && !commands::api::allowed_without_input(kind)
                 {
                     return Ok(self.ignored());
                 }
                 self.operation = self.operation.checked_add(1).ok_or("operationLimit")?;
                 self.execution = Execution::Executing;
+                self.control.cleared = false;
                 let policy = protocol::command(kind);
                 self.review = if policy.action == protocol::Action::Review { Review::Pending } else { Review::None };
                 if self.voice != Voice::Paused {
@@ -366,7 +376,11 @@ impl Application {
         }
         let request = envelope.get("request").filter(|value| value.is_object()).ok_or("badRequest")?;
         match envelope["domain"].as_str() {
-            Some("commands") => Ok(commands::api::call(Some(&mut self.commands), request)),
+            Some("commands") => {
+                if request["op"] == "apply" { self.control.cleared = false; }
+                let allowed = self.accepts_input(None);
+                Ok(commands::api::controlled_call(Some(&mut self.commands), request, allowed))
+            }
             Some("history") => {
                 let now = envelope["now"].as_f64().filter(|time| time.is_finite()).ok_or("badRequest")?;
                 let reply = history::api::call(Some(&mut self.history), request, now);

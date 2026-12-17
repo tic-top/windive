@@ -43,6 +43,16 @@ int skydive_abi_check(void) {
     reply = skydive_application_call(NULL, "{\"version\":1,\"op\":\"endpoint\",\"signal\":\"\"}");
     ok = ok && reply && strstr(reply, "\"official\":true");
     skydive_string_free(reply);
+    SkydiveControl control;
+    SkydiveControlEvent focus = {0, 0, 8, 0, 0};
+    if (sizeof(control) != 56 || sizeof(focus) != 32 || skydive_control_quiet(0.00199) != 1000) return 91;
+    if (!skydive_application_control(app, 1, 10, NULL, 0, &control) || control.allowed ||
+        !skydive_control_frame(&control, 10, 10) || skydive_control_frame(&control, 9, 10)) return 92;
+    if (!skydive_application_control(app, 1, 11, &focus, 1, &control) || !control.focused ||
+        control.submit || skydive_control_permits(&control, control.revision, 11)) return 93;
+    if (skydive_application_control(app, 2, 12, NULL, 0, &control) || control.submit) return 94;
+    if (skydive_control_handback(true, true, true, 1, 1) || skydive_control_handback(true, true, true, 2, 0) != 4 ||
+        skydive_control_panel(1, true, true, true, true) != 4 || skydive_control_panel(2, true, true, true, true) != 1) return 95;
     skydive_application_free(app);
     if (!ok) return 81;
     /* Session info, offer and NACK (ffi_session.rs). */
@@ -55,7 +65,9 @@ int skydive_abi_check(void) {
     reply = skydive_session_call(NULL, "{\"op\":\"offer\",\"platform\":\"windows\",\"sdp\":\"v=0\"}");
     ok = ok && reply && strstr(reply, "\"platform\":\"windows\"") != NULL;
     skydive_string_free(reply);
-    skydive_string_free(skydive_nack_call(nack, "{\"op\":\"record\",\"activity\":\"keyboard\",\"time\":1000}"));
+    if (skydive_nack_active(nack)) return 96;
+    skydive_nack_record(nack, 2, 1000, 0);
+    if (!skydive_nack_active(nack)) return 97;
     reply = skydive_nack_call(nack, "{\"op\":\"beforeFrame\",\"capturedAt\":2000}");
     ok = ok && reply && strstr(reply, "scope=keyboard since=0.000001 latest=0.000001") != NULL;
     skydive_string_free(reply);

@@ -2,9 +2,7 @@ using System.Text.Json.Nodes;
 
 sealed partial class SessionController
 {
-    internal bool ProbeEditorFocused => composerFocused;
-
-    internal bool SetupProbeInputEffect(RealtimeNack.Activity activity) => ApplyUserInput(activity);
+    internal bool ProbeEditorFocused => editorFocused;
 
     internal void SetupProbeCommandSession() => commands = new NativeCommands(application,
         _ => throw new InvalidOperationException("Unexpected send"),
@@ -13,24 +11,12 @@ sealed partial class SessionController
 
     internal void SetupProbeDisplay() => PrepareDisplay();
 
-    internal CancellationTokenSource SetupProbePause()
-    {
-        commands = new NativeCommands(application, _ => throw new InvalidOperationException("Unexpected send"),
-            _ => throw new InvalidOperationException("Unexpected input"), () => Task.CompletedTask, () => { })
-            { StrictFrames = true, ReleaseInput = Runner.ReleaseInput };
-        inspection = new RealtimeInspection(frame, Bounds, display.DeviceName);
-        sourceLifetime = new CancellationTokenSource();
-        PauseControl();
-        return sourceLifetime;
-    }
-
     internal void ResetProbeDisplay()
     {
-        inspection!.Stop();
+        SetupProbeCommandSession();
+        commands!.ResetFrames();
         PrepareDisplay();
-        commands!.Resume();
         if (commands.RecordFrame(1, frame, 0)) throw new InvalidDataException("Old frame accepted");
-        paused = false;
         frame = new Size(640, 480);
     }
 
@@ -98,13 +84,9 @@ sealed partial class SessionController
     internal void EndProbeSession()
     {
         application.Dispatch("disconnect");
+        commands = null;
+        inspection = null;
         voice = running = ready = taskSent = false;
-    }
-
-    internal void SetupProbePause(bool takeover, bool updateGate = false)
-    {
-        paused = takeover;
-        if (updateGate) UpdateGate();
     }
 
     internal static void SetupProbePrompts(params string[] prompts)
@@ -118,11 +100,14 @@ sealed partial class SessionController
         commands = new NativeCommands(application, _ => throw new InvalidOperationException("Unexpected send"),
             _ => throw new InvalidOperationException("Unexpected input"), () => Task.CompletedTask, () => { })
             { StrictFrames = true, NowNtp = () => 100 };
-        var old = inspection!;
+        var old = new RealtimeInspection(frame, Bounds, null, clock);
+        old.Stop();
         var capture = inspection = new RealtimeInspection(frame, Bounds, null, clock) { FrameSkipped = skipped };
         capture.Start((_, _, _) => { submitted(); return true; }, _ => throw new InvalidOperationException("Unexpected capture"), default);
         long time = clock();
         switchedFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        application.UpdateControl(new(0, 0, ApplicationCore.ControlKind.Switching, 0));
+        if (Control.Allowed != 0 || Control.Submit == 0) throw new InvalidDataException("Switch permissions");
         var generation = commands.FrameGeneration;
         if (AcceptDisplayFrame(old, generation, time, 99, frame) ||
             AcceptDisplayFrame(capture, generation + 1, time, 99, frame) || switchedFrame.Task.IsCompleted)
@@ -130,6 +115,8 @@ sealed partial class SessionController
         if (!AcceptDisplayFrame(capture, generation, time, 100, frame) || !switchedFrame.Task.IsCompletedSuccessfully)
             throw new InvalidDataException("New display frame ignored");
         switchedFrame = null;
+        application.UpdateControl(new(0, 0, ApplicationCore.ControlKind.Switched, 0));
+        if (Control.Allowed == 0) throw new InvalidDataException("Switch never completed");
         return capture;
     }
 }

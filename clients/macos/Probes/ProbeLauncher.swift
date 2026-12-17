@@ -164,12 +164,15 @@ enum ProbeLauncher {
                     try await capture.start(cursorID: options.needsCursorWindow ? try pointer.prepareWindow() : nil)
                     _ = try await capture.waitForFrame()
                     let before = capture.admittedFrames
-                    capture.updateSubmission(stopped: false, focused: true)
+                    let application = try SessionProbe.voiceControl()
+                    capture.updateSubmission(application.updateControl(.focus))
                     try await Task.sleep(for: .milliseconds(250))
-                    capture.updateSubmission(stopped: true, focused: false)
+                    _ = try application.dispatch("stop")
+                    capture.updateSubmission(application.updateControl(.blur))
                     try await Task.sleep(for: .milliseconds(250))
                     guard capture.admittedFrames == before else { throw OpenSkydiveError.message("暂停期间仍有帧通过。") }
-                    capture.updateSubmission(stopped: false, focused: false)
+                    _ = try application.dispatch("resume")
+                    capture.updateSubmission(application.control)
                     guard capture.inputGeometry == nil else { throw OpenSkydiveError.message("恢复时仍可使用暂停前的画面。") }
                     _ = try await capture.waitForFrame(after: CMClockGetTime(CMClockGetHostTimeClock()))
                     try await Task.sleep(for: .seconds(4))

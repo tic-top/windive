@@ -1,11 +1,5 @@
 using System.Drawing.Drawing2D;
 
-// Composer.swift `noticeRow`: a rounded bubble (corner 13, padding 12 × 7) centred 8 under the capsule, holding
-// the notice text (12 pt, at most 3 lines), Reconnect voice while the task field is empty, and the × that clears
-// the notice (`composer.dismissNotice`). On Windows it is its own borderless window under the capsule window and
-// also holds what only Windows has: the consent and sharing lines, the takeover Pause / Resume with the reason for
-// a pause, Copy error, and the display picker. Clicking its buttons leaves the focus in the editor; only the
-// picker takes it, and gives it back when its list closes.
 sealed partial class Realtime
 {
     /// The notice row's actions are labelled like macOS `noticeRow` (Reconnect voice), so they never read as
@@ -121,7 +115,7 @@ sealed partial class Realtime
         status.Wraps = true;
         displays.FlatStyle = FlatStyle.Flat;
         // Mac's order: the text, the labelled actions, the ×; the picker on a row of its own below them.
-        bubble.Body.Controls.AddRange([status, reconnect, pause, copyError, dismissNotice, displays]);
+        bubble.Body.Controls.AddRange([status, reconnect, copyError, dismissNotice, displays]);
         bubble.ContextMenuStrip = bubble.Body.ContextMenuStrip = menu;
         bubble.Tips.SetToolTip(dismissNotice, dismissNotice.Text);
         copyError.Click += (_, _) => CopyError(Clipboard.SetText);
@@ -153,13 +147,10 @@ sealed partial class Realtime
         return bubble;
     }
 
-    /// The bubble's actions in Mac order: Reconnect voice (an empty task field only), the sharing line's Pause /
-    /// Resume, Copy error, and last the × for a real notice.
     List<NoticeButton> NoticeActions()
     {
         var actions = new List<NoticeButton>();
         if (canReconnectVoice && !controller.Running && prompt.TextLength == 0) actions.Add(reconnect);
-        if (pauseShown) actions.Add(pause);
         if (copyable) actions.Add(copyError);
         if (CanDismissNotice) actions.Add(dismissNotice);
         return actions;
@@ -172,11 +163,9 @@ sealed partial class Realtime
         // Collapsed, macOS keeps its notice row under the pill; the Windows sharing lines stay with the composer.
         bool underPill = compact && pill is { IsDisposed: false, Visible: true } && hasNotice;
         var actions = NoticeActions();
-        if (compact) actions.Remove(pause);
         bool text = !string.IsNullOrEmpty(status.Text);
-        // Where to share, only while it can change: idle or paused, with more than one display.
         bool picker = displays.Items.Count > 1 && displays.Enabled && !compact;
-        foreach (var button in new[] { reconnect, pause, copyError, dismissNotice }) button.Visible = actions.Contains(button);
+        foreach (var button in new[] { reconnect, copyError, dismissNotice }) button.Visible = actions.Contains(button);
         status.Visible = text;
         displays.Visible = picker;
         if (!floatingReady || !underPill && (!Visible || WindowState == FormWindowState.Minimized || compact) ||

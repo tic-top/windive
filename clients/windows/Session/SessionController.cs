@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
+using Kind = ApplicationCore.ControlKind;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -18,9 +18,9 @@ sealed partial class SessionController : IDisposable
     readonly bool pattern, loopback, stats, steady;
     Size frame;
     readonly DisplaySelection display;
-    bool paused;
-    bool composerFocused, exitOnStop;
-    long pausedSince;
+    bool editorFocused, exitOnStop, audioReady;
+    sealed record Submission(ApplicationCore.Control Control, long Resume);
+    volatile Submission submission = new(default, 0);
     readonly ApplicationCore application = new();
     internal ApplicationCore.SessionInfo? Info { get; set; }
     readonly RealtimeAnnotations annotations = new();
@@ -28,6 +28,7 @@ sealed partial class SessionController : IDisposable
     RealtimeHistory history;
     readonly long origin = Stopwatch.GetTimestamp();
     readonly RealtimeNack nack;
+    volatile bool buttonsDown;
     /// The modifiers the model holds, for NACK lines sent from the video thread.
     volatile string[] heldModifiers = [];
     RealtimeHistory.Continuation? saved;
@@ -36,7 +37,6 @@ sealed partial class SessionController : IDisposable
     int? switchTarget;
     TaskCompletionSource? switchedFrame;
     CancellationTokenSource? sourceLifetime;
-    TaskCompletionSource? resumed;
     string task;
     bool voice;
     bool voicePaused => application.State.SuppressCommands;
@@ -78,7 +78,8 @@ sealed partial class SessionController : IDisposable
     internal bool Pattern => pattern;
     internal bool Running => running;
     internal bool Stopping => stopping;
-    internal bool Paused => paused;
+    internal ApplicationCore.Control Control => application.UpdateControl();
+    internal uint PointerReturnMs => application.PointerReturnMs;
     /// macOS `suppressCommands`: a voice session whose Stop halted the actions and the microphone.
     internal bool VoicePaused => voicePaused;
     internal bool Voice => voice;
@@ -162,27 +163,35 @@ sealed partial class SessionController : IDisposable
         ? new RealtimeHistory(application, account, scope, retainHistoryItems: !pattern && Settings.RememberPrompts)
         : RealtimeHistory.Resume(application, previous, account, scope);
 
-    internal string PhysicalActivity(RealtimeNack.Activity activity)
+    internal string PhysicalActivity(ApplicationCore.ControlEvent input)
     {
-        if (!Live) return "ignored:not_running";
-        // Like the macOS global monitor: input to this window is not on the shared display,
-        // and while it has focus commands wait (macOS `composerFocused`).
-        if (host.HasFocus) return "ignored:control_window";
-        nack.Record(activity, Stopwatch.GetTimestamp());
-        if (activity == RealtimeNack.Activity.Pointer) latency?.PointerInterruption();
-        try { return ApplyUserInput(activity) ? "takeover" : "ignored:core"; }
+        if (!Live || application.State.Connection is not ("connecting" or "ready")) return "ignored:not_running";
+        try
+        {
+            var stamp = Stopwatch.GetTimestamp();
+            var control = application.UpdateControl(input with { NowNtp = RealtimeInspection.CaptureTime(stamp).Milliseconds });
+            buttonsDown = control.ButtonsDown != 0;
+            if (control.Record != 0)
+            {
+                var activity = control.Record switch
+                {
+                    1 => RealtimeNack.Activity.Pointer,
+                    2 => RealtimeNack.Activity.Keyboard,
+                    3 => RealtimeNack.Activity.Click,
+                    _ => throw new InvalidDataException("Unknown NACK activity")
+                };
+                nack.Record(activity, stamp, TimeSpan.FromMilliseconds(input.QuietMs));
+                if (activity == RealtimeNack.Activity.Pointer) latency?.PointerInterruption();
+            }
+            if (control.Takeover == 0) return "ignored:core";
+            TakeoverInput();
+            return "takeover";
+        }
         catch (Exception error)
         {
             Stop(StopCause.ControlError, false, error.Message, failure: error);
             return "failed";
         }
-    }
-
-    bool ApplyUserInput(RealtimeNack.Activity activity)
-    {
-        var state = application.Dispatch("input", new JsonObject { ["activity"] = RealtimeNack.Name(activity) });
-        effects.Apply(state).GetAwaiter().GetResult();
-        return state.Effects.Contains(ApplicationCore.Effect.Takeover);
     }
 
     internal void TakeoverInput()
@@ -195,7 +204,7 @@ sealed partial class SessionController : IDisposable
         host.RefreshSharing();
     }
 
-    void TraceVideoGate() => latency?.Gate(paused, voicePaused, composerFocused);
+    void TraceVideoGate() => latency?.Gate(voicePaused, submission.Control.Focused != 0);
 
     internal void CheckState()
     {
@@ -205,11 +214,11 @@ sealed partial class SessionController : IDisposable
         else if (!pattern && !DisplayCurrent()) Stop(StopCause.DisplayChanged, false, UICore.Text("notice.screenChanged"), true);
         else if (!pattern && ((host.HasFocus && Runner.ExpectedPosition == null) || commands is not { Paused: false, Stopped: false }))
             Runner.ResetPointerTracking();
-        else if (!pattern && Runner.PointerMoved(Desktop.CursorPosition, Runner.ExpectedPosition))
+        else if (!pattern)
         {
-            latency?.PointerInterruption();
-            nack.Record(RealtimeNack.Activity.Pointer, Stopwatch.GetTimestamp());
-            ApplyUserInput(RealtimeNack.Activity.Pointer);
+            var position = Desktop.CursorPosition;
+            if (Runner.PointerMoved(position, Runner.ExpectedPosition) && !host.OwnsPointer(position))
+                PhysicalActivity(new(0, 0, Kind.Move, 0));
         }
         // Like macOS, an interactive session has no time limit; the synthetic tests keep theirs.
         else if (pattern && clock.Elapsed.TotalSeconds > (steady ? 80 : 55))
@@ -229,6 +238,7 @@ sealed partial class SessionController : IDisposable
     {
         if (stopping) return;
         stopping = true;
+        submission = new(default, 0);
         latency?.Stopping(source, success, interrupted, voice, reason, failure, serverFailure);
         watch.Stop();
         result = success ? 0 : 1;
@@ -312,7 +322,6 @@ sealed partial class SessionController : IDisposable
         if (voice)
         {
             // macOS `observe(peer, voice: true)`: the session listens; there is no typed task.
-            peer!.SetMicrophoneEnabled(!voicePaused && !paused);
             host.RefreshSharing();
             return;
         }
@@ -372,6 +381,7 @@ sealed partial class SessionController : IDisposable
     internal void Ready()
     {
         ready = true;
+        UpdateGate(Control);
         verified.TrySetResult();
         UpdateTasks();
         StartTask();
@@ -381,21 +391,14 @@ sealed partial class SessionController : IDisposable
 
     internal void PauseVoice()
     {
-        TraceVideoGate();
-        inspection?.SetPaused(true);
-        commands?.Pause();
-        peer?.SetMicrophoneEnabled(false);
+        UpdateGate(Control);
         Runner.ReleaseInput();
     }
 
     internal void ResumeVoiceInput()
     {
-        UpdateGate();
-        if (!paused)
-        {
-            peer?.SetMicrophoneEnabled(true);
-            host.Collapse();
-        }
+        UpdateGate(Control);
+        host.Collapse();
     }
 
     void FinishTask(bool hangup, bool interrupted)
@@ -431,17 +434,22 @@ sealed partial class SessionController : IDisposable
         annotations.Clear();
         var firstFrame = switchedFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
         switchTarget = index;
+        application.UpdateControl(new(0, 0, Kind.Switching, 0));
         try
         {
             sourceLifetime?.Cancel();
             await firstFrame.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
         }
-        finally { switchedFrame = null; }
+        finally
+        {
+            switchedFrame = null;
+            if (!stopping) application.UpdateControl(new(0, 0, Kind.Switched, 0));
+        }
     }
 
     bool AcceptDisplayFrame(RealtimeInspection capture, long generation, long stamp, long milliseconds, Size resolution)
     {
-        if (capture != inspection || switchTarget != null || stopping || paused || voicePaused ||
+        if (capture != inspection || switchTarget != null || stopping ||
             !commands!.RecordFrame(milliseconds, resolution, generation)) return false;
         Interlocked.Exchange(ref lastFrame, stamp);
         switchedFrame?.TrySetResult();
@@ -484,54 +492,41 @@ sealed partial class SessionController : IDisposable
     }
 
     /// macOS `resumeVoice`.
-    internal void ResumeVoice()
+    internal void Resume()
     {
         if (Live) _ = effects.Apply(application.Dispatch("resume"));
     }
 
-    /// The one Resume of the Windows composer: whichever pause holds the session, the sharing pause
-    /// (Pause button or the user's own input) first, then a voice Stop. A sharing pause that cannot end
-    /// yet (keys still held) keeps the voice paused too, so one click never resumes half of it.
-    internal void Resume()
-    {
-        if (paused)
-        {
-            TogglePause();
-            if (paused) return;
-        }
-        if (voicePaused) ResumeVoice();
-    }
-
     internal void SetComposerFocus(bool focused)
     {
-        if (composerFocused == focused) return;
-        composerFocused = focused;
-        UpdateGate();
-    }
-
-    /// Losing editor focus never releases a manual takeover or a voice stop.
-    void UpdateGate()
-    {
-        if (pattern || commands is not { Stopped: false } || Runner.Reviewing || stopping) return;
-        bool blocked = paused || voicePaused || composerFocused;
-        inspection?.SetPaused(blocked);
-        if (blocked) commands.Pause();
-        else commands.Resume();
-        TraceVideoGate();
-    }
-
-    /// A prompt sent while sharing was paused resumes once the keys and buttons are up.
-    internal async Task ResumeWhenReleased()
-    {
-        for (int tries = 0; tries < 40 && paused && Live; tries++)
+        if (editorFocused == focused) return;
+        editorFocused = focused;
+        if (!Live || pattern || application.State.Connection is not ("connecting" or "ready")) return;
+        try
         {
-            if (!AnyInputHeld())
+            var control = application.UpdateControl(new(0, 0, focused ? Kind.Focus : Kind.Blur, 0));
+            UpdateGate(control);
+            if (control.Takeover != 0)
             {
-                ResumeControl();
-                return;
+                Runner.ResetDisplay();
+                annotations.Clear();
             }
-            await Task.Delay(50);
         }
+        catch (Exception error) { Stop(StopCause.ControlError, false, error.Message, failure: error); }
+    }
+
+    void UpdateGate(ApplicationCore.Control control)
+    {
+        if (commands is not { Stopped: false } || stopping) return;
+        var previous = submission;
+        long resume = previous.Control.Submit == 0 && control.Submit != 0 ? Stopwatch.GetTimestamp() : previous.Resume;
+        submission = new(control, resume);
+        inspection?.SetPaused(control.Submit == 0);
+        if (control.Submit == 0) commands.Pause();
+        else commands.Resume();
+        if (audioReady && previous.Control.Microphone != control.Microphone)
+            peer?.SetMicrophoneEnabled(control.Microphone != 0);
+        TraceVideoGate();
     }
 
     /// macOS `SessionController.clearPrompts`.
@@ -559,59 +554,6 @@ sealed partial class SessionController : IDisposable
         host.DisplaySelected(index);
         annotations.DisplayOrigin = Bounds.Location;
     }
-
-    internal void TogglePause()
-    {
-        try
-        {
-            if (!paused) PauseControl();
-            else if (Stopwatch.GetElapsedTime(pausedSince).TotalMilliseconds >= 350) ResumeControl();
-        }
-        catch (Exception error) { Stop(StopCause.ControlError, false, error.Message, failure: error); }
-    }
-
-    void PauseControl()
-    {
-        if (pattern || stopping || paused || commands == null) return;
-        Volatile.Write(ref paused, true);
-        TraceVideoGate();
-        pausedSince = Stopwatch.GetTimestamp();
-        host.PausePending();
-        switchTarget = null;
-        sourceLifetime?.Cancel();
-        Runner.ResetDisplay();
-        inspection?.SetPaused(true);
-        peer?.SetMicrophoneEnabled(false);
-        commands.Pause();
-        annotations.Clear();
-        // Video stops while paused, so the pending NACK lines go out now rather
-        // than before the next frame; the first frame after resuming closes them.
-        if (ready) nack.BeforeFrame(pausedSince, commands.HeldModifiers, line => PeerSend(Tagged(line)));
-        host.SharingPaused();
-    }
-
-    void ResumeControl()
-    {
-        if (!paused || !running || stopping || resumed == null || commands is not { Stopped: false } || !DisplayCurrent()) return;
-        if (AnyInputHeld())
-        {
-            host.SetStatus(UICore.Text("windows.releaseInput"));
-            return;
-        }
-        SelectDisplay(host.SelectedDisplay);
-        host.Collapse();
-        Interlocked.Exchange(ref lastFrame, 0);
-        videoStarted = Stopwatch.GetTimestamp();
-        Volatile.Write(ref paused, false);
-        UpdateGate();
-        resumed.TrySetResult();
-        host.SharingResumed();
-    }
-
-    [DllImport("user32.dll")]
-    static extern short GetAsyncKeyState(int key);
-
-    internal static bool AnyInputHeld() => Enumerable.Range(1, 254).Any(key => GetAsyncKeyState(key) < 0);
 
     /// macOS shows tasks in the menu and a notice when the history could not be read.
     internal void UpdateTasks()
@@ -702,7 +644,7 @@ sealed partial class SessionController : IDisposable
                     ? size : pattern ? frame : null,
                 PreviewChanged = Runner.Preview
             };
-            if (composerFocused) UpdateGate();
+            UpdateGate(application.UpdateControl(new(0, 0, editorFocused ? Kind.Focus : Kind.Blur, 0)));
             host.RefreshComposer();
             connection.Failed += Fail;
             connection.Message += json =>
@@ -713,6 +655,12 @@ sealed partial class SessionController : IDisposable
             };
             var token = shutdown.Token;
             await connection.StartAsync(test == null ? Signal : test.AnswerAsync, token).WaitAsync(token);
+            token.ThrowIfCancellationRequested();
+            if (voice && !pattern)
+            {
+                audioReady = true;
+                connection.SetMicrophoneEnabled(Control.Microphone != 0);
+            }
             await verified.Task.WaitAsync(TimeSpan.FromSeconds(12), token);
             token.ThrowIfCancellationRequested();
             videoStarted = Stopwatch.GetTimestamp();
@@ -730,7 +678,7 @@ sealed partial class SessionController : IDisposable
             latency?.Dispose();
             latency = null;
             if (hasConsole) Console.CancelKeyPress -= Cancel;
-            running = false;
+            audioReady = running = false;
             peer = null;
             if (!pattern && !exitOnStop)
             {
@@ -748,13 +696,6 @@ sealed partial class SessionController : IDisposable
     {
         while (!token.IsCancellationRequested)
         {
-            if (paused)
-            {
-                resumed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                host.PauseAvailable();
-                await resumed.Task.WaitAsync(token);
-                resumed = null;
-            }
             token.ThrowIfCancellationRequested();
             using var source = CancellationTokenSource.CreateLinkedTokenSource(token);
             sourceLifetime = source;
@@ -771,28 +712,27 @@ sealed partial class SessionController : IDisposable
                 {
                     FrameSkipped = latency == null ? null : latency.FrameSkipped
                 };
-            capture?.SetPaused(voicePaused || composerFocused);
+            capture?.SetPaused(submission.Control.Submit == 0);
             var resolution = frame;
             var cancellation = source.Token;
-            bool resumeMicrophone = !pattern && voice && taskSent && !voicePaused;
-            if (!pattern) host.PauseAvailable();
             // `view` is the SVIEW payload the helper composed with the frame; one display sends none (as macOS).
             bool Push(byte[] data, long stamp, byte[]? view)
             {
-                if (cancellation.IsCancellationRequested || Volatile.Read(ref paused) || voicePaused) return false;
+                var fence = submission;
+                if (cancellation.IsCancellationRequested || !fence.Control.Frame(stamp, fence.Resume)) return false;
                 long generation = commands!.FrameGeneration;
                 var time = RealtimeInspection.CaptureTime(stamp);
                 long submitted = (long)Stopwatch.GetElapsedTime(origin).TotalMicroseconds;
                 long displayed = (long)Stopwatch.GetElapsedTime(origin, stamp).TotalMicroseconds;
                 var timed = SessionCore.WithTiming(data, time.FixedPoint, submitted, displayed, view);
-                if (cancellation.IsCancellationRequested) return false;
+                if (cancellation.IsCancellationRequested || !ReferenceEquals(submission, fence)) return false;
                 // NACK lines for input the service has not seen go out before the frame that shows it.
                 RealtimeNack.Observation? observation;
                 try { observation = ready ? nack.BeforeFrame(stamp, heldModifiers, line => connection.Send(Tagged(line))) : null; }
                 catch (InvalidOperationException) { return false; } // channel closed; the lines repeat before the next frame
-                if (!connection.TryPush(timed, stamp)) return false;
+                if (!ReferenceEquals(submission, fence) || !connection.TryPush(timed, stamp)) return false;
                 latency?.Metrics.Pushed(Stopwatch.GetElapsedTime(stamp).TotalMilliseconds);
-                if (observation != null) nack.DidSubmit(observation, buttonsDown: Desktop.MousePressed);
+                if (observation != null) nack.DidSubmit(observation, buttonsDown: buttonsDown);
                 bool first = pattern && Interlocked.Exchange(ref lastFrame, stamp) == 0;
                 if (first || !pattern || loopback && !stats) Post(() =>
                 {
@@ -806,11 +746,6 @@ sealed partial class SessionController : IDisposable
                         if (first && !loopback) commands.StrictFrames = false;
                         if (commands.StrictFrames && !commands.RecordFrame(time.Milliseconds, resolution, generation)) return;
                     }
-                    if (resumeMicrophone && !voicePaused && !paused)
-                    {
-                        resumeMicrophone = false;
-                        connection.SetMicrophoneEnabled(true);
-                    }
                     if (first || !taskSent) StartTask();
                 });
                 return true;
@@ -822,9 +757,9 @@ sealed partial class SessionController : IDisposable
                     ? NativeVideo.RunAsync(capture, false, () => false, Push, cancellation, encoded)
                     : NativeVideo.RunAsync(resolution, true, () => blue, (data, stamp) => Push(data, stamp, null), cancellation, encoded),
                     cancellation);
-                if (!paused && switchTarget == null) return;
+                if (switchTarget == null) return;
             }
-            catch (OperationCanceledException) when ((paused || switchTarget != null) && !token.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (switchTarget != null && !token.IsCancellationRequested) { }
             finally
             {
                 capture?.Stop();

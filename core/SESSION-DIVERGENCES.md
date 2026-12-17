@@ -54,14 +54,14 @@ Lines below are from the previous implementation unless marked as this branch.
 | `held_modifiers` | Mac key codes mapped to names in Swift (`:40-56`) | names from `NativeCommands.HeldModifiers` | Host passes names; the key-code tables stay native |
 | Failed send | lines are not marked as sent and repeat on the next frame (`:92-95`) | same; the tracker marks boundaries sent only after a successful send | Host calls `sent` only after a successful send |
 
-Physical takeover behavior is shared through the Rust application `input`
-dispatch: it ends the active operation and returns `takeover`. Both hosts
+Physical takeover behavior is shared through `skydive_application_control`
+on the Rust application handle. Both hosts
 interrupt the current command batch, skip stale queued actions, release held
 input, clear inspection/pointer state, and keep video flowing so the pending
 NACK is sent before the next frame. Input capture and operating-system actions
 remain host-specific. Windows counts `WM_INPUT` with a device handle (physical
-input; the model's `SendInput` has none) and skips input while its control
-window has focus, as the macOS global monitor skips its own app. macOS counts
+input; the model's `SendInput` has none). Releases still reach the core while
+editing; the editor blocks frame and microphone submission. macOS counts
 every event without `RealtimeInput.marker`, so trackpad motion (`pointer`),
 clicks, taps and two-finger scrolls (`.scrollWheel`, `all`) count. A Windows
 precision touchpad's scrolls and taps reach apps without a device handle, like
@@ -75,5 +75,6 @@ button going down or up, or a tap (a still finger lifting within 300 ms) are
 count. What remains different: two-finger pinch and rotate and three- or
 four-finger swipes count on Windows (`all`), since HID reports cannot tell them
 from a two-finger scroll, while macOS does not monitor gesture events.
-Windows has no quiet-period setting (0), macOS reads
-`skydive.<category>QuietPeriodMilliseconds`.
+Both default to zero quiet time. macOS also reads the native preference
+`skydive.<category>QuietPeriodMilliseconds`. See the macOS baseline
+for the original timing and `APPLICATION.md` for the control ABI.

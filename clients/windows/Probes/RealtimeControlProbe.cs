@@ -17,16 +17,24 @@ sealed partial class Realtime
         session.SetupProbeDisplay();
         var bounds = session.Bounds;
         if (session.Voice || controls.displays.Enabled) throw new IOException("Unsafe initial state");
-        using var source = session.SetupProbePause();
-        if (!source.IsCancellationRequested || !session.Commands!.Paused || !controls.displays.Enabled)
-            throw new InvalidDataException("Explicit pause did not release capture");
-        session.ResetProbeDisplay();
         session.SetupProbeTask(connected: true);
         session.SetupProbeListening();
-        session.SetupProbeCommandSession();
-        bool takeover = session.SetupProbeInputEffect(RealtimeNack.Activity.Pointer);
-        if (!takeover || session.Paused || session.Commands is not { Paused: false })
-            throw new InvalidDataException($"Core takeover effect mismatch: result={takeover}, sessionPaused={session.Paused}, commandsPaused={session.Commands?.Paused}");
+        session.ResetProbeDisplay();
+        var takeover = session.PhysicalActivity(new(1, 0, ApplicationCore.ControlKind.KeyDown, 30));
+        if (takeover != "takeover" || session.Control.Allowed != 0 || session.Commands is not { Paused: false })
+            throw new InvalidDataException($"Core takeover effect mismatch: result={takeover}, commandsPaused={session.Commands?.Paused}");
+        session.SetComposerFocus(true);
+        session.PhysicalActivity(new(1, 0, ApplicationCore.ControlKind.KeyUp, 30));
+        if (session.Control.Allowed != 0) throw new InvalidDataException("Physical release overrode focus");
+        session.SetComposerFocus(false);
+        if (session.Control.Allowed == 0) throw new InvalidDataException("Lost physical release while focused");
+        if (!OwnWindow(controls.Handle) || OwnWindow(0)) throw new InvalidDataException("Control window ownership");
+        session.PhysicalActivity(new(1, 0, ApplicationCore.ControlKind.KeyDown, 30));
+        session.PhysicalActivity(new(2, 0, ApplicationCore.ControlKind.ButtonDown, 0));
+        controls.ReconcileReleased(true, false);
+        if (session.Control.Allowed != 0) throw new InvalidDataException("Desktop change released a held button");
+        controls.ReconcileReleased(true, true);
+        if (session.Control.Allowed == 0) throw new InvalidDataException("Desktop change left a stale hold");
         session.EndProbeSession();
         Console.WriteLine("PASS Rust takeover effect interrupts model input while video remains live");
         using var preview = new CommandPreviews(bounds);
@@ -61,7 +69,7 @@ sealed partial class Realtime
         canvas.Reset();
         if (!controls.BuildMenu() || MenuTitles(controls.menu.Items).Contains("Canvases"))
             throw new InvalidDataException("Stale canvas entry");
-        Console.WriteLine("PASS controls, pause, display reset, exclusion flags, preview, annotation overlay, canvas reopen and retention");
+        Console.WriteLine("PASS controls, takeover, display reset, exclusion flags, preview, annotation overlay, canvas reopen and retention");
         ProbeFlow(controls);
     }
 
@@ -109,7 +117,7 @@ sealed partial class Realtime
                 throw new InvalidDataException($"{state}: {action.Text} at {action.Bounds} after {previous.Text} at {previous.Bounds}");
             previous = action;
         }
-        foreach (var other in new Control[] { window.reconnect, window.pause, window.copyError, window.dismissNotice })
+        foreach (var other in new Control[] { window.reconnect, window.copyError, window.dismissNotice })
             if (!actions.Contains(other) && other.Visible) throw new InvalidDataException($"{state}: stray {other.Text}");
     }
 
@@ -196,14 +204,13 @@ sealed partial class Realtime
         CheckCross("working");
         // The draft the × kept: Send beside Stop.
         CheckCapsule(window, "working", ("send", 184), ("stop", 210));
-        // Pause is the sharing line's, in the notice row, not beside the capsule's controls.
         window.UpdateSharingStatus();
-        CheckNotice(window, "working", window.pause);
+        CheckNotice(window, "working");
         window.controller.SetupProbeVoice();
         window.UpdateComposer();
         CheckCapsule(window, "voice starting", ("progress", 192), ("cancelVoice", 210));
-        if (window.pauseShown || window.dismiss.Text != "Collapse · Skydive keeps running")
-            throw new InvalidDataException("Voice starting shows Pause, or a × that does not collapse");
+        if (window.dismiss.Text != "Collapse · Skydive keeps running")
+            throw new InvalidDataException("Voice starting shows a × that does not collapse");
         window.controller.EndProbeSession();
         window.controller.SetupProbeTask();
         window.UpdateComposer();
@@ -211,8 +218,10 @@ sealed partial class Realtime
         window.dismiss.PerformClick();
         if (!window.compact || !window.Live || window.controller.Cancellation.IsCancellationRequested || window.dismiss.Visible)
             throw new InvalidDataException("The × on a live composer stopped the session");
-        window.ShowWindow(false);
-        window.StopAndHide(StopCause.WindowClose);
+        window.PanelPressed(ApplicationCore.PanelIntent.Logo);
+        if (window.compact || !window.Visible || !window.Live || window.controller.Cancellation.IsCancellationRequested)
+            throw new InvalidDataException("The compact logo stopped the session");
+        window.TrayPressed();
         if (window.Visible || window.compact || !window.controller.Cancellation.IsCancellationRequested)
             throw new InvalidDataException("Stop left a hidden session");
         Console.WriteLine("PASS composer drag, region, work area bounds, hover × place and action, draft retention, collapse and stop");
@@ -402,8 +411,7 @@ sealed partial class Realtime
         session.SetupProbeTask();
         controls.UpdateComposer();
         Check(Shown(controls.share) && Shown(controls.stop) && !Shown(controls.speak) && controls.stop.Text == "Stop" &&
-            !Shown(controls.pause) && controls.pauseShown && controls.pause.Text == "Pause" &&
-            controls.Text == "OpenSkydive · Working", "Working composer: Pause belongs to the sharing line");
+            controls.Text == "OpenSkydive · Working", "Working composer");
         CheckCapsule(controls, "working with a task", ("send", 184), ("stop", 210));
         // The server's activity label is the compact label and title (macOS), never notice-row text.
         session.Info = new ApplicationCore.SessionInfo("Starting work", null);
@@ -411,20 +419,10 @@ sealed partial class Realtime
         Check(controls.Text == "OpenSkydive · Starting work" && !controls.status.Text.Contains("Starting work"),
             "Activity label leaked into the notice row: " + controls.status.Text);
         session.Info = null;
-        session.SetupProbePause(true);
-        controls.UpdateComposer();
-        // A text task paused: the capsule keeps Stop (the core has no ▶ without voice), so the notice row's
-        // Resume is the one Resume.
-        Check(controls.Text == "OpenSkydive · Paused" && controls.pause.Text == "Resume" && controls.pauseShown &&
-            !Shown(controls.resumeVoice), "Paused composer");
-        CheckCapsule(controls, "paused", ("send", 184), ("stop", 210));
-        controls.UpdateSharingStatus();
-        Check(controls.status.Text == UICore.Text("windows.paused"), "Manual sharing pause notice: " + controls.status.Text);
-        session.SetupProbePause(false);
         // A voice-only session: starting, listening, working, stopped (macOS suppressCommands).
         session.SetupProbeVoice();
         controls.UpdateComposer();
-        Check(Shown(controls.progress) && Shown(controls.cancelVoice) && !controls.pauseShown &&
+        Check(Shown(controls.progress) && Shown(controls.cancelVoice) &&
             controls.Text == "OpenSkydive · Starting", "Voice starting");
         CheckCapsule(controls, "voice starting", ("progress", 192), ("cancelVoice", 210));
         session.SetupProbeListening();
@@ -445,7 +443,8 @@ sealed partial class Realtime
         controls.SetComposerFocus(false, true, FormWindowState.Normal);
         Check(!session.Commands!.Paused, "Host activation is not text focus");
         controls.SetComposerFocus(true, true, FormWindowState.Normal);
-        Check(session.Commands!.Paused && !capture.Ordinary(new([1], time, true)), "Focused editor must block frames");
+        Check(session.Commands!.Paused && session.Control.Microphone == 0 && !session.VoicePaused &&
+            !capture.Ordinary(new([1], time, true)), "Focused editor must block media without pausing voice");
         controls.SetComposerFocus(true, true, FormWindowState.Minimized);
         Check(!session.Commands!.Paused && capture.TakeRefresh(), "Minimized editor retained focus");
         controls.SetComposerFocus(true, true, FormWindowState.Normal);
@@ -453,7 +452,7 @@ sealed partial class Realtime
         Check(!session.Commands!.Paused && capture.TakeRefresh(), "Hidden editor retained focus");
         controls.SetComposerFocus(true, true, FormWindowState.Normal);
         controls.SetComposerFocus(false, true, FormWindowState.Normal);
-        Check(!session.Commands!.Paused && capture.TakeRefresh(), "Editor blur did not resume");
+        Check(!session.Commands!.Paused && session.Control.Microphone != 0 && capture.TakeRefresh(), "Editor blur did not resume");
         session.StopPressed();
         controls.SetComposerFocus(true, true, FormWindowState.Normal);
         controls.SetComposerFocus(false, true, FormWindowState.Normal);
@@ -462,24 +461,20 @@ sealed partial class Realtime
         controls.UpdateSharingStatus();
         // One Resume for every pause: after a voice Stop it is the capsule's ▶ where macOS has it, and the notice
         // row says why without a second Resume.
-        Check(!Shown(controls.stop) && controls.Text == "OpenSkydive · Paused" && !controls.pauseShown &&
+        Check(!Shown(controls.stop) && controls.Text == "OpenSkydive · Paused" &&
             controls.resumeVoice.Text == "Resume voice control" && controls.status.Text == UICore.Text("windows.voicePaused"),
             "Voice stopped");
         CheckCapsule(controls, "voice stopped", ("waveform", 180), ("resumeVoice", 210));
-        session.SetupProbePause(true);
-        controls.UpdateComposer();
-        Check(Shown(controls.resumeVoice) && controls.resumeVoice.Text == "Resume" && !controls.pauseShown,
-            "A sharing pause in a voice session resumes from the capsule's ▶");
-        session.SetupProbePause(false);
         Check(!capture.Ordinary(new([1], time, true)) && submitted == 0, "Video submitted while voice paused");
-        session.SetupProbePause(true);
-        session.Resume();
-        Check(session.Paused && session.VoicePaused, "Resume let the voice go while sharing stayed paused");
-        session.ResumeVoice();
         controls.SetComposerFocus(true, true, FormWindowState.Normal);
+        session.Resume();
+        Check(!session.VoicePaused && !session.ProbeEditorFocused && !session.Commands!.Paused && session.Control.Microphone != 0,
+            "Resume did not collapse and release editor focus");
+        controls.LeaveCompact();
+        controls.SetComposerFocus(true, true, FormWindowState.Normal);
+        Check(session.Commands!.Paused && session.Control.Microphone == 0 && !capture.Ordinary(new([1], time, true)),
+            "Refocusing after voice resume did not block media");
         controls.SetComposerFocus(false, true, FormWindowState.Normal);
-        Check(session.Paused && session.Commands!.Paused && !capture.Ordinary(new([1], time, true)), "Voice resume or blur bypassed takeover");
-        session.SetupProbePause(false, updateGate: true);
         Check(!capture.Ordinary(new([1], time - 1, true)), "Pre-resume video submitted");
         time += System.Diagnostics.Stopwatch.Frequency / 30;
         Check(capture.Ordinary(new([1], time, true)) && submitted == 1, "Fresh video suppressed");
@@ -493,8 +488,8 @@ sealed partial class Realtime
         Check(session.Runner.PointerMoved(at, moved), "Missed user motion while model controlled pointer");
         session.Runner.ReleaseInput();
         Check(!session.Runner.PointerMoved(moved, null), "Retained pointer position after release");
-        Console.WriteLine("PASS editor focus, hide, minimize, independent pause and system pointer displacement");
-        Console.WriteLine("PASS stale display callback, voice video pause, independent takeover and fresh-frame resume");
+        Console.WriteLine("PASS editor focus, hide, minimize, microphone permission and system pointer displacement");
+        Console.WriteLine("PASS stale display callback, voice Stop, focus overlap and fresh-frame resume");
         session.EndProbeSession();
         // The voice coach beside the setup: the small capsule 73 left of the centre line, the tip bubble under it,
         // no hover ×.

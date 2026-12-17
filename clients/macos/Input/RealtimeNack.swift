@@ -8,10 +8,18 @@ import SkydiveCore
 /// is the same wrapper in C#.
 @MainActor
 final class RealtimeNack {
-    enum Activity: String, CaseIterable {
-        case pointer
+    enum Activity: UInt32, CaseIterable {
+        case pointer = 1
         case keyboard
         case click
+
+        var name: String {
+            switch self {
+            case .pointer: return "pointer"
+            case .keyboard: return "keyboard"
+            case .click: return "click"
+            }
+        }
 
         init?(_ type: NSEvent.EventType) {
             switch type {
@@ -68,11 +76,11 @@ final class RealtimeNack {
         return interval.isNumeric ? interval.value : nil
     }
 
-    func record(_ activity: Activity, at time: CMTime, quietPeriod: CMTime = .zero) {
-        guard quietPeriod.isNumeric, quietPeriod >= .zero, let at = nanoseconds(time) else { return }
-        let quiet = CMTimeConvertScale(quietPeriod, timescale: 1_000_000_000, method: .roundHalfAwayFromZero)
-        guard quiet.isNumeric else { return }
-        _ = try? call(["op": "record", "activity": activity.rawValue, "time": at, "quiet": quiet.value])
+    var active: Bool { skydive_nack_active(handle) }
+
+    func record(_ activity: Activity, at time: CMTime, quietMS: Double = 0) {
+        guard let at = nanoseconds(time) else { return }
+        skydive_nack_record(handle, activity.rawValue, at, Int64(clamping: skydive_control_quiet(quietMS)))
     }
 
     /// Sends pending NACK lines through `send`, then returns the observation
@@ -95,7 +103,7 @@ final class RealtimeNack {
     func didSubmit(_ observation: Observation, cleaningUp: Set<Activity> = [], buttonsDown: Bool = false) {
         guard observation.owner == ObjectIdentifier(self) else { return }
         _ = try? call(["op": "didSubmit", "observation": observation.core,
-                       "cleaningUp": cleaningUp.map(\.rawValue).sorted(), "buttonsDown": buttonsDown])
+                       "cleaningUp": cleaningUp.map(\.name).sorted(), "buttonsDown": buttonsDown])
     }
 
     private func call(_ request: [String: Any]) throws -> Any {

@@ -49,9 +49,27 @@ static void RunApplicationFixtures()
     Check(ApplicationCore.Endpoint("https://example.com/realtime/sd#fragment").Url == null);
     using var client = new ApplicationCore();
     client.Dispatch("start", new() { ["voice"] = true });
+    Check(client.UpdateControl().Microphone != 0);
     var opened = client.Dispatch("server", new() { ["expectedSessionId"] = "probe", ["event"] = JsonNode.Parse("""{"type":"session.created","session":{"id":"probe"}}""") });
     Check(opened.VoiceOn && !opened.VoiceStarting && opened.Effects.SequenceEqual([
         ApplicationCore.Effect.Bind, ApplicationCore.Effect.Observe, ApplicationCore.Effect.History, ApplicationCore.Effect.Ready]));
+    Check(ApplicationCore.Panel(ApplicationCore.PanelIntent.Tray, true, true, true, false) == ApplicationCore.PanelAction.DisconnectAndHide);
+    Check(ApplicationCore.Panel(ApplicationCore.PanelIntent.Logo, true, true, true, false) == ApplicationCore.PanelAction.Show);
+    Check(ApplicationCore.Panel(ApplicationCore.PanelIntent.Tray, true, false, true, true) == ApplicationCore.PanelAction.Collapse);
+    Check(ApplicationCore.Panel(ApplicationCore.PanelIntent.Tray, true, false, false, true) == ApplicationCore.PanelAction.Hide);
+    var initial = client.UpdateControl();
+    Check(client.Permits(initial.Revision) && initial.Frame(100, 100) && !initial.Frame(99, 100));
+    var focused = client.UpdateControl(new(0, 0, ApplicationCore.ControlKind.Focus, 0));
+    Check(!client.Permits(initial.Revision) && !focused.Frame(120, 100) && focused.Microphone == 0);
+    var resumed = client.UpdateControl(new(0, 0, ApplicationCore.ControlKind.Blur, 0));
+    Check(!client.Permits(initial.Revision) && client.Permits(resumed.Revision) && resumed.Microphone != 0);
+    client.UpdateControl(new(1, 0, ApplicationCore.ControlKind.KeyDown, 30, 40));
+    client.UpdateControl(new(2, 0, ApplicationCore.ControlKind.ButtonDown, 0, 41));
+    var keyboardClear = client.UpdateControl(new(0, 0, ApplicationCore.ControlKind.ReconcileKeyboard, 0, 42));
+    Check(keyboardClear.Allowed == 0 && keyboardClear.Record == 0);
+    var bothClear = client.UpdateControl(new(0, 0, ApplicationCore.ControlKind.ReconcileButtons, 0, 43));
+    Check(bothClear.Allowed != 0 && bothClear.Record == 0 && !client.Permits(resumed.Revision));
+    Check(client.UpdateControl(new(0, 0, ApplicationCore.ControlKind.ReconcileKeyboard, 0, 44)).Revision == bothClear.Revision);
     var first = client.Dispatch("execute", new() { ["kind"] = "computer.click" });
     Check(first is { Ignored: false, WaitForChange: true, Action: ApplicationCore.Action.Input });
     client.Dispatch("interrupt");
@@ -60,6 +78,8 @@ static void RunApplicationFixtures()
     var late = client.Dispatch("complete", new() { ["generation"] = first.Generation, ["operation"] = first.Operation });
     Check(late.Ignored && late.Operation == second.Operation && late.Review == "pending");
     client.Dispatch("disconnect");
+    Check(client.UpdateControl(new(0, 0, ApplicationCore.ControlKind.Switched, 0)) == default);
+    Check(client.UpdateControl() == default && !client.Permits(bothClear.Revision));
     client.Dispatch("start", new() { ["voice"] = false });
     var stale = client.Dispatch("server", new() { ["generation"] = first.Generation, ["event"] = JsonNode.Parse("""{"type":"session.closed"}""") });
     Check(stale.Ignored && stale.Effects.Length == 0 && stale.Connection == "connecting");
@@ -205,7 +225,7 @@ long At(double seconds) => origin + (long)Math.Round(seconds * Stopwatch.Frequen
 using (var nack = new RealtimeNack(origin))
 {
     var sent = new List<JsonObject>();
-    Check(nack.BeforeFrame(At(0.5), [], sent.Add) is not null && sent.Count == 0);
+    Check(nack.BeforeFrame(At(0.5), [], sent.Add) is null && sent.Count == 0);
     nack.Record(RealtimeNack.Activity.Pointer, At(1));
     nack.Record(RealtimeNack.Activity.Click, At(1.25), TimeSpan.FromSeconds(1));
     nack.Record(RealtimeNack.Activity.Keyboard, At(1.5));
@@ -288,13 +308,36 @@ Console.WriteLine("PASS session and NACK wrappers");
     }
     const nint Pad = 7, Gamepad = 8, PhysicalMouse = 9, PhysicalKeyboard = 10;
     var input = new RawInput(new FakeDevices(Pad));
-    RealtimeNack.Activity? Classify(byte[] raw, double seconds) => input.Classify(raw, header, At(seconds));
+    foreach (var kind in new[] { ApplicationCore.ControlKind.KeyDown, ApplicationCore.ControlKind.ButtonDown,
+        ApplicationCore.ControlKind.ClickPulse, ApplicationCore.ControlKind.Scroll, ApplicationCore.ControlKind.Move })
+        Check(!RawInput.Deliver(kind, true) && RawInput.Deliver(kind, false));
+    Check(RawInput.Deliver(ApplicationCore.ControlKind.KeyUp, true) && RawInput.Deliver(ApplicationCore.ControlKind.ButtonUp, true));
+    RealtimeNack.Activity? Classify(byte[] raw, double seconds)
+    {
+        var events = input.Classify(raw, header, At(seconds));
+        return events.IsEmpty ? null : RawInput.Activity(events[^1].Kind);
+    }
     RealtimeNack.Activity? Pad1(double seconds, params byte[][] reports) => Classify(Raw(RawInput.Hid, Pad, HidBody(reports)), seconds);
     const RealtimeNack.Activity Pointer = RealtimeNack.Activity.Pointer, Click = RealtimeNack.Activity.Click;
 
     Check(Classify(Raw(RawInput.Mouse, PhysicalMouse, MouseBody(0, 5)), 1) == Pointer);
+    Check(Classify(Raw(RawInput.Mouse, PhysicalMouse, MouseBody(0)), 1) == null);
     Check(Classify(Raw(RawInput.Mouse, PhysicalMouse, MouseBody(0x400)), 1) == Click);
     Check(Classify(Raw(RawInput.Keyboard, PhysicalKeyboard, new byte[16]), 1) == RealtimeNack.Activity.Keyboard);
+    var keyboard = new byte[16];
+    keyboard[0] = 30;
+    var press = input.Classify(Raw(RawInput.Keyboard, PhysicalKeyboard, keyboard), header, At(1))[0];
+    Check(press == new ApplicationCore.ControlEvent((ulong)PhysicalKeyboard, 0, ApplicationCore.ControlKind.KeyDown, 30));
+    keyboard[2] = 1;
+    Check(input.Classify(Raw(RawInput.Keyboard, PhysicalKeyboard, keyboard), header, At(1))[0] ==
+          (press with { Kind = ApplicationCore.ControlKind.KeyUp }));
+    var buttons = input.Classify(Raw(RawInput.Mouse, PhysicalMouse, MouseBody(0x406)), header, At(1));
+    Check(buttons.Length == 3 && buttons[0].Kind == ApplicationCore.ControlKind.ButtonUp && buttons[0].Code == 0 &&
+        buttons[1].Kind == ApplicationCore.ControlKind.ButtonDown && buttons[1].Code == 1 &&
+        buttons[2].Kind == ApplicationCore.ControlKind.Scroll);
+    var padButtons = input.Classify(Raw(RawInput.Hid, Pad, HidBody(Report(true), Report(false))), header, At(1));
+    Check(padButtons.Length == 2 && padButtons[0].Kind == ApplicationCore.ControlKind.ButtonDown &&
+        padButtons[1].Kind == ApplicationCore.ControlKind.ButtonUp);
     // Injected: the model's moves, clicks and wheels, and the touchpad's synthesized wheel and tap.
     Check(Classify(Raw(RawInput.Mouse, 0, MouseBody(0, 5)), 1) == null);
     Check(Classify(Raw(RawInput.Mouse, 0, MouseBody(0x400)), 1) == null);
@@ -361,7 +404,7 @@ sealed class FakeDevices(nint pad) : RawInput.IDevices
     public bool IsTouchpad(nint device) => device == pad;
     public RawInput.Touch? Read(nint device, byte[] report) =>
         device == pad && report.Length >= 3 && report[0] == 0x05 && report[2] <= 3
-            ? new([.. Enumerable.Range(0, report[2]).Select(i => new RawInput.Contact(report[3 + 3 * i], report[4 + 3 * i], report[5 + 3 * i]))],
+            ? new(Enumerable.Range(0, report[2]).Select(i => new RawInput.Contact(report[3 + 3 * i], report[4 + 3 * i], report[5 + 3 * i])).ToArray(),
                   report[1] != 0, Step: 4)
             : null;
 }

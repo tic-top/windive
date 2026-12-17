@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Kind = ApplicationCore.ControlKind;
 
 /// Which WM_INPUT is the user's, and as which NACK activity. macOS counts every input event without
 /// `RealtimeInput.marker` (OpenSkydiveApp.swift `registerShortcuts`): pointer motion, the trackpad's too,
@@ -24,11 +25,12 @@ sealed class RawInput(RawInput.IDevices devices)
 
     /// What one touchpad report says: the touching fingers it is confident about, its button, and the
     /// smallest move that counts (device units, about half a millimetre).
-    public readonly record struct Touch(Contact[] Contacts, bool Button, int Step);
+    public readonly record struct Touch(ReadOnlyMemory<Contact> Contacts, bool Button, int Step);
 
     public interface IDevices
     {
         bool IsTouchpad(nint device);
+        void Remove(nint device) { }
         /// The touch in one HID report of `device`, or null when the report is not a touch report.
         Touch? Read(nint device, byte[] report);
     }
@@ -40,6 +42,7 @@ sealed class RawInput(RawInput.IDevices devices)
     /// the most fingers and whether the button went down during it.
     sealed class State
     {
+        public byte[] Report = [];
         public readonly Dictionary<int, (int X, int Y)> Anchors = [];
         public int Fingers, Most;
         public bool Button, Moved, Pressed;
@@ -47,41 +50,69 @@ sealed class RawInput(RawInput.IDevices devices)
     }
 
     readonly Dictionary<nint, State> touches = [];
+    readonly List<ApplicationCore.ControlEvent> events = new(12);
 
-    /// The activity of the WM_INPUT in `raw` (RAWINPUT: the header of `headerSize` bytes, then the
-    /// device's data) received at Stopwatch `timestamp`; null when it is not physical user input.
-    public RealtimeNack.Activity? Classify(ReadOnlySpan<byte> raw, int headerSize, long timestamp)
+    internal static bool Deliver(Kind kind, bool ownWindow) =>
+        !ownWindow || kind is Kind.KeyUp or Kind.ButtonUp or Kind.DeviceRemoved;
+
+    internal void Remove(nint device)
     {
-        if (raw.Length < headerSize) return null;
+        touches.Remove(device);
+        devices.Remove(device);
+    }
+
+    internal static RealtimeNack.Activity Activity(Kind kind) => kind switch
+    {
+        Kind.Move => RealtimeNack.Activity.Pointer,
+        Kind.KeyDown or Kind.KeyUp or Kind.KeyboardPulse => RealtimeNack.Activity.Keyboard,
+        Kind.ButtonDown or Kind.ButtonUp or Kind.ClickPulse or Kind.Scroll => RealtimeNack.Activity.Click,
+        _ => throw new InvalidDataException("Unexpected input kind")
+    };
+
+    public ReadOnlySpan<ApplicationCore.ControlEvent> Classify(ReadOnlySpan<byte> raw, int headerSize, long timestamp)
+    {
+        events.Clear();
+        if (headerSize < 8 + IntPtr.Size || raw.Length < headerSize) return [];
         uint type = BitConverter.ToUInt32(raw);
         nint device = IntPtr.Size == 8 ? (nint)BitConverter.ToInt64(raw[8..]) : BitConverter.ToInt32(raw[8..]);
-        if (device == 0) return null;
+        if (device == 0) return [];
+        void Emit(Kind kind, uint code = 0) => events.Add(new((ulong)device, 0, kind, code));
         var body = raw[headerSize..];
         switch (type)
         {
-            case Keyboard:
-                return RealtimeNack.Activity.Keyboard;
-            // usButtonFlags: buttons and wheels are clicks; anything else moved the pointer.
+            case Keyboard when body.Length >= 16:
+                uint scan = BitConverter.ToUInt16(body), flags = BitConverter.ToUInt16(body[2..]);
+                uint key = BitConverter.ToUInt16(body[6..]);
+                if (key == 255 || scan == 255) break;
+                uint code = scan == 0 ? 0x10000 | key : scan | (flags & 6) << 8;
+                Emit(key == 0x13 ? Kind.KeyboardPulse : (flags & 1) == 0 ? Kind.KeyDown : Kind.KeyUp, code);
+                break;
             case Mouse when body.Length >= 6:
-                return BitConverter.ToUInt16(body[4..]) != 0 ? RealtimeNack.Activity.Click : RealtimeNack.Activity.Pointer;
+                int buttons = BitConverter.ToUInt16(body[4..]);
+                if (body.Length >= 20 && (BitConverter.ToInt64(body[12..]) != 0 || (body[0] & 1) != 0)) Emit(Kind.Move);
+                for (int index = 0; index < 10; index++)
+                    if ((buttons & (1 << index)) != 0)
+                        Emit((index & 1) == 0 ? Kind.ButtonDown : Kind.ButtonUp, (uint)(index / 2));
+                if ((buttons & 0xC00) != 0) Emit(Kind.Scroll, (uint)(buttons & 0xC00));
+                break;
             // RAWHID: dwSizeHid, dwCount, then dwCount reports.
             case Hid when body.Length >= 8 && devices.IsTouchpad(device):
                 int size = BitConverter.ToInt32(body), count = BitConverter.ToInt32(body[4..]);
-                if (size <= 0 || count <= 0 || (long)size * count > body.Length - 8) return null;
-                RealtimeNack.Activity? strongest = null;
+                if (size <= 0 || count <= 0 || (long)size * count > body.Length - 8) return [];
                 for (int i = 0; i < count; i++)
-                    if (Touched(device, body.Slice(8 + i * size, size).ToArray(), timestamp) is { } activity &&
-                        (strongest == null || activity == RealtimeNack.Activity.Click)) strongest = activity;
-                return strongest;
-            default:
-                return null;
+                    if (Touched(device, body.Slice(8 + i * size, size), timestamp) is { } activity)
+                        Emit(activity == RealtimeNack.Activity.Click ? Kind.ClickPulse : Kind.Move);
+                break;
         }
+        return CollectionsMarshal.AsSpan(events);
     }
 
-    RealtimeNack.Activity? Touched(nint device, byte[] report, long timestamp)
+    RealtimeNack.Activity? Touched(nint device, ReadOnlySpan<byte> report, long timestamp)
     {
-        if (devices.Read(device, report) is not { } touch) return null;
         if (!touches.TryGetValue(device, out var state)) touches[device] = state = new State();
+        if (state.Report.Length != report.Length) state.Report = new byte[report.Length];
+        report.CopyTo(state.Report);
+        if (devices.Read(device, state.Report) is not { } touch) return null;
         RealtimeNack.Activity? counted = null;
         void Count(RealtimeNack.Activity activity)
         {
@@ -91,7 +122,7 @@ sealed class RawInput(RawInput.IDevices devices)
         if (touch.Button != state.Button)
         {
             state.Pressed = true;
-            Count(RealtimeNack.Activity.Click);
+            events.Add(new((ulong)device, 0, touch.Button ? Kind.ButtonDown : Kind.ButtonUp, 0));
         }
         if (fingers > 0)
         {
@@ -105,7 +136,7 @@ sealed class RawInput(RawInput.IDevices devices)
             }
             else if (fingers != state.Fingers) Count(RealtimeNack.Activity.Click);
             state.Most = Math.Max(state.Most, fingers);
-            foreach (var contact in touch.Contacts)
+            foreach (var contact in touch.Contacts.Span)
             {
                 if (!state.Anchors.TryGetValue(contact.Id, out var anchor))
                     state.Anchors[contact.Id] = (contact.X, contact.Y);
@@ -116,8 +147,14 @@ sealed class RawInput(RawInput.IDevices devices)
                     Count(fingers > 1 ? RealtimeNack.Activity.Click : RealtimeNack.Activity.Pointer);
                 }
             }
-            foreach (int id in state.Anchors.Keys.Where(id => !touch.Contacts.Any(contact => contact.Id == id)).ToList())
-                state.Anchors.Remove(id);
+            if (state.Anchors.Count > fingers)
+                foreach (int id in state.Anchors.Keys)
+                {
+                    bool present = false;
+                    foreach (var contact in touch.Contacts.Span)
+                        if (contact.Id == id) { present = true; break; }
+                    if (!present) state.Anchors.Remove(id);
+                }
         }
         else if (state.Fingers > 0)
         {
@@ -158,17 +195,22 @@ sealed class RawInput(RawInput.IDevices devices)
     /// collections (0x0D/0x22) with Tip Switch (0x42) and Confidence (0x47), and its button (page 9).
     public sealed class SystemDevices : IDevices
     {
-        sealed record Pad(byte[] Preparsed, ushort[] Fingers, bool Confidence, int Step);
+        sealed record Pad(byte[] Preparsed, ushort[] Fingers, bool Confidence, int Step)
+        {
+            internal readonly ushort[] Usages = new ushort[16];
+            internal readonly Contact[] Contacts = new Contact[Fingers.Length];
+        }
 
         readonly Dictionary<nint, Pad?> pads = [];
 
         public bool IsTouchpad(nint device) => Find(device) != null;
+        public void Remove(nint device) => pads.Remove(device);
 
         public Touch? Read(nint device, byte[] report)
         {
             if (Find(device) is not { } pad) return null;
-            var usages = new ushort[16];
-            var contacts = new List<Contact>();
+            var usages = pad.Usages;
+            int count = 0;
             bool any = false;
             uint Value(ushort page, ushort link, ushort usage) =>
                 HidP_GetUsageValue(0, page, link, usage, out uint value, pad.Preparsed, report, (uint)report.Length) == Success ? value : 0;
@@ -180,13 +222,13 @@ sealed class RawInput(RawInput.IDevices devices)
                 var on = usages.AsSpan(0, (int)length);
                 // Tip Switch, and Confidence (not a palm); Contact Identifier, X and Y.
                 if (on.Contains((ushort)0x42) && (!pad.Confidence || on.Contains((ushort)0x47)))
-                    contacts.Add(new((int)Value(0x0D, link, 0x51), (int)Value(0x01, link, 0x30), (int)Value(0x01, link, 0x31)));
+                    pad.Contacts[count++] = new((int)Value(0x0D, link, 0x51), (int)Value(0x01, link, 0x30), (int)Value(0x01, link, 0x31));
             }
             if (!any) return null;
             uint buttons = (uint)usages.Length;
             bool button = HidP_GetUsages(0, 0x09, 0, usages, ref buttons, pad.Preparsed, report, (uint)report.Length) == Success &&
                           buttons > 0;
-            return new Touch([.. contacts], button, pad.Step);
+            return new Touch(pad.Contacts.AsMemory(0, count), button, pad.Step);
         }
 
         Pad? Find(nint device)

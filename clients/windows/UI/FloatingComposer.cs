@@ -23,7 +23,7 @@ sealed partial class Realtime
     /// Watches for the pointer leaving the capsule while the hover × shows.
     readonly System.Windows.Forms.Timer hoverWait = new() { Interval = 100 };
     readonly Font editorFont = new("Segoe UI", 9.75f), coachFont = new("Segoe UI", 7.125f);
-    bool outsidePending, trayFocused, hovering;
+    bool outsidePending, hovering;
     int outsideReleased;
     static Point? composerAnchor;
     CompactComposer? pill;
@@ -409,14 +409,14 @@ sealed partial class Realtime
         if (pill == null)
         {
             pill = new CompactComposer(probing);
-            pill.Expand.Click += (_, _) => ShowWindow();
+            pill.Expand.Click += (_, _) => PanelPressed(ApplicationCore.PanelIntent.Logo);
             pill.Stop.Click += (_, _) => controller.StopPressed();
             pill.Resume.Click += (_, _) => controller.Resume();
             pill.ContextMenuStrip = menu;
             pill.VisibleChanged += (_, _) => LayoutNoticeBubble();
             pill.Move += (_, _) => LayoutNoticeBubble();
         }
-        pill.Render(view, viewState.Paused, viewState.VoiceOn);
+        pill.Render(view, viewState.VoiceOn);
     }
 
     /// A rounded surface of the composer: the capsule, a bubble or the compact pill. Its own region keeps the

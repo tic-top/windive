@@ -18,6 +18,35 @@ sealed partial class Realtime : Form, ISessionHost
     static extern uint GetRawInputData(nint input, uint command, byte[] data, ref uint size, uint headerSize);
 
     [DllImport("user32.dll")]
+    static extern uint GetMessagePos();
+
+    [DllImport("user32.dll")]
+    static extern nint WindowFromPoint(Point point);
+
+    [DllImport("user32.dll")]
+    static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(nint window, out uint process);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    static extern int GetWindowStyle(nint window, int index);
+
+    delegate void DesktopSwitchHandler(nint hook, uint eventId, nint window, int objectId, int childId, uint thread, uint time);
+
+    [DllImport("user32.dll")]
+    static extern nint SetWinEventHook(uint first, uint last, nint module, DesktopSwitchHandler callback, uint process, uint thread, uint flags);
+
+    [DllImport("user32.dll")]
+    static extern bool UnhookWinEvent(nint hook);
+
+    [DllImport("wtsapi32.dll")]
+    static extern bool WTSRegisterSessionNotification(nint window, uint flags);
+
+    [DllImport("wtsapi32.dll")]
+    static extern bool WTSUnRegisterSessionNotification(nint window);
+
+    [DllImport("user32.dll")]
     static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
 
     [DllImport("user32.dll")]
@@ -32,6 +61,10 @@ sealed partial class Realtime : Form, ISessionHost
     }
     readonly byte[] rawInput = new byte[4096];
     readonly RawInput physical = new(new RawInput.SystemDevices());
+    DesktopSwitchHandler? desktopChanged;
+    nint desktopHook;
+    bool sessionNotifications;
+    bool reconcilePending;
     /// Start the session when the window first shows (a Send or Speak that needed a new window).
     readonly bool autoStart;
     /// The arguments of the window that replaces this one after a Send or Speak (`retry`).
@@ -166,6 +199,7 @@ sealed partial class Realtime : Form, ISessionHost
     ILatencyDisplay ISessionHost.OpenLatencyDisplay() => new LatencyMonitor();
     void ISessionHost.Post(Action action) => BeginInvoke(action);
     bool ISessionHost.HasFocus => ContainsFocus || NoticeFocused;
+    bool ISessionHost.OwnsPointer(Point position) => OwnWindow(WindowFromPoint(position));
     bool ISessionHost.InputMonitored => inputMonitored;
     bool ISessionHost.ApplySharingPolicy() => WindowCapturePolicy.Share(this) && ShareNotice();
     int ISessionHost.SelectedDisplay => displays.SelectedIndex;
@@ -188,30 +222,42 @@ sealed partial class Realtime : Form, ISessionHost
         displays.Enabled = false;
     }
 
-    void ISessionHost.PausePending()
-    {
-        pause.Enabled = false;
-        displays.Enabled = true;
-    }
-
-    void ISessionHost.PauseAvailable() => pause.Enabled = true;
-
-    void ISessionHost.SharingPaused()
-    {
-        UpdateSharingStatus();
-        if (compact && pill is { Visible: false } && !probing && pill.CanShow()) pill.Present(display);
-        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-    }
-
-    void ISessionHost.SharingResumed()
-    {
-        UpdateSharingStatus();
-    }
-
     void ISessionHost.Ended(bool exit)
     {
         if (exit) Close();
         else EndSession();
+    }
+
+    static bool OwnWindow(nint window) => window != 0 && GetWindowThreadProcessId(window, out uint process) != 0 &&
+        process == Environment.ProcessId && (GetWindowStyle(window, -20) & 0x20) == 0;
+
+    static bool OwnInput(RealtimeNack.Activity activity)
+    {
+        if (activity == RealtimeNack.Activity.Keyboard) return OwnWindow(GetForegroundWindow());
+        uint position = GetMessagePos();
+        return OwnWindow(WindowFromPoint(new Point((short)position, (short)(position >> 16))));
+    }
+
+    void ReconcileInput()
+    {
+        if (probing || controller.Pattern || !controller.Live) return;
+        reconcilePending = true;
+        if (!Desktop.OnInputDesktop()) return;
+        bool keyboardClear = !Desktop.KeyboardPressed();
+        bool buttonsClear = !Desktop.MousePressed;
+        if (!Desktop.OnInputDesktop()) return;
+        reconcilePending = !keyboardClear || !buttonsClear;
+        ReconcileReleased(keyboardClear, buttonsClear);
+    }
+
+    void ReconcileReleased(bool keyboardClear, bool buttonsClear)
+    {
+        if (keyboardClear)
+        {
+            escapeDown = false;
+            controller.PhysicalActivity(new(0, 0, ApplicationCore.ControlKind.ReconcileKeyboard, 0));
+        }
+        if (buttonsClear) controller.PhysicalActivity(new(0, 0, ApplicationCore.ControlKind.ReconcileButtons, 0));
     }
 
     protected override void WndProc(ref Message message)
@@ -219,18 +265,29 @@ sealed partial class Realtime : Form, ISessionHost
         if (message.Msg == 0x0312 && message.WParam == StopHotKey) StopAndHide(StopCause.StopShortcut);
         if (message.Msg == 0x0312 && message.WParam == OpenHotKey) ShortcutPressed();
         if (message.Msg == 0x001C) AppActivated(message.WParam != 0); // WM_ACTIVATEAPP
-        if (message.Msg == 0x00FF && PhysicalInput(message.LParam) is { } activity)
+        if ((message.Msg == 0x001C && message.WParam != 0 || message.Msg == 0x02B1 && message.WParam == 8) &&
+            !probing && !controller.Pattern && controller.Live) BeginInvoke(ReconcileInput);
+        if (message.Msg == 0x00FE && message.WParam == 2)
         {
-            string outcome;
-            if (activity == RealtimeNack.Activity.Keyboard && IsEscape(out bool press))
-            {
-                outcome = "escape";
-                if (press) HandleEscape();
-            }
-            else outcome = controller.PhysicalActivity(activity);
-            TraceInput(activity, outcome);
+            physical.Remove(message.LParam);
+            rawDevices.Remove(message.LParam);
+            controller.PhysicalActivity(new((ulong)message.LParam, 0, ApplicationCore.ControlKind.DeviceRemoved, 0));
         }
-        else if (message.Msg == 0x00FF) TraceInput(null, null);
+        if (message.Msg == 0x00FF)
+        {
+            var events = PhysicalInput(message.LParam);
+            if (events.IsEmpty) TraceInput(null, null);
+            foreach (var input in events)
+            {
+                var activity = RawInput.Activity(input.Kind);
+                var outcome = RawInput.Deliver(input.Kind, OwnInput(activity))
+                    ? controller.PhysicalActivity(input) : "ignored:control_window";
+                if (activity == RealtimeNack.Activity.Keyboard && IsEscape(out bool press) && press) HandleEscape();
+                if (reconcilePending && input.Kind is ApplicationCore.ControlKind.KeyUp or ApplicationCore.ControlKind.ButtonUp)
+                    BeginInvoke(ReconcileInput);
+                TraceInput(activity, outcome);
+            }
+        }
         base.WndProc(ref message);
     }
 
@@ -322,12 +379,12 @@ sealed partial class Realtime : Form, ISessionHost
 
     /// The NACK activity of a WM_INPUT from a physical device (`RawInput`): injected input (SendInput,
     /// so the model's own actions) has no device handle; touchpad contacts count by their HID reports.
-    RealtimeNack.Activity? PhysicalInput(nint input)
+    ReadOnlySpan<ApplicationCore.ControlEvent> PhysicalInput(nint input)
     {
         const uint Input = 0x10000003;
         uint headerSize = (uint)(8 + 2 * IntPtr.Size), size = (uint)rawInput.Length;
         rawHeader = 0;
-        if (GetRawInputData(input, Input, rawInput, ref size, headerSize) is 0 or uint.MaxValue) return null;
+        if (GetRawInputData(input, Input, rawInput, ref size, headerSize) is 0 or uint.MaxValue) return [];
         rawHeader = headerSize;
         return physical.Classify(rawInput.AsSpan(0, (int)size), (int)headerSize, Stopwatch.GetTimestamp());
     }

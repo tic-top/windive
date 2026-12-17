@@ -15,6 +15,7 @@ interface ISessionHost
     ILatencyDisplay OpenLatencyDisplay();
     void Post(Action action);
     bool HasFocus { get; }
+    bool OwnsPointer(Point position);
     bool InputMonitored { get; }
     bool ApplySharingPolicy();
     int SelectedDisplay { get; }
@@ -26,10 +27,6 @@ interface ISessionHost
     void Collapse();
     void Expand();
     void PromptSent(string text);
-    void PausePending();
-    void PauseAvailable();
-    void SharingPaused();
-    void SharingResumed();
     void Ended(bool exit);
     void ProtectControls(string? type, Point point, bool dragging);
     void Preview(IReadOnlyList<CommandCore.Mark>? marks);

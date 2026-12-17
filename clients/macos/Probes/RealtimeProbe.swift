@@ -69,12 +69,28 @@ enum RealtimeProbe {
         do { try await cancelled.value; throw failure } catch is CancellationError {}
         guard events.count == count else { throw failure }
         var gate = FrameSubmissionFence()
-        gate.composerFocused = true
+        let application = try SessionProbe.voiceControl()
+        let revision = application.control.revision
+        guard application.permits(revision) else { throw failure }
+        gate.control = application.updateControl(.focus)
         guard !gate.admit(.zero) else { throw failure }
-        gate.composerFocused = false
-        gate.stopped = true
+        _ = try application.dispatch("stop")
+        gate.control = application.updateControl(.blur)
         guard !gate.admit(.zero) else { throw failure }
-        gate.stopped = false
+        _ = try application.dispatch("resume")
+        gate.control = application.control
+        guard !application.permits(revision), application.permits(gate.control.revision) else { throw failure }
+        input.sleeper = { _ in
+            application.updateControl(.keyDown, code: 12)
+            application.updateControl(.keyUp, code: 12)
+        }
+        guard let wait = RealtimeCommand(["op": "ready", "command_id": "wait",
+                                          "command": ["type": "computer.sleep", "ms": 100]]) else { throw failure }
+        do {
+            try await input.perform(wait, in: frame, application: application)
+            throw failure
+        } catch is CancellationError {}
+        guard application.control.allowed == 1 else { throw failure }
         guard gate.admit(.zero), !gate.admit(.zero) else { throw failure }
         gate.displayCutoff = CMTime(value: 1, timescale: 2)
         guard !gate.admit(CMTime(value: 500, timescale: 1000)),

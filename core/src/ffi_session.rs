@@ -18,6 +18,12 @@ pub struct Poisonable<T> {
     poisoned: bool,
 }
 
+impl<T> Poisonable<T> {
+    pub(crate) fn live(&mut self) -> Option<&mut T> {
+        (!self.poisoned).then_some(&mut self.value)
+    }
+}
+
 impl<T: Default> Default for Poisonable<T> {
     fn default() -> Self {
         Self { value: T::default(), poisoned: false }

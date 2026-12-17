@@ -18,6 +18,7 @@ pub mod ffi;
 pub mod ffi_annotations;
 pub mod ffi_application;
 pub mod ffi_commands;
+mod ffi_control;
 pub mod ffi_display;
 pub mod ffi_frame;
 pub mod ffi_inspection;

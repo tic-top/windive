@@ -102,6 +102,12 @@ pub fn seconds(nanoseconds: i64) -> String {
 }
 
 impl Nack {
+    pub(crate) fn active(&self) -> bool {
+        self.boundaries.iter().zip(self.acknowledged).any(|(boundary, sent)| {
+            boundary.is_some_and(|item| item.began.is_some() || sent.is_none_or(|time| time < item.latest))
+        })
+    }
+
     pub fn new() -> Self {
         Self { session: 1, revision: 0, boundaries: [None; 3], acknowledged: [None; 3] }
     }

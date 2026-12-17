@@ -30,8 +30,6 @@ sealed partial class Realtime
     /// as logical pixels here, so both sides compare at one scale (`tools/ui-compare.mjs`).
     static readonly Size ExpandedCanvas = new(509, 116), CompactCanvas = new(509, 154);
 
-    /// Every composer state `RunSnapshots` writes: the macOS names (clients/macos/Probes/UISnapshots.swift) except
-    /// `composer-idle-dark` (Windows has no dark variant), then the Windows-only takeover pause.
     internal static readonly string[] ComposerStates =
     [
         "composer-idle", "composer-hover", "composer-typing", "composer-working", "composer-hover-working",
@@ -106,18 +104,18 @@ sealed partial class Realtime
                 composer.UpdateSharingStatus();
             }, "OpenSkydive · Working");
             Shot("composer-hover-working", () => { }, "OpenSkydive · Working", hover: true);
-            // Windows only: the user's own input paused the session (`windows.paused.takeover` and Resume).
             Shot("composer-takeover", () =>
             {
-                session.SetupProbePause(true);
+                session.SetupProbeListening();
+                session.SubmitProbeTask();
+                session.PhysicalActivity(new(1, 0, ApplicationCore.ControlKind.Move, 0));
                 composer.UpdateSharingStatus();
-            }, "OpenSkydive · Paused");
+            }, "OpenSkydive · Working");
 
             // The compact form (orb and pill), on its own. It shows only while the composer is collapsed.
             var compact = Collapse();
             CompactShot("composer-takeover-compact");
-            if (!compact.Resume.Visible) throw new InvalidDataException("Missing resume");
-            session.SetupProbePause(false);
+            if (compact.Resume.Visible || !compact.Stop.Visible) throw new InvalidDataException("Takeover paused the session");
             composer.UpdateSharingStatus();
             CompactShot("composer-compact");
             if (!compact.Stop.Visible || compact.Resume.Visible) throw new InvalidDataException("Missing stop");

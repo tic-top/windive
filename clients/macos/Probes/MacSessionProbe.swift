@@ -9,6 +9,7 @@ extension RealtimeProbe {
         try RealtimeSessionInfo.probe()
         try RealtimeNack.probe()
         try CommandCore.probe()
+        try SessionProbe.probeControl()
         try SessionProbe.probeLifecycle()
         try checkEvents()
         print("PASS startup buffer, receipts, batches, previews, cancellation and safety outcomes")

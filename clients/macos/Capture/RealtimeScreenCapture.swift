@@ -1,18 +1,24 @@
 import AppKit
 import ScreenCaptureKit
 import CoreImage
+import SkydiveCore
 
 struct FrameSubmissionFence {
     var earliest = CMTime.invalid
     var displayCutoff = CMTime.invalid
-    var stopped = false
-    var composerFocused = false
+    var control: SkydiveControl = {
+        var value = SkydiveControl()
+        value.submit = 1
+        return value
+    }()
     private(set) var latest = CMTime.invalid
     private var previous = CMTime.invalid
 
-    private func active(_ captured: CMTime) -> Bool {
-        !stopped && !composerFocused && captured.isNumeric &&
-            (!earliest.isValid || captured >= earliest)
+    func active(_ captured: CMTime) -> Bool {
+        guard captured.isNumeric else { return false }
+        var snapshot = control
+        let comparison = earliest.isValid ? CMTimeCompare(captured, earliest) : 0
+        return skydive_control_frame(&snapshot, Int64(comparison), 0)
     }
 
     mutating func receive(_ captured: CMTime, strict: Bool) -> Bool {
@@ -86,19 +92,20 @@ final class RealtimeScreenCapture: NSObject {
         self.options = peer == nil ? .init() : options
     }
 
-    func recordInput(_ type: NSEvent.EventType, at time: CMTime, quietPeriod: CMTime) {
-        guard peer != nil, let activity = RealtimeNack.Activity(type) else { return }
+    func recordInput(_ activity: RealtimeNack.Activity, at time: CMTime, quietMS: Double) {
+        guard peer != nil else { return }
         if time.isNumeric, !submission.displayCutoff.isNumeric || time > submission.displayCutoff {
             submission.displayCutoff = time
         }
-        nack.record(activity, at: time, quietPeriod: quietPeriod)
+        nack.record(activity, at: time, quietMS: quietMS)
     }
 
     private func sendFrame(_ output: CVPixelBuffer, at time: CMTime, timestamp: Int64,
                            via peer: SkydiveRealtimePeer, detail: RealtimeInspection? = nil) throws {
-        let observation = try nack.beforeFrame(capturedAt: time, heldKeyCodes: heldKeyCodes?(), send: peer.send)
+        let observation = nack.active ? try nack.beforeFrame(capturedAt: time, heldKeyCodes: heldKeyCodes?(), send: peer.send) : nil
         let token = inspectionID
         let generation = callbackGeneration
+        let revision = submission.control.revision
         let size = CGSize(width: CVPixelBufferGetWidth(output), height: CVPixelBufferGetHeight(output))
         if let detail {
             let stamp = RealtimeInspection.captureNTP(timestampNS: timestamp)
@@ -109,7 +116,7 @@ final class RealtimeScreenCapture: NSObject {
         }
         peer.pushVideo(output, timestampNS: timestamp) { [weak self, weak stream] stamp in
             guard let self, let stream, self.stream === stream, self.callbackGeneration == generation,
-                  self.inputGeometry != nil else { return }
+                  self.submission.control.revision == revision, self.inputGeometry != nil else { return }
             if let token {
                 guard self.inspectionID == token, self.detailStamp == stamp else { return }
                 self.onDetailEncoded?(stamp, size)
@@ -117,7 +124,7 @@ final class RealtimeScreenCapture: NSObject {
                 self.onVideoEncoded?(stamp)
             }
         }
-        if let observation { nack.didSubmit(observation, buttonsDown: testWindow == nil && NSEvent.pressedMouseButtons != 0) }
+        if let observation { nack.didSubmit(observation, buttonsDown: submission.control.buttons_down != 0) }
     }
 
     private var displaysCurrent: Bool {
@@ -133,9 +140,8 @@ final class RealtimeScreenCapture: NSObject {
     }
 
     var inputGeometry: ScreenGeometry? {
-        guard stream != nil, !submission.stopped, !submission.composerFocused,
-              displaysCurrent, peer == nil || (submitted.isNumeric &&
-                (!submission.earliest.isNumeric || submitted >= submission.earliest)) else { return nil }
+        guard stream != nil, submission.control.submit != 0, displaysCurrent,
+              peer == nil || submission.active(submitted) else { return nil }
         return geometry
     }
 
@@ -145,21 +151,20 @@ final class RealtimeScreenCapture: NSObject {
         return (0..<frame.width).contains(x) && (0..<frame.height).contains(y) ? .desktop : .invalid
     }
 
-    func updateSubmission(stopped: Bool, focused: Bool) {
-        if stopped || focused {
+    func updateSubmission(_ control: SkydiveControl) {
+        let previous = submission.control
+        submission.control = control
+        guard previous.submit != control.submit else { return }
+        if control.submit == 0 {
             callbackGeneration &+= 1
             cancelResume()
             clearDeferredFrame()
             stopThumbnails()
-        }
-        let resuming = (submission.stopped || submission.composerFocused) && !stopped && !focused
-        if resuming {
+        } else {
             submission.earliest = CMClockGetTime(CMClockGetHostTimeClock())
             cadence.reset()
+            if composition != nil { Task { [weak self] in await self?.startThumbnails() } }
         }
-        submission.stopped = stopped
-        submission.composerFocused = focused
-        if resuming, composition != nil { Task { [weak self] in await self?.startThumbnails() } }
     }
 
     private func clearDeferredFrame() {
@@ -413,7 +418,7 @@ final class RealtimeScreenCapture: NSObject {
         epoch = UUID()
         clearDeferredFrame()
         sources.removeAll()
-        submission = FrameSubmissionFence(stopped: submission.stopped, composerFocused: submission.composerFocused)
+        submission = FrameSubmissionFence(control: submission.control)
         submitted = .invalid
         geometry = nil
     }
@@ -581,7 +586,7 @@ final class RealtimeScreenCapture: NSObject {
 
     private func startThumbnails() async {
         guard thumbnailTask == nil, let composition, stream != nil,
-              !submission.stopped, !submission.composerFocused else { return }
+              submission.control.submit != 0 else { return }
         let secondary = sources.filter { $0.id != displayID }
         let showsCursor = showsSystemCursor
         let first = Task { await Self.refreshThumbnails(secondary, in: composition, showsCursor: showsCursor) }
@@ -625,7 +630,7 @@ final class RealtimeScreenCapture: NSObject {
         detailStamp = nil
         clearDeferredFrame()
         stopThumbnails()
-        submission.stopped = true
+        submission.control.submit = 0
         latestPixels = nil
         geometry = nil
         listener?.finish()
