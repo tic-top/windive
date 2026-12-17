@@ -8,7 +8,7 @@
 
 | Windows | macOS |
 | :---: | :---: |
-| ![Windows 浮条，可选屏幕、输入任务或开启语音](docs/ui-snapshots/windows/composer-typing.png) | ![macOS 浮条，已输入文字任务](docs/ui-snapshots/macos/composer-typing.png) |
+| ![Windows 浮条中已输入任务，右侧是发送和麦克风按钮](docs/ui-snapshots/windows/composer-typing.png) | ![macOS 浮条，已输入文字任务](docs/ui-snapshots/macos/composer-typing.png) |
 
 > [!IMPORTANT]
 > Windive 是独立社区项目，与 OpenAI 无隶属关系，也未获其背书。默认服务使用未公开的接口，可能变更或停用。能登录不代表有服务权限，使用时请遵守服务提供方的条款。

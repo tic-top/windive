@@ -8,7 +8,7 @@ Give your Windows PC or Mac a task by voice or text. Windive streams the display
 
 | Windows | macOS |
 | :---: | :---: |
-| ![Windows task bar with display selection and voice controls](docs/ui-snapshots/windows/composer-typing.png) | ![macOS task bar with a typed request](docs/ui-snapshots/macos/composer-typing.png) |
+| ![Windows floating bar with a typed task, Send and microphone buttons](docs/ui-snapshots/windows/composer-typing.png) | ![macOS task bar with a typed request](docs/ui-snapshots/macos/composer-typing.png) |
 
 > [!IMPORTANT]
 > Windive is an independent community project, not affiliated with or endorsed by OpenAI. The default service uses a non-public interface that may change or stop working. Signing in does not guarantee access. Follow your service provider’s terms.

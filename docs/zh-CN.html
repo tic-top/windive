@@ -77,24 +77,24 @@
     <section id="platforms" class="card wide">
       <div class="label">02 &nbsp; / &nbsp; 双端界面</div>
       <h2>在两个系统上完成同一个任务。</h2>
-      <p>从初次设置到操作确认，对比两端原生客户端的界面。</p>
+      <p>输入任务，或点麦克风直接说。任务开始后，浮条会收起，显示执行状态和停止按钮。</p>
       <div class="options" role="group" aria-label="选择界面">
-        <button aria-pressed="true" aria-controls="shot-setup">设置</button>
-        <button aria-pressed="false" aria-controls="shot-ask">提问</button>
+        <button aria-pressed="false" aria-controls="shot-setup">设置</button>
+        <button aria-pressed="true" aria-controls="shot-ask">提问</button>
         <button aria-pressed="false" aria-controls="shot-working">执行</button>
         <button aria-pressed="false" aria-controls="shot-confirm">确认</button>
       </div>
-      <div class="shots" id="shot-setup">
+      <div class="shots" id="shot-setup" hidden>
         <figure><figcaption>macOS</figcaption><div><img src="img/macos-setup-shortcut.jpg" width="640" height="640" alt="macOS 设置：按 Control 和空格键打开 Skydive"></div></figure>
         <figure><figcaption>Windows</figcaption><div><img src="ui-snapshots/windows/setup-shortcut.png" width="904" height="947" alt="Windows 设置：按 Ctrl、Alt 和空格键打开 Skydive"></div></figure>
       </div>
-      <div class="shots" id="shot-ask" hidden>
-        <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/composer-typing.png" loading="lazy" width="1018" height="232" alt="macOS 输入框中已填入任务"></div></figure>
-        <figure><figcaption>Windows</figcaption><div><img src="ui-snapshots/windows/composer-typing.png" loading="lazy" width="1144" height="347" alt="Windows 控制窗显示任务文字、显示器选项、发送和语音按钮"></div></figure>
+      <div class="shots" id="shot-ask">
+        <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/composer-typing.png" width="1018" height="232" alt="macOS 输入框中已填入任务"></div></figure>
+        <figure><figcaption>Windows</figcaption><div><img class="task-bar" src="ui-snapshots/windows/composer-typing.png" width="684" height="120" alt="Windows 浮条中已输入日历任务，右侧是发送和麦克风按钮，下方是屏幕共享提示"></div></figure>
       </div>
       <div class="shots" id="shot-working" hidden>
         <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/composer-working.png" loading="lazy" width="1018" height="308" alt="macOS 浮条收起，显示执行状态和停止按钮"></div></figure>
-        <figure><figcaption>Windows</figcaption><div><img src="ui-snapshots/windows/composer-working.png" loading="lazy" width="1144" height="347" alt="Windows 正在共享显示器 1，连按两次 Esc 可停止"></div></figure>
+        <figure><figcaption>Windows</figcaption><div><img class="compact-bar" src="ui-snapshots/windows/composer-compact.png" loading="lazy" width="205" height="57" alt="Windows 浮条收起，显示执行状态和停止按钮"></div></figure>
       </div>
       <div class="shots" id="shot-confirm" hidden>
         <figure><figcaption>macOS</figcaption><div><img src="ui-snapshots/macos/confirmation.png" loading="lazy" width="816" height="468" alt="macOS 操作确认：是否允许本次发送消息？"></div></figure>

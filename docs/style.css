@@ -67,6 +67,8 @@ kbd{display:inline-block;font:600 .82em/1.5 var(--mono);color:var(--ink);backgro
 .shots figcaption{font:600 12px/1.6 var(--mono);letter-spacing:1.3px;color:var(--blue);text-transform:uppercase;margin-bottom:10px}
 .shots figure div{flex:1;display:grid;place-items:center;background:var(--shot);border:1px solid var(--line);border-radius:20px;padding:clamp(14px,2.4vw,32px)}
 .shots img{display:block;max-width:100%;height:auto;max-height:460px;width:auto;border-radius:10px;box-shadow:0 12px 34px #0c214224}
+.shots .task-bar{border-radius:4.2% / 24%}
+.shots .compact-bar{border-radius:999px}
 .features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px;margin-top:10px}
 .features div{padding:22px 0;border-top:1px solid var(--line)}
 .features p{font-size:15px}
