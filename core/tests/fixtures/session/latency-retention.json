@@ -1,0 +1,11 @@
+{
+  "name": "Local latency log retention",
+  "source": "Windows latency monitor policy",
+  "steps": [
+    {"handle":null,"request":{"op":"pruneLatencyLogs","nowMs":604800001,"logs":[]},"response":{"ok":[]}},
+    {"handle":null,"request":{"op":"pruneLatencyLogs","nowMs":604800001,"logs":[{"modifiedMs":1,"bytes":1},{"modifiedMs":0,"bytes":1},{"modifiedMs":604800002,"bytes":104857599}]},"response":{"ok":[1]}},
+    {"handle":null,"request":{"op":"pruneLatencyLogs","nowMs":100,"logs":[{"modifiedMs":99,"bytes":52428800},{"modifiedMs":98,"bytes":1},{"modifiedMs":100,"bytes":52428800},{"modifiedMs":50,"bytes":2}]},"response":{"ok":[3,1]}},
+    {"handle":null,"request":{"op":"pruneLatencyLogs","nowMs":100,"logs":[{"modifiedMs":90,"bytes":104857600},{"modifiedMs":99,"bytes":104857601}]},"response":{"ok":[1]}},
+    {"handle":null,"request":{"op":"pruneLatencyLogs","nowMs":100,"logs":[{"modifiedMs":99,"bytes":-1}]},"response":{"error":"badRequest","message":"invalid bytes"}}
+  ]
+}

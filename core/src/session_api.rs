@@ -83,11 +83,36 @@ fn offer_request(request: &Value) -> Result<Value, Value> {
     })
 }
 
+fn prune_latency_logs(request: &Value) -> Result<Value, Value> {
+    const WEEK_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+    let mut available: u64 = 100 * 1024 * 1024;
+    let now = request["nowMs"].as_u64().ok_or_else(|| bad("invalid nowMs"))?;
+    let logs = request["logs"].as_array().ok_or_else(|| bad("invalid logs"))?;
+    let mut entries = Vec::with_capacity(logs.len());
+    for (index, log) in logs.iter().enumerate() {
+        let modified = log["modifiedMs"].as_u64().ok_or_else(|| bad("invalid modifiedMs"))?;
+        let bytes = log["bytes"].as_u64().ok_or_else(|| bad("invalid bytes"))?;
+        entries.push((modified, index, bytes));
+    }
+    entries.sort_unstable();
+    let mut remove = Vec::new();
+    for (modified, index, bytes) in entries.into_iter().rev() {
+        if now.saturating_sub(modified) > WEEK_MS || bytes > available {
+            remove.push(index);
+        } else {
+            available -= bytes;
+        }
+    }
+    remove.reverse();
+    Ok(json!({"ok": remove}))
+}
+
 /// One session request. `handle` is `None` for the stateless ops.
 pub fn session_call(handle: Option<&mut SessionInfo>, request: &Value) -> Value {
     let op = request.get("op").and_then(Value::as_str).unwrap_or("");
     let Some(info) = handle else {
         return match op {
+            "pruneLatencyLogs" => prune_latency_logs(request).unwrap_or_else(|error| error),
             "offer" => offer_request(request).unwrap_or_else(|error| error),
             "totals" => json!({"ok": Totals::parse(request.get("value")).map(Totals::to_json)}),
             "login" => match (request["authMethod"].as_str(), request["authToken"].as_str()) {

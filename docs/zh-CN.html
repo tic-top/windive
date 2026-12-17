@@ -20,7 +20,7 @@
     <symbol id="wing" viewBox="0 0 44 36">
       <path fill="currentColor" d="M0 5h15L25 26 17 34ZM19 5h8l3 8-4 8ZM31 5h13L32 16Z"/>
     </symbol>
-    <symbol id="download" viewBox="0 0 24 24">
+    <symbol id="download-icon" viewBox="0 0 24 24">
       <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>
     </symbol>
     <symbol id="github" viewBox="0 0 16 16">
@@ -110,7 +110,7 @@
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="#download" id="hero-download">
-            <svg><use href="#download"/></svg>
+            <svg><use href="#download-icon"/></svg>
             <span id="hero-download-label">下载 Windive</span>
           </a>
           <a class="btn btn-secondary" href="https://github.com/tic-top/windive">
@@ -269,14 +269,14 @@
           <ul class="dl-specs">
             <li>支持硬件 H.264 编码，无法启动时自动回退系统软件 H.264，不要求独立显卡</li>
             <li>可拖动悬浮任务条、紧凑执行状态栏，以及验签的应用内自动更新</li>
-            <li>Windows on Arm 依赖 Windows 11 x64 模拟运行（骁龙设备尚未实测）</li>
+            <li>已在骁龙电脑上实测（通过 Windows 11 模拟运行 x64 版）</li>
           </ul>
           <div class="dl-actions">
-            <a class="btn btn-primary" id="dl-win" href="https://github.com/tic-top/windive/releases/latest">
-              <svg><use href="#download"/></svg>
+            <a class="btn btn-primary" id="dl-win" href="https://github.com/tic-top/windive/releases/latest/download/Windive-win-Setup.exe">
+              <svg><use href="#download-icon"/></svg>
               <span>下载 Windows 版</span>
             </a>
-            <span class="dl-note" id="dl-win-note">EXE 安装包 · Releases</span>
+            <span class="dl-note" id="dl-win-note">最新稳定版 · EXE 安装包</span>
           </div>
         </article>
 
@@ -297,11 +297,11 @@
             <li>旧版 v0.1.0 ZIP 未经公证，请使用新版 DMG 或<a class="inline-link" href="#source">从源码构建</a></li>
           </ul>
           <div class="dl-actions">
-            <a class="btn btn-primary" id="dl-mac" href="https://github.com/tic-top/windive/releases/latest">
-              <svg><use href="#download"/></svg>
+            <a class="btn btn-primary" id="dl-mac" href="https://github.com/tic-top/windive/releases/latest/download/Windive-macos-universal.dmg">
+              <svg><use href="#download-icon"/></svg>
               <span>下载 macOS 版</span>
             </a>
-            <span class="dl-note" id="dl-mac-note">已公证 DMG · Releases</span>
+            <span class="dl-note" id="dl-mac-note">最新稳定版 · 已公证 DMG</span>
           </div>
         </article>
       </div>
@@ -481,7 +481,7 @@ dist\win-x64\OpenSkydive.exe</pre>
           <summary>支持哪些系统版本？</summary>
           <div class="faq-body">
             <p><b>Windows：</b>Windows 10 内部版本 19041 及以上的 x64 交互式桌面。当前源码构建的版本在硬件编码无法启动时自动使用 Windows 软件 H.264 编码，不要求独立显卡。Windows N 版需要媒体功能包。旧安装包可能不支持软件编码。</p>
-            <p><b>Windows on Arm：</b>x64 版依赖 Windows 11 的模拟运行功能，尚未在骁龙电脑上实测。暂无原生 ARM64 安装包。</p>
+            <p><b>Windows on Arm：</b>骁龙电脑也下载上面的 Windows 安装包。我们已在一台骁龙电脑上通过 Windows 11 模拟运行 x64 版，实测完成了实时会话。暂无原生 ARM64 安装包。</p>
             <p><b>macOS：</b>macOS 14 Sonoma 及以上，支持 Apple 芯片和 Intel。需授予屏幕录制与辅助功能权限，使用语音时还需要麦克风权限。</p>
           </div>
         </details>

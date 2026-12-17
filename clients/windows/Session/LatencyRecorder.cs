@@ -34,12 +34,16 @@ internal sealed class LatencyRecorder : IDisposable
             string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "OpenSkydive", "Latency");
             Directory.CreateDirectory(root);
-            string path = Path.Combine(root, $"{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}.jsonl");
-            await using var file = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write,
-                FileShare.Read, 4096, FileOptions.Asynchronous)) { AutoFlush = true };
-            Console.Error.WriteLine($"Latency: {path}");
-            await foreach (var line in lines.Reader.ReadAllAsync())
-                await file.WriteLineAsync(line);
+            LatencyLogs.Schedule(root);
+            string path = Path.Combine(root, LatencyLogs.NewName());
+            await using (var file = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write,
+                FileShare.Read, 4096, FileOptions.Asynchronous)) { AutoFlush = true })
+            {
+                Console.Error.WriteLine($"Latency: {path}");
+                await foreach (var line in lines.Reader.ReadAllAsync())
+                    await file.WriteLineAsync(line);
+            }
+            LatencyLogs.Schedule(root);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
         {

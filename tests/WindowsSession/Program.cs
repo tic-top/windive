@@ -88,6 +88,47 @@ static void RunApplicationFixtures()
 
 RunApplicationFixtures();
 
+static void TestLatencyLogs()
+{
+    var root = Directory.CreateTempSubdirectory();
+    try
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+        const string header = "{\"kind\":\"start\",\"elapsedMs\":4.2,\"dropped\":0,\"data\":{\"synthetic\":false,\"version\":2}}\r\n";
+        string Create(int days, string? name = null, string text = header)
+        {
+            string path = Path.Combine(root.FullName, name ?? LatencyLogs.NewName());
+            File.WriteAllText(path, text);
+            File.SetLastWriteTimeUtc(path, now.AddDays(-days).UtcDateTime);
+            return path;
+        }
+
+        string expired = Create(8);
+        string boundary = Create(7);
+        string active = Create(10);
+        string other = Create(10, "events.jsonl");
+        string malformed = Create(10, text: "not JSON\n");
+        string unrelated = Create(10, text: "{\"kind\":\"start\"}\n");
+        string huge = Create(1);
+        using (var stream = File.OpenWrite(huge)) stream.SetLength(104857601);
+        File.SetLastWriteTimeUtc(huge, now.AddDays(-1).UtcDateTime);
+        using (File.Open(active, FileMode.Open, FileAccess.Write, FileShare.Read))
+        {
+            LatencyLogs.Prune(root.FullName, now);
+            Check(File.Exists(active) && File.Exists(boundary));
+            Check(!File.Exists(expired) && !File.Exists(huge));
+        }
+        LatencyLogs.Prune(root.FullName, now);
+        Check(!File.Exists(active));
+        Check(File.Exists(other) && File.Exists(malformed) && File.Exists(unrelated));
+        LatencyLogs.Prune(Path.Combine(root.FullName, "missing"), now);
+        Console.WriteLine("PASS latency log expiry, size, active writer and unrelated files");
+    }
+    finally { root.Delete(recursive: true); }
+}
+
+TestLatencyLogs();
+
 // Same rule as core/src/history/fixture.rs `same`: numbers compare by value.
 static bool Same(JsonNode? a, JsonNode? b) => (a, b) switch
 {

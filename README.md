@@ -26,7 +26,7 @@ Choose the newest [release](https://github.com/tic-top/windive/releases) that in
 
 **Windows video:** Current source builds measure the hardware H.264 encoders on each GPU and use the Windows software encoder only when none of them works. A dedicated GPU is not required. Software encoding uses more CPU. Older installers may lack this fallback.
 
-**Windows on Arm:** The installer contains x64 binaries, not a native Arm64 build. Windows 11 on Arm can [emulate x64 apps](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation). Current source builds check Qualcomm Adreno for a compatible H.264 encoder, but capture and encoding on Snapdragon PCs have not been verified.
+**Windows on Arm:** Use the same Windows installer. We tested a live session on a Snapdragon PC using [Windows 11 x64 emulation](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation). There is no native Arm64 installer.
 
 ## Your first task
 

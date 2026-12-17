@@ -26,7 +26,7 @@
 
 **Windows 视频：** 当前源码构建的版本实测各显卡的 H.264 硬件编码器后选用。所有硬件编码器都不可用时，程序会自动使用 Windows 软件编码器，不要求独立显卡。软件编码会增加 CPU 负载。旧安装包可能不支持这一功能。
 
-**Windows on Arm：** 安装包是 x64 版，不是原生 ARM64 版。Windows 11 on Arm 可以[模拟运行 x64 应用](https://learn.microsoft.com/zh-cn/windows/arm/apps-on-arm-x86-emulation)。当前源码会检查高通 Adreno 是否提供兼容的 H.264 编码器，但尚未在骁龙电脑上实测采集与编码。
+**Windows on Arm：** 骁龙电脑使用同一个 Windows 安装包。我们已在一台骁龙电脑上通过 Windows 11 [模拟运行 x64 应用](https://learn.microsoft.com/zh-cn/windows/arm/apps-on-arm-x86-emulation)，实测完成了实时会话。暂无原生 ARM64 安装包。
 
 ## 第一个任务
 
