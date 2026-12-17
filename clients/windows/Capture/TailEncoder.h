@@ -54,7 +54,7 @@ struct TailEncoder {
         encoder = tv::selectEncoder(sample, 0, tv::VideoCodec::H264, 60, 4000000, implementation, {}, &error);
         if (!encoder) {
             std::fprintf(stderr, "No H264 encoder: %s\n", error.c_str());
-            throw E_FAIL;
+            videoFailure(E_FAIL, "encoderSelect", __LINE__);
         }
         std::fprintf(stderr, "encoder=%s name=%s\n", implementation.c_str(), encoder->friendlyName().c_str());
     }
@@ -120,7 +120,7 @@ struct TailEncoder {
         std::string error;
         if (!encoder->encode(slot.texture.Get(), pts, key, [this](const tv::EncodedPacket& packet) { output(packet); }, &error)) {
             std::fprintf(stderr, "H264 encode: %s\n", error.c_str());
-            throw E_FAIL;
+            fail("encoderSubmit", __LINE__, E_FAIL);
         }
         slot.busy = false;
     }
@@ -129,8 +129,14 @@ struct TailEncoder {
         std::string error;
         if (!encoder->poll([this](const tv::EncodedPacket& packet) { output(packet); }, &error)) {
             std::fprintf(stderr, "H264 poll: %s\n", error.c_str());
-            throw E_FAIL;
+            fail("encoderPoll", __LINE__, E_FAIL);
         }
+    }
+
+    [[noreturn]] void fail(const char* site, int line, HRESULT result) const {
+        std::fprintf(stderr, "videoSite=%s line=%d submitted=%d matched=%d skipped=%d unmatched=%d\n",
+                     site, line, submitted, matched, skipped, unmatched);
+        throw result;
     }
 
     // One IDR for an inspect snapshot: poll, then resubmit the frame until one arrives. A resubmission
@@ -141,7 +147,7 @@ struct TailEncoder {
             if (matched) return;
             if (attempt == 8) {
                 std::fprintf(stderr, "No IDR for the snapshot: submitted=%d skipped=%d\n", submitted, skipped);
-                throw HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+                fail("snapshotTimeout", __LINE__, HRESULT_FROM_WIN32(ERROR_TIMEOUT));
             }
             submit(slot, ++tick);
         }

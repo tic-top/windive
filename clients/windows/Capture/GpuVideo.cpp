@@ -1,5 +1,7 @@
 #include "SkydiveCore.h"
 #include "../Probes/GpuProbe.cpp"
+#undef HR
+#define HR(call) check((call), __LINE__, "videoHr")
 #include "TailEncoder.h"
 #include <shellscalingapi.h>
 #include <atomic>
@@ -38,16 +40,17 @@ struct VideoTarget {
         info.cbSize = sizeof(info);
         if (!GetMonitorInfoW(monitor, &info) || !EqualRect(&bounds, &info.rcMonitor) ||
             (*name ? _wcsicmp(info.szDevice, name) != 0 : !(info.dwFlags & MONITORINFOF_PRIMARY)))
-            throw E_INVALIDARG;
+            videoSizeFailure("monitorVerify", __LINE__, bounds.right - bounds.left, bounds.bottom - bounds.top,
+                             info.rcMonitor.right - info.rcMonitor.left, info.rcMonitor.bottom - info.rcMonitor.top);
     }
 
     void select() {
         if (pattern) return;
         monitor = MonitorFromPoint({bounds.left, bounds.top}, MONITOR_DEFAULTTONULL);
-        if (!monitor) throw E_INVALIDARG;
+        if (!monitor) videoFailure(E_INVALIDARG, "monitorSelect", __LINE__);
         if (!selected) {
             MONITORINFO info{sizeof(info)};
-            if (!GetMonitorInfoW(monitor, &info)) throw E_INVALIDARG;
+            if (!GetMonitorInfoW(monitor, &info)) videoFailure(E_INVALIDARG, "monitorInfo", __LINE__);
             bounds = info.rcMonitor;
         }
         verify();
@@ -56,27 +59,10 @@ struct VideoTarget {
 
 VideoTarget target;
 
-LONGLONG captureCounter(LONGLONG units, LONGLONG frequency, LONGLONG acquired) {
-    constexpr LONGLONG second = 10000000;
-    if (units <= 0 || frequency <= 0 || frequency > 10000000000LL)
-        throw E_INVALIDARG;
-    auto whole = units / second * frequency;
-    auto fraction = units % second * frequency / second;
-    auto counter = whole + fraction;
-    if (counter <= 0) throw E_INVALIDARG;
-    // WGC's SystemRelativeTime can lead a QPC sampled while dequeuing the
-    // frame by a few milliseconds. Bound the skew and never emit a future time.
-    if (counter > acquired) {
-        if (counter - acquired > frequency / 50) throw E_INVALIDARG;
-        return acquired;
-    }
-    return counter;
-}
-
 void sendBytes(const void* data, DWORD length) {
     DWORD sent = 0;
     if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), data, length, &sent, nullptr) || sent != length)
-        throw E_ABORT;
+        videoFailure(E_ABORT, "pipeWrite", __LINE__);
 }
 
 // Header: length, QPC capture time, and with thumbnails the frame's 10-byte SVIEW payload.
@@ -107,7 +93,9 @@ SkydiveRect coreRect(const RECT& rect) {
 HMONITOR monitorAt(const RECT& rect) {
     HMONITOR monitor = MonitorFromPoint({rect.left, rect.top}, MONITOR_DEFAULTTONULL);
     MONITORINFO info{sizeof(info)};
-    if (!monitor || !GetMonitorInfoW(monitor, &info) || !EqualRect(&rect, &info.rcMonitor)) throw E_INVALIDARG;
+    if (!monitor || !GetMonitorInfoW(monitor, &info) || !EqualRect(&rect, &info.rcMonitor))
+        videoSizeFailure("thumbnailMonitor", __LINE__, rect.right - rect.left, rect.bottom - rect.top,
+                         info.rcMonitor.right - info.rcMonitor.left, info.rcMonitor.bottom - info.rcMonitor.top);
     return monitor;
 }
 
@@ -243,18 +231,18 @@ struct Composer {
         tiles.resize(displays.size());
         active = index;
         if (skydive_display_layout(width, height, displays[index], displays.data(), int32_t(displays.size()), strip,
-                                   &layout, tiles.data()) != 0) throw E_INVALIDARG;
+                                   &layout, tiles.data()) != 0) videoFailure(E_INVALIDARG, "displayLayout", __LINE__);
         frameWidth = UINT(layout.width);
         frameHeight = UINT(layout.height);
     }
 
     void loadArrow(UINT dpi) {
         int size = GetSystemMetricsForDpi(SM_CXCURSOR, dpi);
-        if (size <= 0 || size > 512) throw E_FAIL;
+        if (size <= 0 || size > 512) videoFailure(E_FAIL, "cursorSize", __LINE__);
         auto cursor = HCURSOR(LoadImageW(nullptr, MAKEINTRESOURCEW(32512), IMAGE_CURSOR, size, size, LR_SHARED));
-        if (!cursor) throw E_FAIL;
+        if (!cursor) videoFailure(E_FAIL, "cursorLoad", __LINE__);
         ICONINFO info{};
-        if (!GetIconInfo(cursor, &info)) throw E_FAIL;
+        if (!GetIconInfo(cursor, &info)) videoFailure(E_FAIL, "cursorInfo", __LINE__);
         // The OEM arrow loads only shared, and a shared cursor keeps the size it was first loaded
         // at; DrawIconEx below scales it to `size`, so scale the hotspot the same way.
         BITMAP image{};
@@ -278,7 +266,7 @@ struct Composer {
             header.bmiHeader.biBitCount = 32;
             void* bits = nullptr;
             HBITMAP dib = CreateDIBSection(screen, &header, DIB_RGB_COLORS, &bits, nullptr, 0);
-            if (!dib) throw E_FAIL;
+            if (!dib) videoFailure(E_FAIL, "cursorBitmap", __LINE__);
             auto old = SelectObject(memory, dib);
             std::memset(bits, pass ? 0xff : 0, size_t(size) * size * 4);
             DrawIconEx(memory, 0, 0, cursor, size, size, 0, nullptr, DI_NORMAL);
@@ -348,7 +336,8 @@ struct Composer {
         entry.nativeWidth = entry.item.Size().Width;
         entry.nativeHeight = entry.item.Size().Height;
         if (LONG(entry.nativeWidth) != bounds.right - bounds.left || LONG(entry.nativeHeight) != bounds.bottom - bounds.top)
-            throw E_INVALIDARG;
+            videoSizeFailure("thumbnailSize", __LINE__, bounds.right - bounds.left, bounds.bottom - bounds.top,
+                             entry.nativeWidth, entry.nativeHeight);
         entry.native = bgra(device, entry.nativeWidth, entry.nativeHeight, 0);
         entry.scale.setup(device, context, entry.native.Get(), entry.nativeWidth, entry.nativeHeight,
                           UINT(tiles[index].width), UINT(tiles[index].height));
@@ -390,7 +379,7 @@ struct Composer {
         bool all = true;
         for (auto& entry : thumbnails) {
             if (!entry || !entry->pool) continue;
-            if (monitorAt(entry->bounds) == nullptr) throw E_INVALIDARG;
+            if (monitorAt(entry->bounds) == nullptr) videoFailure(E_INVALIDARG, "thumbnailMissing", __LINE__);
             capture::Direct3D11CaptureFrame frame{nullptr};
             for (int index = 0; index < 2; ++index) {
                 auto candidate = entry->pool.TryGetNextFrame();
@@ -399,8 +388,9 @@ struct Composer {
                 frame = candidate;
             }
             if (!frame) { all = all && entry->ready; continue; }
-            if (frame.ContentSize().Width != LONG(entry->nativeWidth) || frame.ContentSize().Height != LONG(entry->nativeHeight))
-                throw E_INVALIDARG;
+            const auto size = frame.ContentSize();
+            if (size.Width != LONG(entry->nativeWidth) || size.Height != LONG(entry->nativeHeight))
+                videoSizeFailure("thumbnailFrame", __LINE__, entry->nativeWidth, entry->nativeHeight, size.Width, size.Height);
             auto access = frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
             ComPtr<ID3D11Texture2D> image;
             HR(access->GetInterface(IID_PPV_ARGS(&image)));
@@ -500,6 +490,7 @@ void captureDevice(HMONITOR monitor, ComPtr<ID3D11Device>& device, ComPtr<ID3D11
         created = D3D11CreateDevice(chosen.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, flags, nullptr, 0,
                                     D3D11_SDK_VERSION, &device, nullptr, &context);
         if (FAILED(created)) std::fprintf(stderr, "D3D11 device hr=%08lx\n", created);
+        else std::fprintf(stderr, "videoContext=1 vendorId=%u deviceId=%u\n", desc.VendorId, desc.DeviceId);
     }
     if (FAILED(created)) {
         std::fprintf(stderr, "adapter=WARP\n");
@@ -513,8 +504,6 @@ void captureDevice(HMONITOR monitor, ComPtr<ID3D11Device>& device, ComPtr<ID3D11
 
 void streamVideo(bool pattern) {
     target.select();
-    LARGE_INTEGER frequency{};
-    if (!QueryPerformanceFrequency(&frequency)) throw E_FAIL;
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     captureDevice(target.monitor, device, context);
@@ -541,11 +530,14 @@ void streamVideo(bool pattern) {
             refresh = mode.dmDisplayFrequency;
     }
     source.setup(device.Get(), context.Get(), false, target.monitor);
+    std::fprintf(stderr, "videoContext=1 sourceWidth=%u sourceHeight=%u refreshHz=%.0f\n", sourceWidth, sourceHeight, refresh);
     encoder.setup(source.slots[0].texture.Get());
     auto closed = std::make_shared<std::atomic_bool>(false);
     if (source.item) source.item.Closed([closed](auto&&, auto&&) { closed->store(true); });
     if (!pattern && (sourceWidth != UINT(target.bounds.right - target.bounds.left) ||
-                     sourceHeight != UINT(target.bounds.bottom - target.bounds.top))) throw E_INVALIDARG;
+                     sourceHeight != UINT(target.bounds.bottom - target.bounds.top)))
+        videoSizeFailure("sourceSize", __LINE__, target.bounds.right - target.bounds.left, target.bounds.bottom - target.bounds.top,
+                         sourceWidth, sourceHeight);
     if (source.card) source.target->SetTransform(D2D1::Matrix3x2F::Scale(sourceWidth / 640.f, sourceHeight / 480.f));
     if (composing) {
         composer.setup(device.Get(), context.Get(), source.input.Get(), sourceWidth, sourceHeight,
@@ -561,7 +553,7 @@ void streamVideo(bool pattern) {
     }
     auto cadence = skydive_video_cadence_init(60, refresh);
     winrt::handle timer(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS));
-    if (!timer) throw E_FAIL;
+    if (!timer) videoFailure(E_FAIL, "timerCreate", __LINE__);
     auto control = GetStdHandle(STD_INPUT_HANDLE);
     double start = nowMs(), lastFrame = start, retry = start;
     int next = 0, pendingTick = 0;
@@ -570,10 +562,9 @@ void streamVideo(bool pattern) {
     bool force = target.single;
     double heartbeat = start, refreshAt = 0;
     LARGE_INTEGER requested{};
-    LONGLONG latest = 0;
     int refreshFailures = 0;
     for (;;) {
-        if (closed->load()) throw E_ABORT;
+        if (closed->load()) videoFailure(E_ABORT, "captureClosed", __LINE__);
         encoder.pump();
         if (encoder.keyFrameLost) {
             // Like 'R': the next submission is an IDR of a capture newer than now, which a refreshed
@@ -620,7 +611,7 @@ void streamVideo(bool pattern) {
         if (composing) composer.refresh(context.Get(), now);
         if (refreshAt && now >= refreshAt) {
             refreshAt = 0;
-            if (latest <= requested.QuadPart) {
+            if (source.clock.latest <= requested.QuadPart) {
                 target.verify();
                 // A failed restart is tried again shortly and ends the stream only if it persists.
                 try {
@@ -628,21 +619,27 @@ void streamVideo(bool pattern) {
                     refreshFailures = 0;
                 } catch (const winrt::hresult_error& error) {
                     std::fprintf(stderr, "Capture refresh hr=%08lx\n", long(error.code()));
-                    if (++refreshFailures >= 5) throw;
+                    if (++refreshFailures >= 5) {
+                        std::fprintf(stderr, "videoSite=captureRefresh line=%d refreshFailures=%d\n", __LINE__, refreshFailures);
+                        throw;
+                    }
                     refreshAt = now + 100;
                 }
             }
         }
-        bool stalled = !encoder.pending.empty() && now - encoder.pending.begin()->second.submitted > 2000;
+        bool stalled = !encoder.pending.empty() && now - encoder.pending.begin()->second.submitted > CaptureClock::timeoutMs;
         bool idle = !pattern && encoder.matched > 0 && encoder.credits > 0 && !pending &&
                     encoder.pending.empty() && source.emptyPolls && !noSlot;
         if (idle && now - heartbeat >= 200 && now - lastFrame >= 200) {
             deliverFrame(nullptr, 0, nullptr);
             heartbeat = now;
         }
-        if (stalled || (!idle && now - lastFrame > 2000 && !pending && encoder.pending.empty())) {
+        if (stalled || (!idle && now - lastFrame > CaptureClock::timeoutMs && !pending && encoder.pending.empty())) {
             std::fprintf(stderr, "Video timeout 2s: emptyPolls=%u staleFrames=%u noCredit=%u noSlot=%u credits=%d submitted=%d matched=%d\n",
                 source.emptyPolls, source.staleFrames, noCredit, noSlot, encoder.credits, encoder.submitted, encoder.matched);
+            std::fprintf(stderr, "videoSite=%s line=%d emptyPolls=%u staleFrames=%u noCredit=%u noSlot=%u credits=%d submitted=%d matched=%d skipped=%d unmatched=%d\n",
+                stalled ? "encoderTimeout" : "captureTimeout", __LINE__, source.emptyPolls, source.staleFrames, noCredit, noSlot,
+                encoder.credits, encoder.submitted, encoder.matched, encoder.skipped, encoder.unmatched);
             throw HRESULT_FROM_WIN32(ERROR_TIMEOUT);
         }
         bool fresh = false;
@@ -656,10 +653,7 @@ void streamVideo(bool pattern) {
             if (slot == source.slots.end()) ++noSlot;
             else if (source.render(tick, context.Get(), *slot)) {
                 if (!pattern) {
-                    slot->captured.QuadPart = captureCounter(source.lastCapture, frequency.QuadPart, slot->captured.QuadPart);
-                    if (slot->captured.QuadPart <= latest) continue;
-                    latest = slot->captured.QuadPart;
-                    if (latest <= requested.QuadPart) continue;
+                    if (slot->captured.QuadPart <= requested.QuadPart) continue;
                     refreshAt = 0;
                 }
                 source.emptyPolls = source.staleFrames = noCredit = noSlot = 0;
@@ -686,7 +680,7 @@ void streamVideo(bool pattern) {
         }
         LARGE_INTEGER wait{};
         wait.QuadPart = pending ? -std::clamp<LONGLONG>(LONGLONG((retry-nowMs())*10000),1,5000) : -5000;
-        if (!SetWaitableTimer(timer.get(), &wait, 0, nullptr, nullptr, FALSE)) throw E_FAIL;
+        if (!SetWaitableTimer(timer.get(), &wait, 0, nullptr, nullptr, FALSE)) videoFailure(E_FAIL, "timerSet", __LINE__);
         WaitForSingleObject(timer.get(), 10);
     }
     skydive_video_cadence_reset(&cadence);
@@ -983,7 +977,11 @@ int wmain(int argc, wchar_t** argv) {
         GetFileType(GetStdHandle(STD_INPUT_HANDLE)) != FILE_TYPE_PIPE) return 2;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
-    if (FAILED(MFStartup(MF_VERSION))) return 1;
+    const HRESULT startup = MFStartup(MF_VERSION);
+    if (FAILED(startup)) {
+        std::fprintf(stderr, "videoSite=mediaStartup line=%d\nfailed=%08lx\n", __LINE__, startup);
+        return 1;
+    }
     int result = 1;
     try { streamVideo(target.pattern); result = 0; }
     catch (HRESULT error) { std::fprintf(stderr, "failed=%08lx\n", error); }

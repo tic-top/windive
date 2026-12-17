@@ -5,9 +5,9 @@ using System.Threading.Channels;
 internal sealed class LatencyRecorder : IDisposable
 {
     internal readonly WindowsLatency Metrics;
-    readonly long start = Stopwatch.GetTimestamp();
-    readonly ISessionTimer timer;
-    readonly Channel<string> lines = Channel.CreateBounded<string>(512);
+    readonly long start;
+    readonly ISessionTimer? timer;
+    readonly Channel<string> lines = Channel.CreateBounded<string>(516);
     readonly Task writing;
     readonly ILatencyDisplay? display;
     volatile bool failed;
@@ -16,22 +16,31 @@ internal sealed class LatencyRecorder : IDisposable
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     internal LatencyRecorder(NativePeer peer, bool synthetic, ISessionHost host)
+        : this(synthetic, Stopwatch.GetTimestamp(), false, null)
     {
-        Metrics = new WindowsLatency { Log = Record };
         Metrics.Attach(peer.Connection);
         peer.KeyFrameRequested += Metrics.Keyframe;
-        writing = Task.Run(WriteAsync);
-        Record("start", new { synthetic, version = 2 });
         if (!synthetic) display = host.OpenLatencyDisplay();
         timer = host.CreateTimer(1000, () => Sample(false));
         timer.Start();
     }
 
-    async Task WriteAsync()
+    internal static LatencyRecorder? ForVideoFailure(Exception? error, bool synthetic, long start, string? directory = null) =>
+        NativeVideo.Failure.From(error) == null ? null : new(synthetic, start, true, directory);
+
+    LatencyRecorder(bool synthetic, long start, bool failureOnly, string? directory)
+    {
+        this.start = start;
+        Metrics = new WindowsLatency { Log = Record };
+        writing = Task.Run(() => WriteAsync(directory));
+        Record("start", new { synthetic, version = 2, failureOnly, osBuild = Environment.OSVersion.Version.Build });
+    }
+
+    async Task WriteAsync(string? directory)
     {
         try
         {
-            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            string root = directory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "OpenSkydive", "Latency");
             Directory.CreateDirectory(root);
             LatencyLogs.Schedule(root);
@@ -55,6 +64,11 @@ internal sealed class LatencyRecorder : IDisposable
     void Record(string kind, object data)
     {
         if (failed || closed) return;
+        if (stoppedAt == null && lines.Reader.Count >= 512)
+        {
+            dropped++;
+            return;
+        }
         var line = JsonSerializer.Serialize(new
         {
             kind, elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds, dropped, data
@@ -93,6 +107,7 @@ internal sealed class LatencyRecorder : IDisposable
         {
             source = source.ToString(), success, interrupted, voice,
             reason = WindowsLatency.CloseReason(reason), errorType = error?.GetType().Name,
+            video = NativeVideo.Failure.From(error),
             serverCode = serverFailure?.LogCode, serverType = serverFailure?.LogType,
             reconnectVoice = serverFailure?.ReconnectVoice
         });
@@ -115,10 +130,10 @@ internal sealed class LatencyRecorder : IDisposable
     public void Dispose()
     {
         if (closed) return;
-        timer.Dispose();
+        timer?.Dispose();
         if (stoppedAt is long stamp)
             Record("cleanup", new { cleanupMs = Stopwatch.GetElapsedTime(stamp).TotalMilliseconds });
-        Sample(true);
+        if (timer != null) Sample(true);
         closed = true;
         lines.Writer.TryComplete();
         display?.Dispose();

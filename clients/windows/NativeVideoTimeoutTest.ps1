@@ -6,6 +6,7 @@ $capture = New-Item -ItemType Directory -Path (Join-Path $folder 'Capture')
 $probes = New-Item -ItemType Directory -Path (Join-Path $folder 'Probes')
 Copy-Item (Join-Path $PSScriptRoot 'Probes\GpuProbe.cpp') $probes.FullName
 Copy-Item (Join-Path $PSScriptRoot 'Capture\TailEncoder.h') $capture.FullName
+Copy-Item (Join-Path $PSScriptRoot 'Capture\CaptureClock.h') $capture.FullName
 Copy-Item (Join-Path $coreRoot 'include\SkydiveCore.h') $capture.FullName
 $tail = Join-Path $PSScriptRoot 'third_party\tailremote'
 New-Item -ItemType Directory -Path (Join-Path $folder 'third_party') | Out-Null

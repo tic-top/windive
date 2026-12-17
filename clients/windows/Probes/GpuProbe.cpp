@@ -24,10 +24,12 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <cstdio>
 #include <map>
 #include <vector>
+#include "../Capture/CaptureClock.h"
 
 #pragma comment(lib,"d3d11.lib")
 #pragma comment(lib,"dxgi.lib")
@@ -50,13 +52,25 @@ using Clock = std::chrono::steady_clock;
 const auto launch = Clock::now();
 double nowMs() { return std::chrono::duration<double, std::milli>(Clock::now() - launch).count(); }
 
-void check(HRESULT result, int line) {
+[[noreturn]] void videoFailure(HRESULT result, const char* site, int line) {
+    std::fprintf(stderr, "videoSite=%s line=%d\n", site, line);
+    throw result;
+}
+
+[[noreturn]] void videoSizeFailure(const char* site, int line, LONGLONG expectedWidth, LONGLONG expectedHeight,
+                                  LONGLONG actualWidth, LONGLONG actualHeight) {
+    std::fprintf(stderr, "videoSite=%s line=%d expectedWidth=%lld expectedHeight=%lld actualWidth=%lld actualHeight=%lld\n",
+                 site, line, expectedWidth, expectedHeight, actualWidth, actualHeight);
+    throw E_INVALIDARG;
+}
+
+void check(HRESULT result, int line, const char* site) {
     if (FAILED(result)) {
         std::fprintf(stderr, "line=%d hr=0x%08lx\n", line, result);
-        throw result;
+        videoFailure(result, site, line);
     }
 }
-#define HR(call) check((call), __LINE__)
+#define HR(call) check((call), __LINE__, "sourceHr")
 
 UINT sourceWidth = 1920, sourceHeight = 1200, width = 1600, height = 1000;
 // WGC draws the system cursor into the frames (NativeVideo: default mode, like SCK showsCursor).
@@ -87,7 +101,8 @@ struct Source {
     ComPtr<ID3D11VideoProcessor> processor;
     ComPtr<ID3D11VideoProcessorInputView> inputView;
     std::array<Slot, 16> slots;
-    long long lastCapture = -1;
+    CaptureClock clock;
+    LARGE_INTEGER frequency{};
     unsigned emptyPolls = 0, staleFrames = 0;
     // Replaces the scale-to-NV12 blit; NativeVideo composes thumbnails and the cursor here.
     std::function<void(ID3D11DeviceContext*, Slot&, int)> compose;
@@ -110,9 +125,9 @@ struct Source {
         desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
         HR(device->CreateTexture2D(&desc, nullptr, &input));
         if (useWindow) {
-            window = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"OpenSkydive synthetic GPU probe",
+            window = CreateWindowExW(WS_EX_APPWINDOW, L"STATIC", L"OpenSkydive synthetic GPU probe",
                 WS_POPUP, 48, 48, sourceWidth, sourceHeight, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-            if (!window) throw E_FAIL;
+            if (!window) videoFailure(E_FAIL, "sourceWindow", __LINE__);
             ShowWindow(window, SW_SHOWNOACTIVATE);
             UpdateWindow(window);
             ComPtr<ID2D1HwndRenderTarget> surface;
@@ -123,6 +138,7 @@ struct Source {
             HR(interop->CreateForWindow(window, winrt::guid_of<capture::GraphicsCaptureItem>(), winrt::put_abi(item)));
         }
         if (item) {
+            if (!QueryPerformanceFrequency(&frequency)) videoFailure(E_FAIL, "clockFrequency", __LINE__);
             ComPtr<IDXGIDevice> dxgi;
             HR(device->QueryInterface(IID_PPV_ARGS(&dxgi)));
             winrt::com_ptr<IInspectable> wrapped;
@@ -209,18 +225,42 @@ struct Source {
             }
             if (!frame) { ++emptyPolls; return false; }
             QueryPerformanceCounter(&slot.captured);
-            if (frame.ContentSize().Width != LONG(sourceWidth) || frame.ContentSize().Height != LONG(sourceHeight))
+            const auto size = frame.ContentSize();
+            if (size.Width != LONG(sourceWidth) || size.Height != LONG(sourceHeight))
+                videoSizeFailure("frameSize", __LINE__, sourceWidth, sourceHeight, size.Width, size.Height);
+            const auto result = clock.sample(frame.SystemRelativeTime().count(), frequency.QuadPart, slot.captured.QuadPart);
+            switch (result) {
+            case CaptureClock::Result::stale:
+                ++staleFrames;
+                frame.Close();
+                return false;
+            case CaptureClock::Result::invalid:
+                std::fprintf(stderr, "videoSite=clockInput line=%d frequency=%lld\n", __LINE__, frequency.QuadPart);
                 throw E_INVALIDARG;
-            auto stamp = frame.SystemRelativeTime().count();
-            if (stamp <= lastCapture) { ++staleFrames; frame.Close(); return false; }
-            lastCapture = stamp;
+            case CaptureClock::Result::overflow:
+                videoFailure(E_INVALIDARG, "clockCounter", __LINE__);
+            case CaptureClock::Result::outOfRange:
+                std::fprintf(stderr, "videoSite=clockLead line=%d leadUs=%.0f limitUs=%d\n", __LINE__,
+                             std::ceil(clock.lead * 1000000.0 / frequency.QuadPart), CaptureClock::timeoutMs * 1000);
+                throw E_INVALIDARG;
+            case CaptureClock::Result::fresh:
+                if (!clock.reportedLead && clock.lead > frequency.QuadPart / 50) {
+                    std::fprintf(stderr, "videoContext=1 leadUs=%.0f\n", std::ceil(clock.lead * 1000000.0 / frequency.QuadPart));
+                    clock.reportedLead = true;
+                }
+                slot.captured.QuadPart = clock.latest;
+                break;
+            }
             auto access = frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
             ComPtr<ID3D11Texture2D> image;
             HR(access->GetInterface(IID_PPV_ARGS(&image)));
             D3D11_TEXTURE2D_DESC desc{};
             image->GetDesc(&desc);
-            if (desc.Width != sourceWidth || desc.Height != sourceHeight || desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM)
+            if (desc.Width != sourceWidth || desc.Height != sourceHeight || desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM) {
+                std::fprintf(stderr, "videoSite=textureSize line=%d expectedWidth=%u expectedHeight=%u actualWidth=%u actualHeight=%u expectedFormat=%d format=%d\n",
+                             __LINE__, sourceWidth, sourceHeight, desc.Width, desc.Height, int(DXGI_FORMAT_B8G8R8A8_UNORM), int(desc.Format));
                 throw E_INVALIDARG;
+            }
             context->CopyResource(input.Get(), image.Get());
             frame.Close();
         } else {
