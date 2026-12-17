@@ -28,7 +28,8 @@ if (args.FirstOrDefault() == "--pattern")
 {
     if (args.Length == 3)
     {
-        if (Environment.GetEnvironmentVariable("SKYDIVE_VIDEO_ENCODER") != "software")
+        bool software = Environment.GetEnvironmentVariable("SKYDIVE_VIDEO_ENCODER") == "software";
+        if (!software && args[1] == "640")
         {
             Console.Error.WriteLine("line=478 hr=0x887a0002");
             Environment.ExitCode = 1;
@@ -39,6 +40,12 @@ if (args.FirstOrDefault() == "--pattern")
         frame.Write(Stopwatch.GetTimestamp());
         frame.Write(key);
         frame.Flush();
+        if (!software || args[1] == "644")
+        {
+            Console.Error.WriteLine(args[1] == "648" ? "aborted" : software ? "H264 output: empty_sample" : "H264 output: unmatched_pts");
+            Environment.ExitCode = args[1] == "646" ? 1 : 3;
+            return;
+        }
         Console.OpenStandardInput().ReadByte();
         return;
     }
@@ -510,8 +517,41 @@ using (var fallbackStop = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
     {
         Check(!error.Message.Contains(child) && error.InnerException is AggregateException { InnerExceptions.Count: 3 });
     }
-    Console.WriteLine("PASS DXGI_ERROR_NOT_FOUND fallback, software override, cancellation, startup errors and no midstream restart");
+    Console.WriteLine("PASS DXGI_ERROR_NOT_FOUND fallback, software override, cancellation, startup errors and no callback retry");
 }
+
+foreach (var (width, softwareOnly) in new[] { (642, false), (644, false), (644, true), (646, false), (648, false) })
+{
+    using var stopping = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    var attempts = new List<bool>();
+    long prior = 0;
+    int frames = 0;
+    try
+    {
+        await NativeVideo.StartEncoder(child, child, softwareOnly, stopping.Token, (path, software, started) =>
+        {
+            attempts.Add(software);
+            return NativeVideo.ReadAsync(path, new Size(width, 480), true, () => false, (data, ticks, idr, _) =>
+            {
+                started();
+                Check(idr && data.SequenceEqual(key) && ticks > prior);
+                prior = ticks;
+                frames++;
+                if (width == 642 && software) stopping.Cancel();
+            }, stopping.Token, null, null, null, software: software);
+        });
+        Check(false);
+    }
+    catch (OperationCanceledException) when (width == 642 && stopping.IsCancellationRequested) { }
+    catch (IOException failure) when (width != 642)
+    {
+        Check(!failure.Message.Contains(child) && failure.Message.Contains($"{width}x480"));
+        Check(failure.Message.Contains(width == 648 ? "aborted" : softwareOnly ? "empty_sample" : "unmatched_pts"));
+        Check(failure.Message.Contains("Software recovery failed") == (width == 644));
+    }
+    Check(attempts.SequenceEqual(width >= 646 ? [false] : new[] { softwareOnly, true }) && attempts.Count == frames);
+}
+Console.WriteLine("PASS midstream H264 failure: fresh software IDR, one recovery only, ordinary exits not retried");
 var pipe = new NativeVideo.Source(bounds, null);
 var packets = new List<bool>();
 int pulses = 0;

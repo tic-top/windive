@@ -128,7 +128,7 @@ sealed partial class Realtime : Form, ISessionHost
             if (!controller.Pattern && !probing && !quitting && !retry && !controller.ExitOnStop && closing.CloseReason == CloseReason.UserClosing)
             {
                 closing.Cancel = true;
-                if (Live) CollapseComposer(); else Hide();
+                StopAndHide(StopCause.WindowClose);
                 return;
             }
             if (!controller.Running) return;
@@ -152,7 +152,7 @@ sealed partial class Realtime : Form, ISessionHost
     bool ISessionHost.InputMonitored => inputMonitored;
     bool ISessionHost.ApplySharingPolicy() => WindowCapturePolicy.Share(this);
     int ISessionHost.SelectedDisplay => displays.SelectedIndex;
-    void ISessionHost.SetStatus(string text) => status.Text = text;
+    void ISessionHost.SetStatus(string text, bool isError) => SetComposerStatus(text, isError);
     void ISessionHost.RefreshComposer() => UpdateComposer();
     void ISessionHost.RefreshSharing() => UpdateSharingStatus();
     void ISessionHost.Collapse() => CollapseComposer();

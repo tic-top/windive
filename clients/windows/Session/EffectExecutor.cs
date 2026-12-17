@@ -54,7 +54,7 @@ sealed class EffectExecutor(SessionController session, ISessionHost host)
                     session.UpdateTasks();
                     break;
                 case Effect.HistoryRequest:
-                    if (session.History.LastIssue != null && !session.Pattern) host.SetStatus(UICore.Text("notice.historyUnavailable"));
+                    if (session.History.LastIssue != null && !session.Pattern) host.SetStatus(UICore.Text("notice.historyUnavailable"), isError: true);
                     break;
                 case Effect.Closed:
                     session.MarkClosed();

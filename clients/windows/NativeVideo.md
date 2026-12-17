@@ -4,7 +4,9 @@
 
 `NativeVideo.RunAsync(size, pattern, blue, frame, token)` 每个回调交付一个 Annex B 访问单元和 Windows QPC 计数。使用 `Stopwatch.GetElapsedTime(stamp)` 计算帧龄。显示器时间取自 WGC 的 `SystemRelativeTime`，换算为 QPC。它若晚于取帧时刻（`TryGetNextFrame` 后读的 QPC），超前不超过 20 ms 时截到取帧时刻，超过则报错，因此不会发出未来时间。2026-12-16 测试机 实测（AMD 610M，DISPLAY1，一次覆盖测试卡的实时运行）74 帧中有 70 帧（94.6%）被截，超前中位 8.29 ms、P95 9.33 ms、最大 9.93 ms。超前几乎每帧稳定在约 8 ms，是系统性偏移而不是抖动，所以截断后的 STIME 和帧龄比 WGC 原值晚约 8 ms。动作后的新鲜度判断和 STIME 都以截断后的值为准。原因未证实：8.3 ms 正好是 120 Hz 的一个刷新周期，`SystemRelativeTime` 可能是 DWM 这一帧预定上屏（vblank）的时刻，而不是合成完成的时刻。这一次只测了一台机器，不能当作其他机器的上限。合成时间取自绘制完成时。回调应尽快返回，以免管道反压。`NativeVideo.RequestKeyFrame()` 在下一次提交前请求硬件发出 IDR。取消由调用方捕获 `OperationCanceledException`。
 
-`pattern=true` 时 640×480 绘制绿蓝卡，1600×1000 绘制动态文字。实时入口使用 `NativeVideo.RunAsync(inspection, false, ...)`，传入用户所选屏幕的设备名、物理边界和尺寸。首帧前依次尝试 NVIDIA 专用助手、通用助手，再使用 WARP 和 Windows 自带的 H.264 软件编码器。软件编码可能增加 CPU 负载，Windows N 版需安装媒体功能包。交付首帧后遇错不切换编码器，取消时也不重试。
+`pattern=true` 时 640×480 绘制绿蓝卡，1600×1000 绘制动态文字。实时入口使用 `NativeVideo.RunAsync(inspection, false, ...)`，传入用户所选屏幕的设备名、物理边界和尺寸。首帧前依次尝试 NVIDIA 专用助手、通用助手，再使用 WARP 和 Windows 自带的 H.264 软件编码器。软件编码可能增加 CPU 负载，Windows N 版需安装媒体功能包。
+
+交付首帧后，若编码器输出空样本（`empty_sample`）或时间戳无法对应提交帧（`unmatched_pts`），助手丢弃该输出，记录帧计数和时间戳，以代码 3 退出。父进程只对这一类故障尝试一次全新的软件编码进程，保留原会话与选屏，重新要求带 SPS/PPS 的 IDR 首帧。不猜测时间戳，不重放输入，取消、普通进程退出或消费帧的回调报错时不重试。
 
 `NativeVideoAMD.exe` 是应用自带的通用视频助手，不是 AMD 驱动。旧版只尝试 AMD 和 Intel，可能在高通 Adreno 上报告 `0x887A0002`（`DXGI_ERROR_NOT_FOUND`）。新版跳过软件适配器和由专用助手处理的 NVIDIA，按每块设备的 LUID 查询 Media Foundation 的 NV12 → H.264 硬件编码器，跳过没有匹配编码器的设备。x64 进程能否使用骁龙驱动提供的编码器仍需实机验证。在新版应用输出目录用 PowerShell 强制测试软件路径，不采集桌面：
 

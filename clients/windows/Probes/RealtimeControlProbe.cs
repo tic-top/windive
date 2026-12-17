@@ -4,6 +4,7 @@ sealed partial class Realtime
 {
     static void RunControlProbe()
     {
+        ProbeComposerWindow();
         using var controls = new Realtime(["--realtime", "--execute", "Synthetic window probe"], null, true);
         var session = controls.controller;
         _ = controls.Handle;
@@ -52,6 +53,64 @@ sealed partial class Realtime
             throw new InvalidDataException("Stale canvas entry");
         Console.WriteLine("PASS controls, pause, display reset, exclusion flags, preview, annotation overlay, canvas reopen and retention");
         ProbeFlow(controls);
+    }
+
+    static void ProbeComposerWindow()
+    {
+        var area = new Rectangle(-1600, -200, 1600, 900);
+        var anchor = new Point(-750, 50);
+        if (ComposerLocation(anchor, new Size(456, 78), area) != new Point(-978, 50) ||
+            ComposerLocation(anchor, new Size(138, 38), area) != new Point(-819, 50) ||
+            ComposerLocation(new Point(400, 900), new Size(456, 145), area) != new Point(-456, 555) ||
+            ComposerLocation(new Point(-2000, -900), new Size(456, 145), area) != area.Location)
+            throw new InvalidDataException("Composer anchor or work area bounds");
+
+        using var window = new Realtime(["--realtime"], null, probe: true);
+        _ = window.Handle;
+        window.Location = new Point(20, 50);
+        window.prompt.Text = "Synthetic draft";
+        window.OnMouseDown(new(MouseButtons.Left, 1, 60, 3, 0));
+        window.OnMouseMove(new(MouseButtons.Left, 0, 100, 33, 0));
+        window.OnMouseUp(new(MouseButtons.Left, 1, 60, 3, 0));
+        var dragged = new Point(60 + window.Width / 2, 80);
+        if (composerAnchor != dragged) throw new InvalidDataException("Composer drag lost its grab offset");
+        window.status.Text = "One\nTwo\nThree";
+        window.UpdateComposer();
+        PlaceComposer(window, Screen.PrimaryScreen!);
+        if (window.Location != ComposerLocation(dragged, window.Size, Screen.FromPoint(dragged).WorkingArea))
+            throw new InvalidDataException("Composer snapped back after relayout");
+        composerAnchor = null;
+
+        Place(window);
+        if (window.collapse.Visible || !window.dismiss.Visible || window.dismiss.Text != "Close")
+            throw new InvalidDataException("Idle composer close button");
+        string detail = "H264 output: unmatched_pts\n" + new string('X', 700) + "\nend";
+        ((ISessionHost)window).SetStatus(detail, isError: true);
+        if (!window.copyError.Visible || window.status.Right >= window.copyError.Left || window.copyError.Bottom > window.Height)
+            throw new InvalidDataException("Error copy button layout");
+        string? copied = null;
+        window.CopyError(text => copied = text);
+        if (copied != detail || window.copyError.Symbol != "copied") throw new InvalidDataException("Truncated error copy");
+        window.CopyError(_ => throw new System.Runtime.InteropServices.ExternalException());
+        if (window.status.Text != detail || window.copyError.Symbol != "copy") throw new InvalidDataException("Clipboard busy");
+        ((ISessionHost)window).SetStatus("Ready");
+        if (window.copyError.Visible) throw new InvalidDataException("Stale copy button");
+        Console.WriteLine("PASS full error copy, clipboard busy and normal status");
+        window.dismiss.PerformClick();
+        if (window.Visible || window.IsDisposed || window.prompt.Text != "Synthetic draft")
+            throw new InvalidDataException("Closing idle composer lost its draft");
+        window.controller.SetupProbeTask();
+        window.UpdateComposer();
+        Place(window);
+        if (!window.collapse.Visible || window.collapse.Right >= window.dismiss.Left || window.dismiss.Text != "Stop and close")
+            throw new InvalidDataException("Live composer needs separate collapse and close buttons");
+        window.collapse.PerformClick();
+        if (!window.compact || !window.Live) throw new InvalidDataException("Collapse stopped the session");
+        window.ShowWindow(false);
+        window.dismiss.PerformClick();
+        if (window.Visible || window.compact || !window.controller.Cancellation.IsCancellationRequested)
+            throw new InvalidDataException("Closing live composer left a hidden session");
+        Console.WriteLine("PASS composer drag, work area bounds, draft retention, collapse and stop on close");
     }
 
     static List<string> MenuTitles(ToolStripItemCollection items) =>
