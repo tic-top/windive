@@ -7,7 +7,7 @@ TAILHEADERS=$(TAIL)\Encoder.h $(TAIL)\EncoderSelection.h $(TAIL)\Desktop.h $(TAI
 NativeVideo: $(CACHE)\NativeVideo.exe
 VideoObjects: $(CACHE)\Video.obj $(CACHE)\TailEncoder.obj $(CACHE)\TailSelection.obj
 
-$(CACHE)\Video.obj: Capture\GpuVideo.cpp Capture\TailEncoder.h Probes\GpuProbe.cpp $(TAILHEADERS) $(CORE)\include\SkydiveCore.h Gpu.mak
+$(CACHE)\Video.obj: Capture\GpuVideo.cpp Capture\CaptureClock.h Capture\TailEncoder.h Probes\GpuProbe.cpp $(TAILHEADERS) $(CORE)\include\SkydiveCore.h Gpu.mak
 	cl $(FLAGS) /I$(CORE)\include /Fo$@ Capture\GpuVideo.cpp
 
 $(CACHE)\TailEncoder.obj: $(TAIL)\Encoder.cpp $(TAILHEADERS) Gpu.mak

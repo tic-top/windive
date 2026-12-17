@@ -1,9 +1,68 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 
 internal static partial class NativeVideo
 {
+    internal sealed record Failure(string Site, string? Hresult, int? ExitCode, int Width, int Height,
+        int Frames, bool Single, bool CompositeCursor, int Displays, Dictionary<string, long> Values)
+    {
+        internal static Failure? From(Exception? error)
+        {
+            for (; error != null; error = error.InnerException)
+                if (error.Data[typeof(Failure)] is Failure failure) return failure;
+            return null;
+        }
+
+        internal static Failure Read(string detail, int? exitCode, Size size, int frames, Source? source)
+        {
+            var values = new Dictionary<string, long>();
+            string? site = null, code = null;
+            using var reader = new StringReader(detail);
+            while (reader.ReadLine() is { } line)
+            {
+                if (line == "adapter=WARP") values["warp"] = 1;
+                if (line.StartsWith("encoder=h264_mf_software ", StringComparison.Ordinal)) values["softwareEncoder"] = 1;
+                if (line.StartsWith("encoder=h264_mf ", StringComparison.Ordinal)) values["softwareEncoder"] = 0;
+                if (line.StartsWith("failed=", StringComparison.Ordinal) || line.StartsWith("WinRT=", StringComparison.Ordinal))
+                {
+                    var token = line[(line.IndexOf('=') + 1)..].Split(' ', 2)[0];
+                    if (token.Length == 8 && token.All(char.IsAsciiHexDigit))
+                    {
+                        code = token.ToUpperInvariant();
+                        if (line.StartsWith("WinRT=", StringComparison.Ordinal)) site ??= "winrt";
+                    }
+                    continue;
+                }
+                if (!line.StartsWith("videoSite=", StringComparison.Ordinal) && !line.StartsWith("videoContext=1 ", StringComparison.Ordinal)) continue;
+                var fields = line.Split(' ');
+                if (fields[0] != "videoContext=1")
+                {
+                    var name = fields[0]["videoSite=".Length..];
+                    if (name is not ("monitorVerify" or "monitorSelect" or "monitorInfo" or "clockInput" or "clockCounter" or
+                        "clockLead" or "pipeWrite" or "thumbnailMonitor" or "displayLayout" or "thumbnailSize" or "thumbnailMissing" or
+                        "thumbnailFrame" or "sourceSize" or "frameSize" or "textureSize" or "videoHr" or "sourceHr" or "captureClosed" or
+                        "captureRefresh" or "captureTimeout" or "encoderTimeout" or "encoderSelect" or "encoderSubmit" or "encoderPoll" or
+                        "snapshotTimeout" or "clockFrequency" or "timerCreate" or "timerSet" or "cursorSize" or "cursorLoad" or
+                        "cursorInfo" or "cursorBitmap" or "sourceWindow" or "mediaStartup")) continue;
+                    site = name;
+                }
+                foreach (var field in fields)
+                {
+                    if (field.Split('=', 2) is not [var key, var text] || key is not ("line" or "leadUs" or "limitUs" or
+                        "frequency" or "expectedWidth" or "expectedHeight" or "actualWidth" or "actualHeight" or "format" or
+                        "expectedFormat" or "emptyPolls" or "staleFrames" or "noCredit" or "noSlot" or "credits" or "submitted" or
+                        "matched" or "skipped" or "unmatched" or "refreshFailures" or "sourceWidth" or "sourceHeight" or "refreshHz" or
+                        "vendorId" or "deviceId")) continue;
+                    if (long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number)) values[key] = number;
+                }
+            }
+            return new(site ?? (exitCode == null ? "pipeTimeout" : "helperExit"), code, exitCode, size.Width, size.Height,
+                frames, source?.Single == true, source?.CompositeCursor == true, source?.Layout?.Displays.Count ?? 1, values);
+        }
+    }
+
     static int requests;
     public static void RequestKeyFrame() => Interlocked.Increment(ref requests);
 
@@ -115,7 +174,8 @@ internal static partial class NativeVideo
         long previous = 0;
         int seen = Volatile.Read(ref requests);
         bool hidden = false;
-        bool exchangingHeader = false;
+        int frames = 0;
+        bool exchangingFrame = false;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         using var interrupt = timeout.Token.Register(() =>
         {
@@ -133,7 +193,7 @@ internal static partial class NativeVideo
                 bool next = card && blue();
                 bool fresh = refresh?.Invoke() == true;
                 bool agent = !pattern && agentPointer;
-                exchangingHeader = true;
+                exchangingFrame = true;
                 if (next != color || current != seen || fresh || agent != hidden)
                 {
                     if (agent != hidden) input.WriteByte((byte)(agent ? 'H' : 'S'));
@@ -145,7 +205,7 @@ internal static partial class NativeVideo
                     seen = current;
                 }
                 await output.ReadExactlyAsync(header, timeout.Token).ConfigureAwait(false);
-                exchangingHeader = false;
+                exchangingFrame = false;
                 int length = BinaryPrimitives.ReadInt32LittleEndian(header);
                 long stamp = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(4));
                 if (source?.Single != true && previous > 0 && length == 0 && stamp == 0)
@@ -156,19 +216,24 @@ internal static partial class NativeVideo
                 if (length < 0 && encoded != null)
                 {
                     length &= int.MaxValue;
+                    exchangingFrame = true;
                     await output.ReadExactlyAsync(duration, timeout.Token).ConfigureAwait(false);
+                    exchangingFrame = false;
                     double ms = BinaryPrimitives.ReadDoubleLittleEndian(duration);
                     if (double.IsFinite(ms) && ms >= 0) encoded(ms);
                 }
                 if (length is <= 0 or > 33554432 || stamp <= previous || stamp > Stopwatch.GetTimestamp())
                     throw new InvalidDataException("Invalid H264 length or capture time");
                 byte[] data = GC.AllocateUninitializedArray<byte>(length);
+                exchangingFrame = true;
                 await output.ReadExactlyAsync(data, timeout.Token).ConfigureAwait(false);
+                exchangingFrame = false;
                 timeout.CancelAfter(Timeout.Infinite);
                 var packet = annex.Normalize(data, out bool idr);
                 token.ThrowIfCancellationRequested();
                 byte[]? view = header.Length == 22 && header[12] != 0 ? header[12..22] : null;
                 frame(packet, stamp, idr, view);
+                frames++;
                 if (source?.Single == true) return;
                 previous = stamp;
             }
@@ -176,13 +241,17 @@ internal static partial class NativeVideo
         catch (Exception error) when (timeout.IsCancellationRequested)
         {
             token.ThrowIfCancellationRequested();
-            throw new TimeoutException($"{helper} stopped producing H264 frames", error);
+            var failure = new TimeoutException($"{helper} stopped producing H264 frames", error);
+            failure.Data[typeof(Failure)] = Failure.Read("", null, size, frames, source);
+            throw failure;
         }
-        catch (IOException error) when (exchangingHeader)
+        catch (IOException error) when (exchangingFrame)
         {
             await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
             var detail = (await errors.ConfigureAwait(false)).Trim();
-            throw new IOException($"{helper} ended (exit {process.ExitCode}): {detail}", error);
+            var failure = new IOException($"{helper} ended (exit {process.ExitCode}): {detail}", error);
+            failure.Data[typeof(Failure)] = Failure.Read(detail, process.ExitCode, size, frames, source);
+            throw failure;
         }
         finally
         {

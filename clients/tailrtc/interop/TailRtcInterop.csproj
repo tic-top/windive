@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <Import Project="../../windows/NativePeer.props" />
+  <ItemGroup>
+    <Compile Include="../../windows/Transport/NativePeer.cs;../../windows/Transport/NativeAudioInput.cs;../../windows/Transport/NativeAudio.cs" />
+  </ItemGroup>
+</Project>

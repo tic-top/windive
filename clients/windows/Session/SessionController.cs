@@ -239,6 +239,7 @@ sealed partial class SessionController : IDisposable
         if (stopping) return;
         stopping = true;
         submission = new(default, 0);
+        latency ??= LatencyRecorder.ForVideoFailure(failure, pattern, origin);
         latency?.Stopping(source, success, interrupted, voice, reason, failure, serverFailure);
         watch.Stop();
         result = success ? 0 : 1;

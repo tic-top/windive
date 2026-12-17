@@ -14,7 +14,7 @@
       <CargoPath Condition="!$([MSBuild]::IsOSPlatform('Windows'))">PATH=/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH </CargoPath>
     </PropertyGroup>
     <MakeDir Directories="$(TargetDir)" />
-    <Exec Command="$(CargoPath)cargo build --release --locked --lib --manifest-path &quot;$(CoreManifest)&quot;" />
+    <Exec Condition="'$(OpenSkydiveTestCoreBuilt)' != '1'" Command="$(CargoPath)cargo build --release --locked --lib --manifest-path &quot;$(CoreManifest)&quot;" />
     <Copy Condition="$([MSBuild]::IsOSPlatform('Windows'))" SourceFiles="$(CoreOutput)SkydiveCore.dll" DestinationFolder="$(TargetDir)" />
     <Copy Condition="$([MSBuild]::IsOSPlatform('OSX'))" SourceFiles="$(CoreOutput)libSkydiveCore.dylib" DestinationFolder="$(TargetDir)" />
     <Copy Condition="$([MSBuild]::IsOSPlatform('Linux'))" SourceFiles="$(CoreOutput)libSkydiveCore.so" DestinationFolder="$(TargetDir)" />

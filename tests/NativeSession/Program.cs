@@ -3,6 +3,84 @@ using System.Drawing;
 using System.Text.Json;
 using System.Threading.Channels;
 
+if (args is ["--pattern", var width, "682"])
+{
+    Console.Error.WriteLine("adapter=private-name vendor=8086");
+    Console.Error.WriteLine("encoder=h264_mf name=private-name");
+    Console.Error.WriteLine("videoContext=1 vendorId=32902 deviceId=1234 extra=123");
+    Console.Error.WriteLine("videoContext=1 sourceWidth=1920 sourceHeight=1080 refreshHz=60");
+    if (width == "1024")
+    {
+        using var output = new BinaryWriter(Console.OpenStandardOutput());
+        byte[] key = [0, 0, 1, 7, 42, 0, 0, 1, 8, 43, 0, 0, 1, 5, 44];
+        output.Write(key.Length);
+        output.Write(Stopwatch.GetTimestamp());
+        output.Write(key);
+        output.Flush();
+        Console.Error.WriteLine("videoContext=1 leadUs=30895 extra=private-name");
+        Console.Error.WriteLine("videoSite=frameSize line=213 expectedWidth=1920 actualWidth=1280");
+    }
+    else Console.Error.WriteLine("videoSite=clockLead line=70 leadUs=2100000 limitUs=2000000");
+    Console.Error.WriteLine("failed=80070057");
+    Environment.ExitCode = 1;
+    return;
+}
+
+static async Task CheckVideoLogs(int width)
+{
+    var root = Directory.CreateTempSubdirectory();
+    try
+    {
+        var helper = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "NativeSession.exe" : "NativeSession");
+        var frames = 0;
+        var start = Stopwatch.GetTimestamp();
+        try
+        {
+            await NativeVideo.StartAsync(helper, new Size(width, 682), true, () => false, (_, _, _, _) => frames++,
+                CancellationToken.None, null, null, null);
+            throw new Exception("Expected video error");
+        }
+        catch (IOException error) when (error.ToString().Contains("failed=80070057"))
+        {
+            using var recorder = LatencyRecorder.ForVideoFailure(error, true, start, root.FullName)
+                ?? throw new Exception("Missing failure log without latency monitor");
+            recorder.Stopping(StopCause.SessionError, false, false, true, "private-name", error, null);
+        }
+        var path = Directory.GetFiles(root.FullName, "*.jsonl").Single();
+        string[] lines;
+        for (int attempt = 0; ; attempt++)
+        {
+            try { lines = File.ReadAllLines(path); break; }
+            catch (IOException) when (attempt < 20) { await Task.Delay(10); }
+        }
+        var stop = lines.Select(line => JsonSerializer.Deserialize<JsonElement>(line))
+            .Single(row => row.GetProperty("kind").ValueEquals("stop")).GetProperty("data");
+        if (!stop.TryGetProperty("video", out var video)) throw new Exception($"Missing native failure: {stop}");
+        var values = video.GetProperty("values");
+        if (frames != (width == 1024 ? 1 : 0) || !stop.GetProperty("errorType").ValueEquals("IOException") ||
+            !video.GetProperty("hresult").ValueEquals("80070057") || video.GetProperty("exitCode").GetInt32() != 1 ||
+            video.GetProperty("width").GetInt32() != width || video.GetProperty("frames").GetInt32() != frames ||
+            values.GetProperty("vendorId").GetInt32() != 32902 || values.GetProperty("refreshHz").GetInt32() != 60 ||
+            values.GetProperty("softwareEncoder").GetInt32() != 0 ||
+            !video.GetProperty("site").ValueEquals(frames == 1 ? "frameSize" : "clockLead") ||
+            values.GetProperty("leadUs").GetInt32() != (frames == 1 ? 30895 : 2100000) ||
+            (frames == 1 ? values.GetProperty("actualWidth").GetInt32() != 1280 : values.GetProperty("limitUs").GetInt32() != 2000000) ||
+            lines.Any(line => line.Contains("private-name") || line.Contains("extra") || line.Contains(helper)))
+            throw new Exception("Invalid or unredacted video diagnostics");
+        Console.WriteLine($"PASS video JSONL: {frames} frames before native failure");
+    }
+    finally { root.Delete(true); }
+}
+
+await CheckVideoLogs(1024);
+await CheckVideoLogs(1026);
+if (LatencyRecorder.ForVideoFailure(null, true, 0) != null ||
+    LatencyRecorder.ForVideoFailure(new IOException("failed=80070057"), true, 0) != null)
+    throw new Exception("Unexpected log for non-video stop");
+var unknown = NativeVideo.Failure.Read("videoSite=private-name line=123\nfailed=1234G678\nWinRT=8000ffff private-name", 1, default, 0, null);
+if (unknown is not { Site: "winrt", Hresult: "8000FFFF", Values.Count: 0 }) throw new Exception("Invalid WinRT diagnostics");
+if (args is ["--video-logs"]) return;
+
 static async Task<byte[]> Generate(bool blue, CancellationToken token)
 {
     string executable = Environment.GetEnvironmentVariable("SKYDIVE_FFMPEG") ?? "";
