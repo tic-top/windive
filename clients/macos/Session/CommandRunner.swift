@@ -1,5 +1,6 @@
 import AppKit
 import CoreMedia
+import SkydiveCore
 
 @MainActor
 final class CommandRunner {
@@ -12,14 +13,11 @@ final class CommandRunner {
     private(set) var commands: CommandCore
     private var commandRun: Task<Void, Never>?
     private var displayPointer = DisplayPointer()
-    private var switchingDisplay = false
+    private var switchingDisplay: Bool { application.control.switching != 0 }
     private var reviewedTarget: ReviewedTarget?
     private let inspection = RealtimeInspection()
     private let input: RealtimeInput
-    private var composerFocused = false
-    private var quietUntil = ContinuousClock.now
-    private var physicalKeys = Set<UInt16>()
-    private var physicalButtons = Set<Int>()
+    private var quietPeriods: [RealtimeNack.Activity: Double] = [:]
     private var releaseTimeout: Task<Void, Never>?
     var isRunning: Bool { commandRun != nil }
     var pendingInspection: String? { inspection.pendingID }
@@ -39,7 +37,13 @@ final class CommandRunner {
         }
     }
 
-    func startSession() { commands = CommandCore(application: application) }
+    func startSession() {
+        commands = CommandCore(application: application)
+        quietPeriods = Dictionary(uniqueKeysWithValues: RealtimeNack.Activity.allCases.map { activity in
+            (activity, peer?.isOfflineReplay == true ? 0 :
+                UserDefaults.standard.double(forKey: "skydive.\(activity.name)QuietPeriodMilliseconds"))
+        })
+    }
 
     func attach(_ capture: RealtimeScreenCapture) {
         capture.heldKeyCodes = { [weak self] in self?.input.heldKeyCodes ?? [] }
@@ -47,14 +51,14 @@ final class CommandRunner {
             guard let self, let capture, self.capture === capture else { return }
             self.inspection.recordVideo(captureNTP: stamp)
         }
-        capture.updateSubmission(stopped: false, focused: composerFocused)
+        capture.updateSubmission(application.updateControl())
     }
 
     func receiveInspection(_ event: [String: Any]) { inspection.receive(event) }
     func interruptQueue() { commands.interrupt() }
 
     func pause() {
-        capture?.updateSubmission(stopped: true, focused: composerFocused)
+        capture?.updateSubmission(application.control)
         interruptInput()
     }
 
@@ -78,11 +82,8 @@ final class CommandRunner {
     func stopInput() {
         releaseTimeout?.cancel()
         releaseTimeout = nil
-        quietUntil = .now
-        physicalKeys.removeAll()
-        physicalButtons.removeAll()
         input.reset()
-        capture?.updateSubmission(stopped: true, focused: composerFocused)
+        capture?.updateSubmission(SkydiveControl())
     }
 
     func cancelRun() {
@@ -91,7 +92,6 @@ final class CommandRunner {
     }
 
     func reset() {
-        switchingDisplay = false
         displayPointer = DisplayPointer()
         inspection.reset()
         overlays.cancelReview()
@@ -99,39 +99,43 @@ final class CommandRunner {
         overlays.disconnect()
     }
 
-    func userInput(_ type: NSEvent.EventType, key: UInt16? = nil, button: Int? = nil) {
-        guard capture != nil, let session else { return }
-        if let key {
-            if type == .keyDown { physicalKeys.insert(key) }
-            if type == .keyUp, physicalKeys.remove(key) == nil { return }
+    func userInput(_ type: NSEvent.EventType, key: UInt16? = nil, button: Int? = nil,
+                   timeNS: UInt64 = ApplicationCore.nowNS) {
+        guard peer != nil, let activity = RealtimeNack.Activity(type) else { return }
+        let kind: ApplicationCore.ControlKind
+        switch type {
+        case .mouseMoved: kind = .move
+        case .keyDown: kind = key == nil ? .keyboardPulse : .keyDown
+        case .keyUp: kind = key == nil ? .keyboardPulse : .keyUp
+        case .flagsChanged: kind = .keyboardPulse
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown: kind = button == nil ? .clickPulse : .buttonDown
+        case .leftMouseUp, .rightMouseUp, .otherMouseUp: kind = button == nil ? .clickPulse : .buttonUp
+        case .scrollWheel: kind = .scroll
+        default: kind = .clickPulse
         }
-        if let button {
-            switch type {
-            case .leftMouseDown, .rightMouseDown, .otherMouseDown: physicalButtons.insert(button)
-            case .leftMouseUp, .rightMouseUp, .otherMouseUp:
-                guard physicalButtons.remove(button) != nil else { return }
-            default: break
-            }
+        let quiet = quietPeriods[activity] ?? 0
+        let code = key.map(UInt32.init) ?? UInt32(clamping: button ?? 0)
+        let control = application.updateControl(kind, code: code, quietMS: quiet, nowNS: timeNS)
+        capture?.updateSubmission(control)
+        if let scope = RealtimeNack.Activity(rawValue: control.record) {
+            let time = CMTime(value: Int64(clamping: timeNS), timescale: 1_000_000_000)
+            capture?.recordInput(scope, at: time, quietMS: quiet)
         }
-        guard let category = RealtimeNack.Activity(type)?.rawValue else { return }
-        let configured = peer?.isOfflineReplay == true ? 0 :
-            UserDefaults.standard.double(forKey: "skydive.\(category)QuietPeriodMilliseconds")
-        let milliseconds = configured.isFinite ? min(60_000, max(0, configured)) : 0
-        if milliseconds > 0 {
-            quietUntil = max(quietUntil, ContinuousClock.now.advanced(by: .milliseconds(milliseconds)))
-        }
-        if !view.suppressCommands, !composerFocused {
-            capture?.recordInput(type, at: CMClockGetTime(CMClockGetHostTimeClock()),
-                                 quietPeriod: CMTime(seconds: milliseconds / 1000, preferredTimescale: 1_000_000))
-        }
-        do { try session.dispatch("input", ["activity": category]) }
-        catch { session.finish(error.localizedDescription) }
+        if control.takeover != 0 { takeoverFromInput() }
+    }
+
+    func reconcileInput(_ kind: ApplicationCore.ControlKind) {
+        guard peer != nil else { return }
+        let control = application.updateControl(kind)
+        capture?.updateSubmission(control)
+        if control.takeover != 0 { takeoverFromInput() }
     }
 
     func composerFocusChanged(_ focused: Bool) {
-        composerFocused = focused
-        capture?.updateSubmission(stopped: view.suppressCommands, focused: focused)
-        if focused { interruptInput() }
+        let control = application.updateControl(focused ? .focus : .blur)
+        capture?.updateSubmission(control)
+        peer?.setMicrophoneEnabled(control.microphone != 0)
+        if control.takeover != 0 { takeoverFromInput() }
     }
 
     func takeoverFromInput() {
@@ -173,8 +177,7 @@ final class CommandRunner {
 
     func apply(_ updates: [[String: Any]]) throws {
         guard let session else { return }
-        let allowed = !switchingDisplay && !view.suppressCommands && !composerFocused &&
-            physicalKeys.isEmpty && physicalButtons.isEmpty && ContinuousClock.now >= quietUntil
+        let allowed = application.updateControl().allowed != 0
         let hasFrame = capture?.inputGeometry != nil
         let stale = CommandCore.captures(updates).filter {
             !inspection.belongsToCurrentCapture(captureNTP: $0.captureNTP, invalidCapture: $0.invalidCapture)
@@ -286,7 +289,7 @@ final class CommandRunner {
                     case .release:
                         releaseTimeout?.cancel()
                         input.release()
-                        overlays.returnPointer(dragging: false)
+                        overlays.returnPointer(dragging: false, after: application.control.pointer_return_ms)
                         try sendResult(command, status: "succeeded")
                         continue
                     case .inspect, .review, .input: break
@@ -315,10 +318,10 @@ final class CommandRunner {
                         try await changeDisplay(to: display, capture: capture)
                     case .input:
                         if try !overlays.perform(command, in: geometry, detail: detail, pointer: input.pixelPosition(in: geometry)) {
-                            try await input.perform(mapped, in: geometry)
+                            try await input.perform(mapped, in: geometry, application: application)
                             guard self.peer === peer, application.operation == execution.operation else { throw CancellationError() }
                             if execution.returnPointer {
-                                overlays.returnPointer(dragging: input.isDragging)
+                                overlays.returnPointer(dragging: input.isDragging, after: application.control.pointer_return_ms)
                             }
                             if execution.releaseTarget { reviewedTarget = nil }
                             routed = false
@@ -410,13 +413,13 @@ final class CommandRunner {
         overlays.clearPointer()
         guard !wasHolding, !commands.hasStop else { throw command.unsupported }
         let display = capture.displayID
+        let revision = application.control.revision
         let isCurrent: @MainActor () -> Bool = { [weak self, weak capture, weak peer] in
             guard let self, let capture, let peer, self.peer === peer, self.capture === capture,
                   capture.displayID == display, let current = capture.inputGeometry else { return false }
             return self.commands.active == command.id && !self.input.holding && !self.displayPointer.isPreviewing &&
                 current.displayBounds == geometry.displayBounds && current.width == geometry.width &&
-                current.height == geometry.height && !self.commands.checking && !self.switchingDisplay &&
-                !self.composerFocused && !self.view.suppressCommands
+                current.height == geometry.height && !self.commands.checking && self.application.permits(revision)
         }
         let outcome: ReviewOutcome
         if let cancel = commands.takeReviewCancellation() {
@@ -444,8 +447,8 @@ final class CommandRunner {
 
     private func changeDisplay(to id: CGDirectDisplayID, capture: RealtimeScreenCapture) async throws {
         guard let session else { throw CancellationError() }
-        switchingDisplay = true
-        defer { if self.capture === capture { switchingDisplay = false } }
+        application.updateControl(.switching)
+        defer { if self.capture === capture { application.updateControl(.switched) } }
         let pending = commands.drain()
         for skipped in pending { try sendResult(skipped, status: "skipped", code: "stale_context") }
         if commands.reviewInterrupted {

@@ -156,6 +156,25 @@ static class Desktop
     [DllImport("user32.dll")]
     static extern short GetAsyncKeyState(int key);
 
+    [DllImport("kernel32.dll")]
+    static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    static extern nint GetThreadDesktop(uint thread);
+
+    [DllImport("user32.dll", EntryPoint = "GetUserObjectInformationW")]
+    static extern bool GetDesktopInfo(nint desktop, int index, out int active, uint size, out uint needed);
+
+    internal static bool OnInputDesktop() =>
+        GetDesktopInfo(GetThreadDesktop(GetCurrentThreadId()), 6, out int active, sizeof(int), out _) && active != 0;
+
+    internal static bool KeyboardPressed()
+    {
+        for (int key = 7; key <= 254; ++key)
+            if (GetAsyncKeyState(key) < 0) return true;
+        return GetAsyncKeyState(3) < 0;
+    }
+
     [DllImport("user32.dll")]
     static extern bool GetCursorPos(out Point point);
 

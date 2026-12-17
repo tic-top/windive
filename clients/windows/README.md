@@ -27,11 +27,11 @@ NMAKE 分别缓存视频程序和探针的 C++ 主体，各编译一次，再链
 
 在 VS 2022 x64 Native Tools 命令提示符中进入 `clients/windows` 目录，运行 `.\BuildNative.cmd bin\desktop-x64 --desktop` 构建无控制台窗口的桌面版。诊断脚本仍使用下文默认的控制台构建，两者输出到不同目录。
 
-- 打开桌面版 `OpenSkydive.exe`，或按 Ctrl+Alt+Space 唤出顶部浮条。输入任务按 Enter 发送。左侧省略号打开菜单。多显示器时可在共享前或手动暂停后选屏。
-- 拖动空输入框、浮条空白处、状态提示或收起条左端的圆点可移动窗口。展开和收起共用拖动位置，退出应用后恢复默认位置。会话中点上箭头只收起，点右上角 × 则停止会话并隐藏窗口。空闲时点 × 隐藏窗口并保留输入草稿。
+- 打开桌面版 `OpenSkydive.exe`，或按 Ctrl+Alt+Space 唤出顶部浮条。输入任务按 Enter 发送。左侧省略号打开菜单。多显示器时可在共享前选屏。
+- 拖动空输入框、浮条空白处、状态提示或收起条左端的圆点可移动窗口。展开和收起共用拖动位置，退出应用后恢复默认位置。工作或语音期间点左上角 × 收起，空闲时点 × 隐藏窗口并保留输入草稿。点击收起条的小图标展开编辑器；工作期间点通知区图标则停止并隐藏。
 - 报错时点击提示右侧的复制图标，可复制完整错误（包括被省略的文字），再按 Ctrl+V 粘贴。粘贴给他人前请确认内容适合分享。
 - 语音监听期间遇到临时服务故障，旧会话结束后，空输入框下的提示旁会出现 **Reconnect voice**。点击后重新建立语音连接，不会自动重发任务或重复操作。需要续接已有检查点时仍须在菜单中显式选择。延迟监测的 `stop` 行仅记录白名单内的服务错误码和类型（`serverCode`、`serverType`），未知值记为 `other`，缺失值为 `null`，不记录错误正文。
-- 发送后状态条不抢焦点，点击文字展开。停止和语音恢复遵循共享核心。物理键鼠或触控板输入会中断当前模型动作批次、发送输入 NACK 并释放模型按键，视频继续；恢复后的新命令沿用 Mac 的接管流程。状态行的 Pause / Resume 仅响应用户显式点击。模型指针在状态条覆盖区域操作时，状态条暂时隐藏。无法应用窗口采集策略时回退到最小化。通知区菜单 Quit 退出。
+- 发送后状态条不抢焦点，点击文字展开。文字任务中点 Stop 结束会话，语音监听中点 Stop 暂停，点 ▶ 恢复。物理接管不需要手动恢复。模型指针在状态条覆盖区域操作时，状态条暂时隐藏。无法应用窗口采集策略时回退到最小化。通知区菜单 Quit 退出。
 - 原版记录提供顶部居中位置。Windows 展开时为共享提示和选屏保留空间，收起态参照 Swift 的 `compactControls`。正常启动不显示测速窗。
 
 ## 实时延迟监测（本机可选）
@@ -65,7 +65,7 @@ NMAKE 分别缓存视频程序和探针的 C++ 主体，各编译一次，再链
 
 - 原版帧提交检查停止状态和 `composerFocused`，接受 `capturedAt >= resumeTime`。Windows 对恢复后的第一帧沿用关键帧、单调时间戳、动作刷新与高清检查限制。聚焦对象参照 [Composer.swift](../macos/UI/Composer.swift#L174) 的文本编辑器绑定。窗口激活不代表编辑器获得焦点。
 - 原版指针状态和交还 及 输入仲裁和 NACK 区分用户与模型位置、指针输入与点击。Windows 在模型持有指针时核对预期位置，没有模型指针时核对相邻的系统位置。位移检查不能识别设备来源或没有位移的触控手势。物理接管由 core 中的统一效果中断当前批次、释放模型输入并清除旧指针目标；视频不中断。Windows 特有的原始输入/HID 映射仍由原生层提供，原版没有可供照搬的 Windows HID 手势阈值。
-- 监测日志新增 `gate`（共享暂停、语音暂停、输入框焦点）、`pointerInterruption`（指针中断）和 `framesSkipped`（采样间隔内未提交的普通帧按原因计数），都不记录坐标或输入内容。
+- 监测日志新增 `gate`（语音暂停、输入框焦点）、`pointerInterruption`（指针中断）和 `framesSkipped`（采样间隔内未提交的普通帧按原因计数），都不记录坐标或输入内容。
 
 ## 原生实时版
 
@@ -90,7 +90,7 @@ OpenSkydive.exe --rtc-loopback
 - Windows 查找当前用户安装的 Codex 或 ChatGPT 桌面应用，仅接受包族匹配、Store 签名且状态正常的 MSIX 包。助手应在包内 `app\resources\codex.exe` 或 `app\resources\codex-cli\bin\codex.exe`。`CODEX_CLI_PATH` 只能指定其中一个可信候选的完整路径。系统 PATH、独立 CLI、npm 启动脚本及旧的 `SKYDIVE_CODEX` 不参与查找。`OpenSkydive.exe --login-helper-probe` 只检查定位，不启动助手或读取登录信息。
 - 也可以在启动时将 `SKYDIVE_SIGNAL` 设为可信 SD 服务的完整 HTTPS 地址或回环 HTTP 地址，此时不发送 ChatGPT 凭据，offer 用 Windows 平台标识。服务需接受 Windows 的 WebRTC offer，支持 H.264、Opus 和有序数据通道 0，返回匹配的 `session.created`。真实控制要求连续 `batch_seq` 及命中已发送帧的 `input_video_capture_ntp_ms`。
 - `--realtime --pattern` 只发送合成图。若使用上面的构建路径，在仓库根目录运行 `npm ci --prefix tests/replay --ignore-scripts` 后执行 `node tools/sd-probe.mjs clients/windows/bin/native-x64/OpenSkydive.exe`，可在本机自动启动回放网关并检查双目标命中及回执，不需要官方授权。
-- 不带参数启动或 `--realtime` 时，首次先显示引导窗，然后打开控制窗，任务框为空。`--realtime --execute "任务"` 会预填任务。`--realtime --voice` 直接开始只用语音的会话。流程和文案与 macOS 浮条相同，见 macOS baseline：选择显示器，点 Send 开始文字任务，点 Speak to Skydive 开始语音会话；任务、画布和检查点在右键菜单中，采集选项和推理强度在设置中。关闭窗口会停止活动会话并隐藏到通知区，通知区菜单的 Quit 退出，Ctrl+Alt+Space 重新打开。按 Ctrl+Shift+. 或 1 秒内按两次 Esc 停止并隐藏窗口。
+- 不带参数启动或 `--realtime` 时，首次先显示引导窗，然后打开控制窗，任务框为空。`--realtime --execute "任务"` 会预填任务。`--realtime --voice` 直接开始只用语音的会话。流程和文案与 macOS 浮条相同，见 macOS baseline：选择显示器，点 Send 开始文字任务，点 Speak to Skydive 开始语音会话；任务、画布和检查点在右键菜单中，采集选项和推理强度在设置中。通知区菜单的 Quit 退出，Ctrl+Alt+Space 重新打开。按 Ctrl+Shift+. 或 1 秒内按两次 Esc 停止并隐藏窗口。
 - 单独 `dotnet publish` 只构建主程序。实时模式还需要同目录的 `SkydiveCore.dll` 和 `NativeVideo.exe`，详见 [原生视频源](NativeVideo.md)。辅助程序目前按 x64 验证。它实测后选用编码器，所有显卡的硬件编码器都不可用时才用 Windows 软件编码，不要求独立显卡。
 - 分发前请阅读输出中的 `licenses/SIPSorcery.md`。所用 10.0.22 包含额外地域使用和分发限制。
 
@@ -100,7 +100,11 @@ OpenSkydive.exe --rtc-loopback
 
 成功回执的 `timestamp` 记录动作完成时的单调秒数。`computer.wait` 使用同一时钟，最多提前 5 秒。`computer.sleep` 接收非负毫秒数，上限 5000，执行时向上取整到毫秒。
 
-物理键鼠输入按 `pointer/keyboard/all` 记入共享 Rust core 的 `computer.input.nack` 跟踪器。Windows 只计物理设备（`WM_INPUT` 有设备句柄）；模型自己的 `SendInput` 和发往控制窗的输入不计。精确式触控板的滚动和轻点到达应用时没有设备句柄，所以按它自己的 HID 报告计（`Input/RawInput.cs`）：一指移动为 `pointer`，两指以上移动（滚动）、增减手指、滚动结束的抬起、按下或松开触控板、轻点为 `all`；手指静止放着、刚放下和手掌（无 Confidence）不计。客户端还会核对系统指针与预期位置，补充检测未收到原始鼠标事件的指针位移。输入 NACK 在下一帧前发送；core 同时返回统一的 `takeover` 效果，取消当前命令、跳过旧队列、释放模型按键并清除旧指针/检查目标，视频继续提交。模型可在后续帧上继续操作。Windows 的显式 Pause / Resume 是独立 UI 操作。Ctrl+Shift+. 或两次 Esc 终止会话，只计物理键盘。输入框有焦点时暂停画面提交和命令执行。输入框失焦、隐藏或最小化只解除焦点限制。模型指针单独绘制，点击和拖动时临时使用系统指针。控制窗、用户指针、动作预览和透明标注层请求系统排除采集；设置中开启 “Include OpenSkydive windows in realtime video” 后，除指针窗外的这些窗口进入画面。独立画布留在共享画面中，可在任务结束后重开。
+Windows 将有设备句柄的 `WM_INPUT` 键鼠按放、滚轮、移动和设备移除事件交给 Rust，过滤没有设备句柄的模型 `SendInput`。精确式触控板的滚动和轻点到达应用时没有设备句柄，因此使用其 HID 报告（`Input/RawInput.cs`），保留同一消息中每份报告的按放变化。静止手指和手掌不算输入。客户端还核对系统指针与预期位置，补充检测未收到原始鼠标事件的位移。
+
+Rust 决定 `computer.input.nack` 的范围（`pointer/keyboard/all`）和接管效果。接管取消当前命令、跳过旧队列、释放模型按键并清除旧指针及检查目标，视频继续提交。用户仍按住键或按钮时，即使有新画面也不允许普通模型动作。所有按键和按钮松开后，还需满足静默期和画面时效条件。输入框聚焦期间暂停画面、麦克风提交和命令执行，仍跟踪设备按放。失焦、隐藏或最小化只解除焦点限制，不解除语音 Stop。
+
+模型指针单独绘制。控制窗、用户指针、动作预览和透明标注层请求系统排除采集；设置中开启 “Include OpenSkydive windows in realtime video” 后，除指针窗外的这些窗口进入画面。独立画布留在共享画面中，可在任务结束后重开。
 
 ### 光标和多屏
 

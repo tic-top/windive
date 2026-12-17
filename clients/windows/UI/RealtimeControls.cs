@@ -6,7 +6,6 @@ using System.Runtime.InteropServices;
 // canvases, the checkpoint and recent prompts are in the same right-click menu, the options are
 // in Settings, the first-run setup shows before it, the notification-area icon has the macOS
 // status menu, closing hides the window, and Esc twice or Ctrl+Shift+. stops (macOS ⇧⌘.).
-// Display selection and Pause are Windows-only.
 sealed partial class Realtime
 {
     readonly ComboBox displays = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
@@ -17,12 +16,11 @@ sealed partial class Realtime
     readonly Spinner progress = new() { Visible = false };
     readonly Button resumeVoice = new ComposerButton("resume") { Text = UICore.Text("composer.resumeVoice"), Visible = false };
     readonly Control spacer = new() { Visible = false };
-    readonly NoticeButton pause = new(UICore.Text("windows.pause")) { Visible = false };
     readonly Button stop = new ComposerButton("stop") { Text = UICore.Text("composer.stop"), Visible = false };
     readonly TextBox prompt = new() { Dock = DockStyle.Fill, MaxLength = 16384 };
     readonly ContextMenuStrip menu = new();
     readonly NotifyIcon tray = new() { Icon = AppIcons.Tray };
-    bool voiceCoach, escapeDown, inputMonitored, pauseShown;
+    bool voiceCoach, escapeDown, inputMonitored;
     uint rawHeader;
     CommandPreviews? previews;
     SkydiveSetup? setupWindow;
@@ -65,11 +63,6 @@ sealed partial class Realtime
         disconnectVoice.Click += (_, _) => controller.Interrupt(StopCause.VoiceDisconnect);
         stop.Click += (_, _) => controller.StopPressed();
         resumeVoice.Click += (_, _) => controller.Resume();
-        pause.Click += (_, _) =>
-        {
-            if (viewState.Held) controller.Resume();
-            else controller.TogglePause();
-        };
         // The submission fence tests composerFocused.
         // Composer.swift binds this to the editor, not activation of its host window.
         void FocusChanged(object? sender, EventArgs e) =>
@@ -98,12 +91,21 @@ sealed partial class Realtime
     {
         base.OnHandleCreated(e);
         if (controller.Pattern || probing) return;
-        Device[] devices = [new() { Page = 1, Usage = 6, Flags = 0x100, Window = Handle },
-                            new() { Page = 1, Usage = 2, Flags = 0x100, Window = Handle }];
+        const uint inputSinkWithDeviceChanges = 0x2100;
+        Device[] devices = [new() { Page = 1, Usage = 6, Flags = inputSinkWithDeviceChanges, Window = Handle },
+                            new() { Page = 1, Usage = 2, Flags = inputSinkWithDeviceChanges, Window = Handle }];
         inputMonitored = RegisterRawInputDevices(devices, 2, (uint)Marshal.SizeOf<Device>());
+        const uint desktopSwitch = 0x0020;
+        desktopChanged = (hook, _, _, _, _, _, _) =>
+        {
+            if (hook == desktopHook && IsHandleCreated && !Disposing && !IsDisposed && controller.Live)
+                BeginInvoke(ReconcileInput);
+        };
+        desktopHook = SetWinEventHook(desktopSwitch, desktopSwitch, 0, desktopChanged, 0, 0, 0);
+        sessionNotifications = WTSRegisterSessionNotification(Handle, 0);
         // Touchpad contacts (HID digitizer, touch pad): a precision touchpad's scrolls and taps reach apps
         // without a device handle, so its reports are its input (RawInput). Without a touchpad nothing comes.
-        bool touchpad = RegisterRawInputDevices([new() { Page = 0x0D, Usage = 0x05, Flags = 0x100, Window = Handle }], 1,
+        bool touchpad = RegisterRawInputDevices([new() { Page = 0x0D, Usage = 0x05, Flags = inputSinkWithDeviceChanges, Window = Handle }], 1,
             (uint)Marshal.SizeOf<Device>());
         RealtimeTrace.Shared?.Note("input_monitor", new { mouseAndKeyboard = inputMonitored, touchpad });
         // MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_OEM_PERIOD. Like macOS, a key taken by another app is not an error.
@@ -123,6 +125,10 @@ sealed partial class Realtime
     {
         if (!controller.Pattern && !probing)
         {
+            if (sessionNotifications) WTSUnRegisterSessionNotification(Handle);
+            if (desktopHook != 0) UnhookWinEvent(desktopHook);
+            desktopHook = 0;
+            desktopChanged = null;
             UnregisterHotKey(Handle, (int)StopHotKey);
             UnregisterHotKey(Handle, (int)OpenHotKey);
         }
@@ -167,7 +173,6 @@ sealed partial class Realtime
             if (!controller.Submit(text)) return;
             prompt.Clear();
             CollapseComposer();
-            if (viewState.Paused) _ = controller.ResumeWhenReleased();
             UpdateComposer();
             return;
         }
@@ -313,28 +318,22 @@ sealed partial class Realtime
         };
     }
 
-    /// A press on the notification-area icon first activates the taskbar, so the composer has lost focus by
-    /// the time the click arrives. A composer that had it until this press (`outsidePending`) still counts as
-    /// the shown one: the click hides it, and the outside-click rule leaves it to the icon.
-    void TrayDown()
-    {
-        trayFocused = ContainsFocus || NoticeFocused || outsidePending;
-        outsidePending = false;
-    }
+    void TrayDown() => outsidePending = false;
 
     /// macOS `statusPressed`: the setup until complete, stop while working, otherwise show or hide.
-    void TrayPressed()
+    void TrayPressed() => PanelPressed(ApplicationCore.PanelIntent.Tray);
+
+    void PanelPressed(ApplicationCore.PanelIntent intent)
     {
-        bool focused = trayFocused || ContainsFocus || NoticeFocused;
-        trayFocused = false;
-        if (setup is { Complete: false }) ShowPanel();
-        else if (Working) StopAndHide(StopCause.TrayStop);
-        else if (Visible && WindowState != FormWindowState.Minimized && focused)
+        switch (ApplicationCore.Panel(intent, setup is not { Complete: false }, Working, viewState.VoiceOn,
+            Visible && !compact && WindowState != FormWindowState.Minimized))
         {
-            if (controller.Voice && Live) CollapseComposer();
-            else Hide();
+            case ApplicationCore.PanelAction.Show: ShowPanel(); break;
+            case ApplicationCore.PanelAction.Collapse: CollapseComposer(); break;
+            case ApplicationCore.PanelAction.Hide: Hide(); break;
+            case ApplicationCore.PanelAction.DisconnectAndHide: StopAndHide(StopCause.TrayStop); break;
+            default: throw new InvalidDataException("Unknown panel action");
         }
-        else ShowPanel();
     }
 
     /// macOS Quit (`NSApp.terminate`): ends the session and the app.
@@ -467,7 +466,7 @@ sealed partial class Realtime
                 case "waveform": shown.Add(disconnectVoice); disconnectVoice.Text = view.Label("waveform"); break;
                 case "resumeVoice":
                     shown.Add(resumeVoice);
-                    resumeVoice.Text = viewState.Paused ? UICore.Text("windows.resume") : view.Label("resumeVoice");
+                    resumeVoice.Text = view.Label("resumeVoice");
                     break;
                 case "stop": shown.Add(stop); stop.Text = view.Label("stop"); break;
                 case "spacer": shown.Add(spacer); break;
@@ -477,8 +476,6 @@ sealed partial class Realtime
         foreach (var control in new Control[] { share, speak, progress, cancelVoice, disconnectVoice, resumeVoice, stop, spacer })
             control.Visible = shown.Contains(control);
         composerShown = shown;
-        pauseShown = viewState.Held ? !shown.Contains(resumeVoice) : viewState.ShowPause;
-        pause.Text = UICore.Text(viewState.Held ? "windows.resume" : "windows.pause");
         if (view.Dismiss == null) hovering = false;
         LayoutComposer();
         UpdatePill(view);

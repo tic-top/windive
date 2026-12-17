@@ -1,4 +1,5 @@
 using Microsoft.Win32.SafeHandles;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -13,6 +14,53 @@ sealed class ApplicationCore : SafeHandleZeroOrMinusOneIsInvalid
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
     static extern void skydive_application_free(IntPtr handle);
+
+    public enum ControlKind : uint
+    {
+        Query, Move, KeyDown, KeyUp, ButtonDown, ButtonUp, Scroll, DeviceRemoved,
+        Focus, Blur, Switching, Switched, KeyboardPulse, ClickPulse, ReconcileKeyboard, ReconcileButtons
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct ControlEvent(ulong Device, double QuietMs, ControlKind Kind, uint Code, long NowNtp = 0);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct Control(ulong Revision, ulong QuietUntilNs, uint Allowed, uint Submit,
+        uint Microphone, uint Takeover, uint Record, uint Focused, uint Switching, uint PointerReturnMs, ulong ButtonsDown)
+    {
+        internal bool Permits(ulong revision) => skydive_control_permits(in this, revision, NowNs);
+        internal bool Frame(long captured, long resume) => skydive_control_frame(in this, captured, resume);
+    }
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    static extern bool skydive_application_control(ApplicationCore handle, ulong generation, ulong nowNs,
+        in ControlEvent input, uint count, out Control control);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    static extern bool skydive_control_permits(in Control control, ulong revision, ulong nowNs);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    static extern bool skydive_control_frame(in Control control, long captured, long resume);
+
+    internal enum PanelIntent : uint { Tray = 1, Logo }
+    internal enum PanelAction : uint { Show = 1, Collapse, Hide, DisconnectAndHide }
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl, EntryPoint = "skydive_control_panel")]
+    internal static extern PanelAction Panel(PanelIntent intent, [MarshalAs(UnmanagedType.I1)] bool setupComplete,
+        [MarshalAs(UnmanagedType.I1)] bool working, [MarshalAs(UnmanagedType.I1)] bool voiceOn,
+        [MarshalAs(UnmanagedType.I1)] bool expandedVisible);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl, EntryPoint = "skydive_control_handback")]
+    internal static extern uint Handback([MarshalAs(UnmanagedType.I1)] bool hasCursor,
+        [MarshalAs(UnmanagedType.I1)] bool sameScreen, [MarshalAs(UnmanagedType.I1)] bool inside, double dx, double dy);
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
@@ -55,6 +103,22 @@ sealed class ApplicationCore : SafeHandleZeroOrMinusOneIsInvalid
     public Snapshot State => state;
     public ulong Generation => State.Generation;
     public ulong Operation => State.Operation;
+
+    internal static ulong NowNs => (ulong)(Stopwatch.GetTimestamp() * (1e9 / Stopwatch.Frequency));
+    Control control;
+    internal bool Permits(ulong revision) => control.Permits(revision);
+    internal uint PointerReturnMs => control.PointerReturnMs;
+
+    internal Control UpdateControl(ControlEvent input = default, ulong? nowNs = null)
+    {
+        lock (gate)
+        {
+            if (!skydive_application_control(this, Generation, nowNs ?? NowNs, in input,
+                input.Kind == ControlKind.Query ? 0u : 1u, out control))
+                control = default;
+            return control;
+        }
+    }
 
     public ApplicationCore() : base(true)
     {

@@ -143,11 +143,11 @@ final class RealtimePointer {
         present(Pose(point: point, degrees: degrees))
     }
 
-    func returnWhenIdle(dragging: Bool) {
+    func returnWhenIdle(dragging: Bool, after milliseconds: UInt32) {
         handback?.cancel()
         guard !dragging, ownership != nil else { return }
         handback = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(350)) }
+            do { try await Task.sleep(for: .milliseconds(milliseconds)) }
             catch { return }
             self?.returnControl()
         }
@@ -166,11 +166,17 @@ final class RealtimePointer {
             userPanel?.orderOut(nil)
         }
         let current = cursor.location()
-        let reason: String? = if current == nil { "no_cursor" }
-            else if cursor.screen(ownership.user) != ownership.screen { "display_changed" }
-            else if active?.bounds.contains(current!) != true { "outside_display" }
-            else if abs(current!.x - ownership.target.x) > 1 || abs(current!.y - ownership.target.y) > 1 { "user_moved" }
-            else { nil }
+        let status = ApplicationCore.handback(hasCursor: current != nil,
+                                              sameScreen: cursor.screen(ownership.user) == ownership.screen,
+                                              inside: current.map { active?.bounds.contains($0) == true } ?? false,
+                                              dx: (current?.x ?? 0) - ownership.target.x, dy: (current?.y ?? 0) - ownership.target.y)
+        let reason: String? = switch status {
+        case .restore: nil
+        case .noCursor: "no_cursor"
+        case .displayChanged: "display_changed"
+        case .outsideDisplay: "outside_display"
+        case .userMoved: "user_moved"
+        }
         // SKYDIVE_TRACE: each handback decision, like Windows `ReturnWhenIdle` (tests/replay/hand-check.mjs --summary).
         func point(_ p: CGPoint?) -> Any { p.map { [Double($0.x), Double($0.y)] } ?? NSNull() }
         RealtimeTrace.shared?.note(["what": "handback", "outcome": reason == nil ? "moved" : "skipped", "reason": reason ?? NSNull(),
@@ -314,7 +320,7 @@ extension RealtimePointer {
         guard try shared.perform(command(45), in: frame, pointer: (220, 224)) else { throw failure() }
         location.x += 10
         shared.takeControl(at: location, in: frame.displayBounds)
-        shared.returnWhenIdle(dragging: true)
+        shared.returnWhenIdle(dragging: true, after: 0)
         guard shared.handback == nil, rendered == Pose(point: location, degrees: 45), hides == 1 else { throw failure() }
         shared.returnControl()
         guard location == user, restores == 1, shows == 1, rendered != nil else { throw failure() }

@@ -21,6 +21,8 @@ test('client boundaries cover new files on both platforms', context => {
   const clean = run()
   assert.equal(clean.status, 0, clean.stderr)
   const regressions = {
+    'windows/Session/Held.cs': 'if (AnyInputHeld()) return;',
+    'macos/Session/Held.swift': 'private var physicalKeys = Set<UInt16>()',
     'windows/UI/Controls.cs': 'if (Live) _ = Apply(application.Dispatch("stop"));',
     'windows/UI/Audio.cs': 'peer?.SetMicrophoneEnabled(false);',
     'macos/UI/Preview.swift': 'capture?.updateSubmission(stopped: true, focused: false)',

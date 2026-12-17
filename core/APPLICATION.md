@@ -22,6 +22,26 @@
 - `handshake` 接收 `expectedSessionId` 和 `event`，只需消息头，返回 `created / mismatch / closed / failure / other`。Swift 在缓存启动消息和等待关闭时使用；两端都将 answer 的 ID 交给 `server`。两条路径共用 `protocol::classify`。绑定 `session.created` 时，缺失、空值或不匹配都拒绝，独立回放也要提供预期 ID。
 - 检查帧有独立的视频流代次，Windows 编码和 UI 并行，不能持有应用锁等待帧。检查、标注、NACK 等继续使用各自的 Rust 领域接口；逐帧计算、指针运动和坐标映射仍走纯 C。独立探针可单独创建领域句柄。
 
+## 控制权和时钟
+
+`skydive_application_control` 与 JSON 分派共用独占 Application 句柄。输入包含当前会话代次、单调纳秒、事件数组及元素数；空数组刷新许可。过期、关闭、未知事件整批拒绝并清零输出。`control` JSON 操作用相同的转换回放三端夹具，不在逐帧或逐步路径使用。
+
+| kind | 事实 |
+|---|---|
+| 1、6 | 移动、滚轮 |
+| 2、3、4、5 | 键按下、键松开、按钮按下、按钮松开。`device` 和 `code` 在设备内配对，重复按下不累加 |
+| 7 | 设备移除，清掉该设备的按住状态 |
+| 8、9 | 编辑器聚焦、失焦 |
+| 10、11 | 切屏开始、结束 |
+| 12、13 | 无成对按放信息的键盘、点击类活动 |
+| 14、15 | 系统确认键盘或按钮已全部松开。只清该类遗留状态；本来未按住则不改变修订号，不发 NACK |
+
+静默从事件单调时间开始，`quiet_ms` 的校验与微秒精度见 原版证据。`now_ntp` 为物理接管时的 NTP 毫秒，沿用 `Freshness`，不得用静默时钟替代。上一轮按住时收到的画面不能跨过最后一次松开。会话开始预留 512 个同时按住的位置，超限后拒绝普通输入直到对应类别确认全松或断开。`quiet_until_ns` 给出最早可重验的时刻，不延迟重放已拒绝命令。
+
+`allowed` 是普通命令的必要条件，非目标或画面的授权；入队和执行都在 Rust 内重验。`revision` 随接管、聚焦和语音暂停变化，异步动作拿开始时的修订号向最新快照调用 `skydive_control_permits`。`submit` 独立控制画面，`skydive_control_frame` 比较同一媒体时基上的采集和恢复时间。`microphone` 在语音启动或监听且编辑器未聚焦时打开。`takeover` 要求原生端执行清理；在没有新工作时连续活动只更新修订、静默和帧截止。`record` 是最后一个需要登记的 NACK 类别（0 无、1 指针、2 键盘、3 点击）。需要按类发送 NACK 时每次传一个事件，不合并不同类别或时刻。无待处理边界时通过 `skydive_nack_active` 跳过逐帧 JSON。
+
+`skydive_control_panel` 区分托盘和小浮窗；× 继续使用 `composer.dismiss`。指针归还由 `pointer_return_ms` 和 `skydive_control_handback` 决定，不影响用户交回控制权的时间。
+
 ## 允许的状态转换
 
 | 输入 | 前置状态 | 变化与有序输出 |

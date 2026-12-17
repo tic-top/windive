@@ -63,6 +63,32 @@ SkydiveApplication *skydive_application_new(void);
 void skydive_application_free(SkydiveApplication *handle);
 char *skydive_application_call(SkydiveApplication *handle, const char *request);
 
+#define SKYDIVE_CONTROL_ABI_VERSION 1
+
+typedef struct {
+    uint64_t device;
+    double quiet_ms;
+    uint32_t kind, code;
+    int64_t now_ntp;
+} SkydiveControlEvent;
+
+typedef struct {
+    uint64_t revision, quiet_until_ns;
+    uint32_t allowed, submit, microphone, takeover, record, focused, switching, pointer_return_ms;
+    uint64_t buttons_down;
+} SkydiveControl;
+
+bool skydive_application_control(SkydiveApplication *handle, uint64_t generation, uint64_t now_ns,
+                                 const SkydiveControlEvent *events, uint32_t count, SkydiveControl *out);
+bool skydive_control_permits(const SkydiveControl *control, uint64_t revision, uint64_t now_ns);
+bool skydive_control_frame(const SkydiveControl *control, int64_t captured, int64_t resume);
+uint32_t skydive_control_panel(uint32_t intent, bool setup_complete, bool working, bool voice_on, bool expanded_visible);
+uint32_t skydive_control_handback(bool has_cursor, bool same_screen, bool inside, double dx, double dy);
+uint64_t skydive_control_quiet(double ms);
+typedef struct SkydiveNack SkydiveNack;
+bool skydive_nack_active(SkydiveNack *handle);
+void skydive_nack_record(SkydiveNack *handle, uint32_t activity, int64_t at, int64_t quiet);
+
 /* ---- Session info, offer and NACK (core/src/session_api.rs) ----
  * Same conventions as the history calls: one JSON request {"op": ...} per
  * call, reply {"ok": ...} or {"error": name}, freed with skydive_string_free.
@@ -72,7 +98,6 @@ typedef struct SkydiveSession SkydiveSession;
 SkydiveSession *skydive_session_new(void);
 void skydive_session_free(SkydiveSession *handle);
 char *skydive_session_call(SkydiveSession *handle, const char *request);
-typedef struct SkydiveNack SkydiveNack;
 SkydiveNack *skydive_nack_new(void);
 void skydive_nack_free(SkydiveNack *handle);
 char *skydive_nack_call(SkydiveNack *handle, const char *request);

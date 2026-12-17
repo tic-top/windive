@@ -1,0 +1,11 @@
+[
+  {"request":{"version":1,"op":"start","voice":false},"expect":{"generation":1}},
+  {"request":{"version":1,"op":"server","generation":1,"expectedSessionId":"local","event":{"type":"session.created","session":{"id":"local"}}},"expect":{"connection":"ready"}},
+  {"request":{"version":1,"op":"control","generation":1,"nowNs":1,"events":[{"kind":2,"code":37},{"kind":4,"code":0}]},"expect":{"allowed":0}},
+  {"request":{"version":1,"op":"server","generation":1,"event":{"type":"computer.label.updated","label_id":"now","title":"working"}},"expect":{"effects":["observe","history","label"]}},
+  {"request":{"version":1,"op":"control","generation":1,"nowNs":2,"events":[{"kind":14,"nowNtp":100}]},"expect":{"allowed":0,"record":0,"buttonsDown":1,"takeover":0}},
+  {"request":{"version":1,"op":"control","generation":1,"nowNs":3,"events":[{"kind":15,"nowNtp":101}]},"expect":{"allowed":1,"record":0,"buttonsDown":0}},
+  {"request":{"version":1,"op":"control","generation":1,"nowNs":4,"events":[{"kind":14},{"kind":15}]},"expect":{"allowed":1,"takeover":0,"record":0}},
+  {"request":{"version":1,"op":"domain","generation":1,"domain":"commands","request":{"op":"fresh","command":{"id":"old","type":"computer.click","captureNTP":101,"fields":{"type":"computer.click"}},"nowNtp":103}},"expect":{"ok":false}},
+  {"request":{"version":1,"op":"domain","generation":1,"domain":"commands","request":{"op":"fresh","command":{"id":"new","type":"computer.click","captureNTP":102,"fields":{"type":"computer.click"}},"nowNtp":103}},"expect":{"ok":true}}
+]

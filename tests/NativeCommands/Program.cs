@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 
 using var ui = new UiContext();
 SynchronizationContext.SetSynchronizationContext(ui);
-var tests = RunAllAsync();
+var tests = args.Contains("--held-input") ? TestHeldInputAsync() : RunAllAsync();
 while (!tests.IsCompleted) ui.RunOne();
 tests.GetAwaiter().GetResult();
 
@@ -14,6 +14,7 @@ static async Task RunAllAsync() => await Task.WhenAll(Task.Run(TestSharedFixture
 
 static async Task RunTestsAsync()
 {
+    await TestHeldInputAsync();
     Check(NativeCommands.CaptureAgeMs(0, 1700000000000) is null);
     Check(NativeCommands.CaptureAgeMs(1700000000000, 1700000000000) is null);
     Check(NativeCommands.CaptureAgeMs(3908988799983, 1700000000000) == 17);
@@ -396,6 +397,38 @@ static async Task TestPreviewsAsync()
         append = new string('é', 32768) })]);
     Check(state.Count == 0);
     Console.WriteLine("PASS text and ink snapshots, label styles, UTF-8 bounds, preview withdrawal");
+}
+
+static async Task TestHeldInputAsync()
+{
+    foreach (var activity in new[] { "keyboard", "click" })
+    {
+        using var application = Fixture.Start();
+        var fixture = new Fixture(application: application);
+        var runner = fixture.Runner;
+        runner.StrictFrames = true;
+        long now = 100;
+        runner.NowNtp = () => now;
+        var down = activity == "keyboard" ? ApplicationCore.ControlKind.KeyDown : ApplicationCore.ControlKind.ButtonDown;
+        var up = activity == "keyboard" ? ApplicationCore.ControlKind.KeyUp : ApplicationCore.ControlKind.ButtonUp;
+        var input = application.UpdateControl(new(1, 0, down, 1, now));
+        Check(input.Takeover != 0 && input.Submit != 0 && input.Record == (activity == "keyboard" ? 2u : 3u));
+        if (activity == "click") Check(application.UpdateControl(new(1, 0, ApplicationCore.ControlKind.Move, 0, now)).Record == 3);
+        runner.Takeover();
+        now = 110;
+        Check(runner.RecordFrame(now, new Size(640, 480), runner.FrameGeneration));
+        await fixture.Accept([Ready("held", Move(), now)]);
+        Check(fixture.Actions.Count == 0, $"{activity} held across fresh frame executed {fixture.Actions.Count} commands");
+        Status(fixture, "held", "skipped", "user_input");
+        var release = application.UpdateControl(new(1, 0, up, 1, ++now));
+        if (release.Takeover != 0) runner.Takeover();
+        await fixture.Accept([Ready("before-release", Move(), 110)]);
+        Check(fixture.Actions.Count == 0);
+        Check(runner.RecordFrame(++now, new Size(640, 480), runner.FrameGeneration));
+        await fixture.Accept([Ready("released", Move(), now)]);
+        Status(fixture, "released", "succeeded");
+        Check(fixture.Actions.Count == 1);
+    }
 }
 
 static async Task TestFramesAsync()
@@ -855,14 +888,15 @@ sealed class Fixture
     public int FrameWaits { get; private set; }
     public int DoneCalls { get; private set; }
 
-    public Fixture(Func<Task>? nextFrame = null, Func<JsonElement, bool>? complete = null, Func<Task>? beforeComplete = null)
+    public Fixture(Func<Task>? nextFrame = null, Func<JsonElement, bool>? complete = null, Func<Task>? beforeComplete = null,
+        ApplicationCore? application = null)
     {
         var ui = SynchronizationContext.Current;
         void CheckUi()
         {
             if (SynchronizationContext.Current != ui) throw new Exception("Callback left UI context");
         }
-        Runner = new NativeCommands(Start(), value =>
+        Runner = new NativeCommands(application ?? Start(), value =>
         {
             CheckUi();
             var envelope = JsonSerializer.SerializeToElement(value);

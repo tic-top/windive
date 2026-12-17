@@ -1,9 +1,107 @@
 import AppKit
+import Carbon.HIToolbox
 import CoreMedia
 import ScreenCaptureKit
 
 @MainActor
 enum SessionProbe {
+    static func voiceControl() throws -> ApplicationCore {
+        let application = ApplicationCore()
+        _ = try application.dispatch("start", ["voice": true])
+        _ = try application.dispatch("server", ["expectedSessionId": "control", "event": [
+            "type": "session.created", "session": ["id": "control"]
+        ]])
+        return application
+    }
+
+    static func probeControl() throws {
+        let failure = OpenSkydiveError.message("控制权、焦点与输入释放不一致。")
+        let peer = SkydiveRealtimePeer(replay: MacSessionReplay())
+        let state = SessionController(overlays: SessionOverlays(simulated: true), input: RealtimeInput { _ in })
+        state.bind(peer)
+        defer { state.disconnect() }
+        try state.dispatch("start", ["voice": true])
+        guard state.application.control.microphone == 1 else { throw failure }
+        state.composerFocusChanged(true)
+        guard state.application.control.microphone == 0 else { throw failure }
+        state.composerFocusChanged(false)
+        _ = state.attachCapture(to: peer, multiDisplay: false)
+        try state.handle(["type": "session.created", "session": ["id": "probe"]], expectedSessionID: "probe")
+        let application = state.application
+        let revision = application.control.revision
+        state.userInput(.mouseMoved)
+        guard application.control.record == 1 else { throw failure }
+        state.userInput(.keyDown, key: 12)
+        state.userInput(.keyDown, key: 12)
+        guard application.control.record == 2 else { throw failure }
+        state.userInput(.leftMouseDown, button: 0)
+        guard application.control.record == 3, application.control.allowed == 0, application.control.submit == 1,
+              application.control.microphone == 1 else { throw failure }
+        state.composerFocusChanged(true)
+        state.userInput(.keyUp, key: 12)
+        guard application.control.record == 0, application.control.submit == 0,
+              application.control.microphone == 0 else { throw failure }
+        state.composerFocusChanged(false)
+        guard application.control.allowed == 0, application.control.submit == 1,
+              application.control.microphone == 1 else { throw failure }
+        state.userInput(.leftMouseUp, button: 0)
+        guard application.control.allowed == 1, !application.permits(revision),
+              application.permits(application.control.revision) else { throw failure }
+        state.userInput(.keyUp, key: 12)
+        guard application.control.record == 0, application.control.takeover == 0 else { throw failure }
+        try probeModifiers(state)
+        guard ApplicationCore.panel(.logo, setupComplete: true, working: true, voiceOn: true, expandedVisible: false) == .show,
+              ApplicationCore.panel(.tray, setupComplete: true, working: true, voiceOn: true, expandedVisible: false) == .disconnectAndHide,
+              ApplicationCore.panel(.tray, setupComplete: true, working: false, voiceOn: true, expandedVisible: true) == .collapse,
+              ApplicationCore.panel(.tray, setupComplete: true, working: false, voiceOn: false, expandedVisible: true) == .hide
+        else { throw failure }
+        print("PASS control handoff, repeated key, release across focus, microphone and panel actions")
+    }
+
+    private static func probeModifiers(_ state: SessionController) throws {
+        let failure = OpenSkydiveError.message("修饰键按放、时钟或会话恢复校准不一致。")
+        let pairs = [(kVK_Shift, kVK_RightShift, NX_DEVICELSHIFTKEYMASK, NX_DEVICERSHIFTKEYMASK),
+                     (kVK_Control, kVK_RightControl, NX_DEVICELCTLKEYMASK, NX_DEVICERCTLKEYMASK),
+                     (kVK_Command, kVK_RightCommand, NX_DEVICELCMDKEYMASK, NX_DEVICERCMDKEYMASK),
+                     (kVK_Option, kVK_RightOption, NX_DEVICELALTKEYMASK, NX_DEVICERALTKEYMASK)]
+        func change(_ code: Int, _ mask: Int32, _ expected: NSEvent.EventType) throws {
+            guard let event = NSEvent.keyEvent(with: .flagsChanged, location: .zero,
+                                               modifierFlags: .init(rawValue: UInt(mask)), timestamp: 0,
+                                               windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                                               isARepeat: false, keyCode: UInt16(code)) else { throw failure }
+            let type = MacPhysicalInput.transition(event)
+            guard type == expected else { throw failure }
+            state.userInput(type, key: event.keyCode, timeNS: MacPhysicalInput.timeNS(event.cgEvent?.timestamp))
+        }
+        let start = ApplicationCore.nowNS
+        guard MacPhysicalInput.timeNS(0) >= start, MacPhysicalInput.timeNS(nil) >= start,
+              MacPhysicalInput.timeNS(123) == 123 else { throw failure }
+        for (left, right, leftMask, rightMask) in pairs {
+            try change(left, leftMask, .keyDown)
+            try change(right, leftMask | rightMask, .keyDown)
+            state.composerFocusChanged(true)
+            try change(left, rightMask, .keyUp)
+            state.composerFocusChanged(false)
+            guard state.application.control.allowed == 0 else { throw failure }
+            try change(right, 0, .keyUp)
+            guard state.application.control.allowed == 1 else { throw failure }
+        }
+        state.userInput(.keyDown, key: 42)
+        state.userInput(.rightMouseDown, button: 1)
+        state.reconcileInput(keysReleased: true, buttonsReleased: false)
+        guard state.application.control.allowed == 0 else { throw failure }
+        state.reconcileInput(keysReleased: false, buttonsReleased: true)
+        guard state.application.control.allowed == 1, state.application.control.record == 0 else { throw failure }
+        var physical = MacPhysicalInput()
+        state.userInput(.keyDown, key: UInt16(kVK_ANSI_Q))
+        physical.reconcile(state, keysReleased: false, buttonsReleased: true)
+        guard state.application.control.allowed == 0, physical.retry(on: .keyUp), !physical.retry(on: .mouseMoved) else { throw failure }
+        state.userInput(.keyUp, key: UInt16(kVK_Return))
+        physical.reconcile(state, keysReleased: true, buttonsReleased: true)
+        guard state.application.control.allowed == 1, !physical.retry(on: .keyUp) else { throw failure }
+        print("PASS left/right modifiers, timestamp fallback, unlock retry and release reconciliation")
+    }
+
     static func replayWindow(_ window: SCWindow, record: @escaping (CGEvent) -> Void,
                              refresh: () -> Void) async throws {
         let replay = MacSessionReplay()
@@ -17,6 +115,7 @@ enum SessionProbe {
         let state = SessionController(overlays: SessionOverlays(simulated: true, annotations: annotations), input: input)
         state.view.frameTelemetry = false
         state.bind(peer)
+        try state.dispatch("start", ["voice": false])
         let capture = state.attachCapture(to: peer, multiDisplay: false)
         defer { state.disconnect(); state.clearCanvases() }
         var normal: Int64 = 0
@@ -28,7 +127,6 @@ enum SessionProbe {
         }
         capture.onDetailEncoded = { stamp, _ in detail = stamp }
         try await capture.start(testWindow: window, videoWidth: 320)
-        try state.dispatch("start", ["voice": false])
         try state.observe(peer, expectedSessionID: "offline-replay")
         try replay.emit(["type": "session.created", "session": ["id": "offline-replay"]])
         try await replay.wait("首帧") { normal > 0 }
@@ -158,12 +256,12 @@ enum SessionProbe {
         let input = RealtimeInput(record: record)
         let state = SessionController(overlays: SessionOverlays(simulated: true), input: input)
         state.bind(peer)
+        try state.dispatch("start", ["voice": speech != nil])
         let capture = state.attachCapture(to: peer, multiDisplay: false)
         defer { state.disconnect() }
         try await capture.start(testWindow: window)
         _ = try await capture.waitForFrame()
         guard capture.inputGeometry != nil else { throw OpenSkydiveError.message("未收到独立测试窗首帧。") }
-        try state.dispatch("start", ["voice": speech != nil])
         guard let sessionID = peer.sessionID else { throw OpenSkydiveError.message("测试会话尚未绑定。") }
         try state.observe(peer, expectedSessionID: sessionID)
         state.composerFocusChanged(true)
@@ -244,10 +342,16 @@ enum SessionProbe {
         try? previousCommands.track("late")
         try state.handle(["type": "input.accepted", "delivery": "inference_transport", "client_event_id": "late"], expectedSessionID: "voice")
         guard state.view.voiceOn, !state.view.voiceStarting, !state.view.working else { throw failure }
+        state.composerFocusChanged(true)
+        guard state.application.control.microphone == 0, state.application.control.submit == 0,
+              state.view.voiceOn, !state.view.suppressCommands else { throw failure }
         state.stop()
         guard state.view.suppressCommands, !state.view.working else { throw failure }
+        state.composerFocusChanged(false)
+        guard state.application.control.microphone == 0, state.application.control.submit == 0 else { throw failure }
         state.resumeVoice()
-        guard !state.view.suppressCommands, state.view.voiceOn else { throw failure }
+        guard !state.view.suppressCommands, state.view.voiceOn, state.application.control.microphone != 0,
+              state.application.control.submit != 0 else { throw failure }
         try state.dispatch("submit")
         guard state.view.working else { throw failure }
         try state.runner.completeTask(hangup: false, interrupted: false)

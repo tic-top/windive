@@ -6,6 +6,44 @@ private final class ComposerPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
+struct MacPhysicalInput {
+    static let unlocked = Notification.Name("com.apple.screenIsUnlocked")
+    private var pending = false
+
+    @MainActor
+    mutating func reconcile(_ controller: SessionController, keysReleased: Bool, buttonsReleased: Bool) {
+        pending = !keysReleased || !buttonsReleased
+        controller.reconcileInput(keysReleased: keysReleased, buttonsReleased: buttonsReleased)
+    }
+
+    func retry(on type: NSEvent.EventType) -> Bool {
+        pending && (type == .keyUp || type == .leftMouseUp || type == .rightMouseUp || type == .otherMouseUp)
+    }
+
+    static func timeNS(_ timestamp: CGEventTimestamp?) -> UInt64 {
+        guard let timestamp, timestamp != 0 else { return ApplicationCore.nowNS }
+        return timestamp
+    }
+
+    static func transition(_ event: NSEvent) -> NSEvent.EventType {
+        guard event.type == .flagsChanged else { return event.type }
+        let mask: Int32
+        switch Int(event.keyCode) {
+        case kVK_Shift: mask = NX_DEVICELSHIFTKEYMASK
+        case kVK_RightShift: mask = NX_DEVICERSHIFTKEYMASK
+        case kVK_Control: mask = NX_DEVICELCTLKEYMASK
+        case kVK_RightControl: mask = NX_DEVICERCTLKEYMASK
+        case kVK_Option: mask = NX_DEVICELALTKEYMASK
+        case kVK_RightOption: mask = NX_DEVICERALTKEYMASK
+        case kVK_Command: mask = NX_DEVICELCMDKEYMASK
+        case kVK_RightCommand: mask = NX_DEVICERCMDKEYMASK
+        case kVK_Function: return event.modifierFlags.contains(.function) ? .keyDown : .keyUp
+        default: return .flagsChanged
+        }
+        return event.modifierFlags.rawValue & UInt(mask) != 0 ? .keyDown : .keyUp
+    }
+}
+
 @main
 @MainActor
 final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
@@ -24,6 +62,7 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
     private var localKeyMonitor: Any?
     private var globalKeyMonitor: Any?
     private var outsideClickMonitor: Any?
+    private var physicalInput = MacPhysicalInput()
     private var lastEscape: Double?
     private weak var previousApp: NSRunningApplication?
 
@@ -49,6 +88,7 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
         let composer = Composer(controller: controller,
                                 openSettings: { [weak self] in self?.showSettings() },
                                 startVoice: { [weak self] in self?.activateMicrophone() },
+                                openLogo: { [weak self] in self?.panelIntent(.logo) },
                                 dismiss: { [weak self] action in self?.dismissComposer(action) })
         panel.contentView = NSHostingView(rootView: composer)
         window = panel
@@ -93,6 +133,7 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         controller.refreshPermissions()
+        reconcileInput()
         if setup.step == .account, setupWindow?.isVisible == true {
             Task { await setup.checkAccount() }
         }
@@ -104,6 +145,8 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        DistributedNotificationCenter.default().removeObserver(self, name: MacPhysicalInput.unlocked, object: nil)
         controller.disconnect()
         controller.clearCanvases()
         if let openKey { UnregisterEventHotKey(openKey) }
@@ -185,14 +228,18 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
         if NSApp.currentEvent?.type == .rightMouseUp, let button = statusItem?.button {
             let point = NSPoint(x: button.bounds.minX, y: button.bounds.maxY)
             statusMenu?.popUp(positioning: nil, at: point, in: button)
-        } else if setup.step != .complete {
-            showPanel()
-        } else if state.working {
-            stopAndHide()
-        } else if window?.isVisible == true, !state.compact {
-            if state.voiceOn { controller.setCompact(true) } else { window?.orderOut(nil) }
         } else {
-            showPanel()
+            panelIntent(.tray)
+        }
+    }
+
+    private func panelIntent(_ intent: ApplicationCore.PanelIntent) {
+        switch ApplicationCore.panel(intent, setupComplete: setup.step == .complete, working: state.working,
+                                     voiceOn: state.voiceOn, expandedVisible: window?.isVisible == true && !state.compact) {
+        case .show: showPanel()
+        case .collapse: controller.setCompact(true)
+        case .hide: window?.orderOut(nil)
+        case .disconnectAndHide: stopAndHide()
         }
     }
 
@@ -246,13 +293,34 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
         if press.stop, window?.isVisible == true || state.working || state.voiceOn { stopAndHide() }
     }
 
+    @objc private func inputDesktopActivated(_ notification: Notification) {
+        reconcileInput()
+    }
+
+    private func reconcileInput() {
+        guard controller.hasLiveSession, Desktop.canControl else { return }
+        let keysReleased = !(0...127).contains { code in
+            code != kVK_CapsLock && CGEventSource.keyState(.hidSystemState, key: CGKeyCode(code))
+        }
+        physicalInput.reconcile(controller, keysReleased: keysReleased, buttonsReleased: NSEvent.pressedMouseButtons == 0)
+    }
+
     private func registerShortcuts() {
-        let releases: NSEvent.EventTypeMask = [.keyUp, .leftMouseUp, .rightMouseUp, .otherMouseUp]
+        let activated = #selector(inputDesktopActivated(_:))
+        DistributedNotificationCenter.default().addObserver(self, selector: activated, name: MacPhysicalInput.unlocked, object: nil)
+        for name in [NSWorkspace.sessionDidBecomeActiveNotification, NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: activated, name: name, object: nil)
+        }
+        let releases: NSEvent.EventTypeMask = [.keyUp, .flagsChanged, .leftMouseUp, .rightMouseUp, .otherMouseUp]
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: releases.union(.keyDown)) { [weak self] event in
             if event.type == .keyDown { self?.handleEscape(event) }
             else if event.cgEvent?.getIntegerValueField(.eventSourceUserData) != RealtimeInput.marker {
-                self?.controller.userInput(event.type, key: event.type == .keyUp ? event.keyCode : nil,
-                                      button: event.type == .keyUp ? nil : event.buttonNumber)
+                let type = MacPhysicalInput.transition(event)
+                guard type != .keyDown, type != .flagsChanged else { return event }
+                self?.controller.userInput(type, key: type == .keyUp ? event.keyCode : nil,
+                                           button: type == .keyUp ? nil : event.buttonNumber,
+                                           timeNS: MacPhysicalInput.timeNS(event.cgEvent?.timestamp))
+                if self?.physicalInput.retry(on: type) == true { self?.reconcileInput() }
             }
             return event
         }
@@ -260,11 +328,21 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
             Task { @MainActor in self?.handleEscape(event) }
         }
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: releases.union([
-            .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .keyDown, .flagsChanged,
+            .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .keyDown,
             .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged
         ])) { [weak self] event in
-            guard event.cgEvent?.getIntegerValueField(.eventSourceUserData) != RealtimeInput.marker else { return }
-            let type = event.type
+            let source = event.cgEvent
+            guard source?.getIntegerValueField(.eventSourceUserData) != RealtimeInput.marker else { return }
+            let type = MacPhysicalInput.transition(event)
+            let button: Int?
+            switch type {
+            case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+                guard event.deltaX != 0 || event.deltaY != 0 else { return }
+                button = nil
+            case .leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseUp, .rightMouseUp, .otherMouseUp:
+                button = event.buttonNumber
+            default: button = nil
+            }
             // SKYDIVE_TRACE: physical input other than pointer motion, with the device for a scroll
             // (precise deltas: trackpad or Magic Mouse; otherwise a wheel), like Windows `TraceInput`.
             if let trace = RealtimeTrace.shared, ![.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged].contains(type) {
@@ -274,10 +352,10 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
                             "outcome": "monitor", "count": 1])
             }
             let key = type == .keyDown || type == .keyUp ? event.keyCode : nil
-            let button = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseUp, .rightMouseUp,
-                          NSEvent.EventType.otherMouseUp].contains(type) ? event.buttonNumber : nil
-            Task { @MainActor in
-                self?.controller.userInput(type, key: key, button: button)
+            MainActor.assumeIsolated {
+                self?.controller.userInput(type, key: key, button: button,
+                                           timeNS: MacPhysicalInput.timeNS(source?.timestamp))
+                if self?.physicalInput.retry(on: type) == true { self?.reconcileInput() }
                 if type == .leftMouseDown { self?.outsideClick() }
             }
         }

@@ -158,6 +158,7 @@ final class SkydiveRealtimePeer: NSObject {
     }
 
     func connect(credentials: ChatGPTSession?, sendVideo: Bool = false, sendAudio: Bool = false,
+                 microphoneEnabled: Bool = true,
                  syntheticDevice: LKRTCAudioDevice? = nil,
                  reasoning: Reasoning = .medium,
                  ink: Bool = true,
@@ -202,7 +203,10 @@ final class SkydiveRealtimePeer: NSObject {
         }
         try audioTrack.setCodecPreferences(audio, error: ())
         try videoTrack.setCodecPreferences(video, error: ())
-        if sendAudio || syntheticDevice != nil { microphoneSender = audioTrack.sender }
+        if sendAudio || syntheticDevice != nil {
+            microphoneSender = audioTrack.sender
+            setMicrophoneEnabled(microphoneEnabled)
+        }
 
         let dataConfig = LKRTCDataChannelConfiguration()
         dataConfig.isNegotiated = true

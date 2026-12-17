@@ -25,6 +25,8 @@ public sealed class NativeCommands
     readonly Action done;
     readonly ApplicationCore application;
     ApplicationCore.Snapshot? execution;
+    ulong controlRevision;
+    internal bool Permitted => application.Permits(controlRevision);
     internal Action<ApplicationCore.Action?, double, double, double>? TimingSample { get; init; }
     internal Action? ExecutionStarted { get; init; }
     internal Action<bool, bool>? FinishTask { get; init; }
@@ -213,7 +215,7 @@ public sealed class NativeCommands
         var captures = CommandCore.Captures(updates);
         var stale = captures.Where(capture => !OwnsFrame(capture.Stamp, capture.NeedsFrame, capture.RequireRecordedFrame))
             .Select(capture => capture.Id).ToArray();
-        var change = core.Apply(updates, new CommandCore.Gate(!Paused, hasFrame, stale, now,
+        var change = core.Apply(updates, new CommandCore.Gate(application.UpdateControl().Allowed != 0, hasFrame, stale, now,
             Reviewing: execution?.Action == ApplicationCore.Action.Review, Reviewed: reviewedTarget != null,
             InspectionID: execution?.Action == ApplicationCore.Action.Inspect ? active?.Id : null));
         foreach (var capture in captures)
@@ -247,7 +249,9 @@ public sealed class NativeCommands
             action = source;
             try
             {
-                var state = application.Dispatch("execute", new() { ["generation"] = core.SessionGeneration, ["kind"] = entry.Type });
+                controlRevision = application.UpdateControl().Revision;
+                var state = application.Dispatch("execute", new() { ["generation"] = core.SessionGeneration,
+                    ["kind"] = entry.Type, ["nowNs"] = ApplicationCore.NowNs });
                 if (state.Ignored) Receipt(entry, "user_input");
                 else
                 {
@@ -498,7 +502,7 @@ public sealed class NativeCommands
         if (token.IsCancellationRequested) return;
         var outcome = CommandCore.ReviewDecide(null, approved ? "approved" : "denied", deadline, clock.Elapsed.TotalSeconds);
         if (outcome != "approved" || !OwnsFrame(entry.Stamp, state.NeedsFrame, state.RequireRecordedFrame) ||
-            Resolve(entry.Stamp) != size || Checking || Paused)
+            Resolve(entry.Stamp) != size || Checking || !Permitted)
         {
             CancelReview();
             return;

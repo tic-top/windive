@@ -403,13 +403,14 @@ final class RealtimeInput {
         return !physicalModifiers.intersection(shortcuts).subtracting(flags).isEmpty
     }
 
-    func perform(_ command: RealtimeCommand, in frame: ScreenGeometry) async throws {
+    func perform(_ command: RealtimeCommand, in frame: ScreenGeometry, application: ApplicationCore? = nil) async throws {
         try Task.checkCancellation()
         if command.type == "computer.release" {
             release()
             return
         }
-        try await execute(in: frame, unsupported: command.unsupported, hotkey: command.type == "computer.hotkey") {
+        try await execute(in: frame, unsupported: command.unsupported, hotkey: command.type == "computer.hotkey",
+                          application: application) {
             try command.action(pointer: $0, now: RealtimeInspection.timestamp)
         }
     }
@@ -425,6 +426,7 @@ final class RealtimeInput {
     }
 
     private func execute(in frame: ScreenGeometry, unsupported: Error, hotkey: Bool,
+                         application: ApplicationCore? = nil,
                          resolve: ((x: Int, y: Int)?) throws -> RealtimeCommand.Action) async throws {
         if let positionedBounds, positionedBounds != frame.displayBounds {
             let wasHolding = holding
@@ -432,9 +434,11 @@ final class RealtimeInput {
             guard !wasHolding else { throw unsupported }
         }
         let started = revision
+        let controlRevision = application?.control.revision
         func validate() throws {
             try Task.checkCancellation()
             guard revision == started else { throw CancellationError() }
+            if let application, let controlRevision, !application.permits(controlRevision) { throw CancellationError() }
         }
         func validateInput() throws {
             try validate()

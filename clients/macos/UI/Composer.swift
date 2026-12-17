@@ -60,15 +60,17 @@ struct Composer: View {
     @State private var overDismiss = false
     let openSettings: () -> Void
     let startVoice: () -> Void
+    let openLogo: () -> Void
     let dismiss: (UICore.Dismiss) -> Void
 
     /// `hovering` starts with the pointer over the capsule (`--ui-snapshots`).
     init(controller: SessionController, openSettings: @escaping () -> Void, startVoice: @escaping () -> Void,
-         dismiss: @escaping (UICore.Dismiss) -> Void, hovering: Bool = false) {
+         openLogo: @escaping () -> Void, dismiss: @escaping (UICore.Dismiss) -> Void, hovering: Bool = false) {
         self.controller = controller
         state = controller.view
         self.openSettings = openSettings
         self.startVoice = startVoice
+        self.openLogo = openLogo
         self.dismiss = dismiss
         _overCapsule = State(initialValue: hovering)
     }
@@ -255,7 +257,7 @@ struct Composer: View {
 
     private func compactControls(_ view: UICore.ComposerView) -> some View {
         VStack(spacing: -3) {
-            Button(action: controller.expand) {
+            Button(action: openLogo) {
                 ZStack {
                     Blossom()
                         .fill(RadialGradient(colors: [Color(hex: 0x9db8d3), Color(hex: 0xafc9e0), Color(hex: 0xe4edf4)],
@@ -274,7 +276,7 @@ struct Composer: View {
             .zIndex(1)
 
             HStack(spacing: 3) {
-                Button(action: controller.expand) {
+                Button(action: openLogo) {
                     Text(view.compactLabel)
                         .lineLimit(1)
                         .font(.system(size: 11, weight: .medium))

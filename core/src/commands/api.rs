@@ -159,9 +159,9 @@ pub(crate) fn frame_policy(kind: &str) -> FramePolicy {
     }
 }
 
-fn apply(session: &mut Session, request: &Value) -> Reply {
+fn apply(session: &mut Session, request: &Value, allowed: bool) -> Reply {
     let gate = field(request, "gate")?;
-    let input = flag(gate, "input")?;
+    let input = flag(gate, "input")? && allowed;
     let frame = flag(gate, "frame")?;
     let reviewing = gate.get("reviewing").map_or(Ok(false), |_| flag(gate, "reviewing"))?;
     let reviewed = gate.get("reviewed").map_or(Ok(false), |_| flag(gate, "reviewed"))?;
@@ -207,10 +207,10 @@ fn apply(session: &mut Session, request: &Value) -> Reply {
     }))
 }
 
-fn on_session(session: &mut Session, op: &str, request: &Value) -> Reply {
+fn on_session(session: &mut Session, op: &str, request: &Value, allowed: bool) -> Reply {
     match op {
         "batch" => Ok(json!(session.queue.accept_batch(request.get("seq"))?)),
-        "apply" => apply(session, request),
+        "apply" => apply(session, request, allowed),
         "safety" => {
             let stop = session.safety.update(object(request, "event")?)?;
             Ok(stop.map_or(Value::Null, |stop| json!(stop.name())))
@@ -351,11 +351,15 @@ fn stateless(op: &str, request: &Value) -> Reply {
 
 /// Runs one request against `session` (or a stateless op when `None`).
 pub fn call(session: Option<&mut Session>, request: &Value) -> Value {
+    controlled_call(session, request, true)
+}
+
+pub(crate) fn controlled_call(session: Option<&mut Session>, request: &Value, allowed: bool) -> Value {
     let op = request.get("op").and_then(Value::as_str);
     let (reply, state) = match (op, session) {
         (None, session) => (Err(bad("missing op")), session.map(|s| state(s))),
         (Some(op), Some(session)) => {
-            let reply = on_session(session, op, request);
+            let reply = on_session(session, op, request, allowed);
             (reply, Some(state(session)))
         }
         (Some(op), None) => (stateless(op, request), None),

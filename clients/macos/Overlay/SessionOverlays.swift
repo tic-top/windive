@@ -66,7 +66,9 @@ final class SessionOverlays {
 
     func clearPreviews() { previews.clear() }
     func clearPointer() { pointer.clear() }
-    func returnPointer(dragging: Bool) { pointer.returnWhenIdle(dragging: dragging) }
+    func returnPointer(dragging: Bool, after milliseconds: UInt32) {
+        pointer.returnWhenIdle(dragging: dragging, after: milliseconds)
+    }
 
     func disconnect() {
         previews.clear()

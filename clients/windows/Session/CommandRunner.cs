@@ -8,7 +8,7 @@ sealed class CommandRunner : IDisposable
     readonly ISessionHost host;
     readonly Desktop.HeldInput held = new();
     // macOS `returnWhenIdle`: the system pointer goes back to the user this long after the last pointer action.
-    readonly ISessionTimer idleReturn;
+    ISessionTimer? idleReturn;
     // macOS `releaseTimeout`: input still held `CommandCore.HeldTimeout` (5 s) after the last command is
     // released and the queued commands are skipped (`interruptInput`); the session goes on.
     readonly ISessionTimer holdRelease;
@@ -26,7 +26,6 @@ sealed class CommandRunner : IDisposable
         this.session = session;
         this.host = host;
         holdRelease = host.CreateTimer((int)CommandCore.HeldTimeout.TotalMilliseconds, ReleaseHeld);
-        idleReturn = host.CreateTimer((int)RealtimePointer.IdleReturn.TotalMilliseconds, ReturnPointer);
     }
 
     void ReleaseHeld()
@@ -39,7 +38,7 @@ sealed class CommandRunner : IDisposable
 
     void ReturnPointer()
     {
-        idleReturn.Stop();
+        idleReturn?.Stop();
         if (cursor?.ReturnWhenIdle() is not { } decision) return;
         static int[]? At(Point? point) => point is { } p ? [p.X, p.Y] : null;
         RealtimeTrace.Shared?.Note("handback", new
@@ -52,6 +51,7 @@ sealed class CommandRunner : IDisposable
 
     RealtimePointer Pointer => cursor ??= new RealtimePointer(session.Bounds, session.DesktopBounds, held, !session.Settings.CompositeCursor)
     {
+        Permitted = () => session.Live && session.Commands?.Permitted == true,
         Wheel = new() { Traced = RealtimeTrace.Shared is { } trace ? record => trace.Note("wheel", record) : null }
     };
 
@@ -75,6 +75,7 @@ sealed class CommandRunner : IDisposable
 
     internal void ReleaseInput()
     {
+        idleReturn?.Stop();
         var previous = cursor;
         cursor = null;
         lastSystemPointer = null;
@@ -91,13 +92,13 @@ sealed class CommandRunner : IDisposable
     internal void Preview(IReadOnlyList<CommandCore.Preview> items)
     {
         if (session.Pattern) return;
-        host.Preview(items.Count == 0 || session.Paused || session.Stopping ? null :
+        host.Preview(items.Count == 0 || session.Stopping || session.Commands?.Paused == true ? null :
             session.Commands?.Marks(session.Frame, session.Bounds.Size) ?? []);
     }
 
     internal async Task<bool> Review(JsonElement command, CancellationToken token)
     {
-        if (session.Pattern || Reviewing || held.Active || session.Paused || !session.DisplayCurrent() ||
+        if (session.Pattern || Reviewing || held.Active || !session.Commands!.Permitted || !session.DisplayCurrent() ||
             !session.Inspection!.TryGetFrameSize(session.Commands!.ActionStamp, out var size)) return false;
         ReleaseInput();
         session.Annotations.Clear();
@@ -107,8 +108,8 @@ sealed class CommandRunner : IDisposable
             x = new { absolute = pixel.X }, y = new { absolute = pixel.Y } });
         var action = NativeCommands.Translate(move, Point.Empty, size, session.Bounds.Size);
         var local = new Point(action.GetProperty("x").GetInt32(), action.GetProperty("y").GetInt32());
-        bool Active() => !session.Stopping && !session.Paused && !session.Commands.Checking && session.DisplayCurrent();
-        bool CanApprove() => !SessionController.AnyInputHeld() &&
+        bool Active() => session.Live && session.Commands.Permitted && !session.Commands.Checking && session.DisplayCurrent();
+        bool CanApprove() => Active() &&
             session.Inspection!.TryGetFrameSize(session.Commands.ActionStamp, out var current) && size == current;
         void Approve()
         {
@@ -201,11 +202,12 @@ sealed class CommandRunner : IDisposable
             // Like macOS: a pointer action keeps the system pointer; it goes back IdleReturn after the
             // last one (move, click, drag, scroll, release), not while a button is held.
             bool pointerAction = execution.ReturnPointer || execution.Action == CommandAction.Release;
-            if (pointerAction) idleReturn.Stop();
+            if (pointerAction) idleReturn?.Stop();
             await Pointer.ApplyAsync(action, token);
-            if (pointerAction && !held.Dragging)
+            if (pointerAction && !held.Dragging && session.Live && session.PointerReturnMs > 0)
             {
                 lastPointerAction = Stopwatch.GetTimestamp();
+                idleReturn ??= host.CreateTimer((int)session.PointerReturnMs, ReturnPointer);
                 idleReturn.Start();
             }
         }
@@ -249,7 +251,7 @@ sealed class CommandRunner : IDisposable
 
     public void Dispose()
     {
-        idleReturn.Dispose();
+        idleReturn?.Dispose();
         holdRelease.Dispose();
     }
 }

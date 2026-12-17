@@ -2,6 +2,52 @@ import Foundation
 import SkydiveCore
 
 final class ApplicationCore {
+    enum PanelIntent: UInt32 { case tray = 1, logo }
+    enum PanelAction: UInt32 { case show = 1, collapse, hide, disconnectAndHide }
+    enum Handback: UInt32 { case restore, noCursor, displayChanged, outsideDisplay, userMoved }
+
+    static func panel(_ intent: PanelIntent, setupComplete: Bool, working: Bool, voiceOn: Bool,
+                      expandedVisible: Bool) -> PanelAction {
+        let action = skydive_control_panel(intent.rawValue, setupComplete, working, voiceOn, expandedVisible)
+        guard let result = PanelAction(rawValue: action) else { preconditionFailure("Unsupported panel action") }
+        return result
+    }
+
+    static func handback(hasCursor: Bool, sameScreen: Bool, inside: Bool, dx: Double, dy: Double) -> Handback {
+        let action = skydive_control_handback(hasCursor, sameScreen, inside, dx, dy)
+        guard let result = Handback(rawValue: action) else { preconditionFailure("Unsupported handback status") }
+        return result
+    }
+
+    enum ControlKind: UInt32 {
+        case move = 1, keyDown, keyUp, buttonDown, buttonUp, scroll, deviceRemoved, focus, blur
+        case switching, switched, keyboardPulse, clickPulse, reconcileKeyboard, reconcileButtons
+    }
+
+    static var nowNS: UInt64 { DispatchTime.now().uptimeNanoseconds }
+
+    private(set) var control = SkydiveControl()
+
+    @discardableResult
+    func updateControl(_ kind: ControlKind? = nil, device: UInt64 = 0, code: UInt32 = 0,
+                       quietMS: Double = 0, nowNS: UInt64 = ApplicationCore.nowNS) -> SkydiveControl {
+        var event = SkydiveControlEvent(device: device, quiet_ms: quietMS, kind: kind?.rawValue ?? 0, code: code,
+                                        now_ntp: kind == nil ? 0 : CommandCore.nowNTP())
+        var result = SkydiveControl()
+        guard skydive_application_control(handle, generation, nowNS, &event, kind == nil ? 0 : 1, &result) else {
+            control = SkydiveControl()
+            return control
+        }
+        control = result
+        if result.takeover != 0 { operation = nil }
+        return result
+    }
+
+    func permits(_ revision: UInt64) -> Bool {
+        var snapshot = control
+        return skydive_control_permits(&snapshot, revision, Self.nowNS)
+    }
+
     enum Effect: String, CaseIterable {
         case bind, preserve, observe, history, ready, commands, safety, inspect, label, receipt, tasks, historyRequest
         case takeover, closed, failure, pause, resume, disconnect
@@ -175,6 +221,7 @@ final class ApplicationCore {
         var request = fields
         request["version"] = 1
         request["op"] = op
+        if op == "execute" { request["nowNs"] = Self.nowNS }
         if op != "start", request["generation"] == nil { request["generation"] = generation }
         let response = try Self.call(handle, request)
         guard let result = response["ok"] as? [String: Any] else {
@@ -184,6 +231,7 @@ final class ApplicationCore {
         generation = state.generation
         operation = state.executing ? state.operation : nil
         checking = state.checking
+        updateControl()
         return state
     }
 

@@ -10,8 +10,6 @@ sealed class ViewState(SessionController session)
     internal bool Working => Live && (session.State.Working || BeforeStart && !session.Voice);
     internal bool VoiceOn => Live && session.State.VoiceOn;
     internal bool VoiceStarting => Live && (session.State.VoiceStarting || BeforeStart && session.Voice);
-    internal bool Paused => session.Paused;
-    internal bool ShowPause => Live && !VoiceStarting;
     internal bool CanResume => UICore.Menu(MenuInput).CanResume;
     internal IReadOnlyList<string> RecentPrompts => SessionController.RecentPrompts;
     internal IReadOnlyList<RealtimeAnnotations.CanvasItem> Canvases => session.Annotations.CanvasItems;
@@ -19,7 +17,7 @@ sealed class ViewState(SessionController session)
     internal UICore.ComposerView Composer(bool voiceCoach, string text)
     {
         var state = session.State;
-        return UICore.Composer(voiceCoach, VoiceStarting, state.VoiceOn, Working, state.SuppressCommands || Live && Paused,
+        return UICore.Composer(voiceCoach, VoiceStarting, state.VoiceOn, Working, state.SuppressCommands,
             !string.IsNullOrWhiteSpace(text), Live ? session.Info?.Label : null, Live ? session.Commands?.PreviewLabel : null);
     }
 
@@ -32,11 +30,7 @@ sealed class ViewState(SessionController session)
             (restoring ? "\n" + UICore.Text("windows.consent.resume", new() { ["host"] = authority }) : "");
     }
 
-    /// One Resume for every pause (the sharing pause and a voice Stop), so the button reads Resume
-    /// whenever the compact label reads Paused.
-    internal bool Held => Live && (Paused || session.VoicePaused);
-
-    internal string SharingStatus(int displayIndex) => Paused ? UICore.Text("windows.paused") :
+    internal string SharingStatus(int displayIndex) =>
         session.VoicePaused ? UICore.Text("windows.voicePaused") :
         session.Checking ? UICore.Text("notice.safetyChecking") :
         UICore.Text("windows.sharing", new()

@@ -26,7 +26,7 @@ sealed partial class Realtime
         internal Button Expand => label;
         internal readonly Button Stop = new PillButton("stop"), Resume = new PillButton("resume");
         readonly ToolTip tips = new();
-        (UICore.ComposerView View, bool SharingPaused, bool VoiceOn)? shown;
+        (UICore.ComposerView View, bool VoiceOn)? shown;
         Rectangle capsule;
         Size shapedSize;
         int shapedDpi;
@@ -50,7 +50,7 @@ sealed partial class Realtime
             orb.Click += (_, _) => label.Press();
             DpiChanged += (_, _) =>
             {
-                if (shown is { } s) Render(s.View, s.SharingPaused, s.VoiceOn);
+                if (shown is { } s) Render(s.View, s.VoiceOn);
             };
             FormClosing += (_, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } };
         }
@@ -61,9 +61,9 @@ sealed partial class Realtime
             return WindowCapturePolicy.Share(this);
         }
 
-        internal void Render(UICore.ComposerView view, bool sharingPaused, bool voiceOn = false)
+        internal void Render(UICore.ComposerView view, bool voiceOn)
         {
-            shown = (view, sharingPaused, voiceOn);
+            shown = (view, voiceOn);
             int Px(int n) => LogicalToDeviceUnits(n);
             ForeColor = voiceOn ? Color.White : PillInk;
             label.Text = label.AccessibleName = view.CompactLabel;
@@ -71,7 +71,7 @@ sealed partial class Realtime
             orb.Text = orb.AccessibleName = view.Label("orb");
             Stop.Text = Stop.AccessibleName = view.Label("stop");
             // One action (`SessionController.Resume`) under the name of what it resumes.
-            Resume.Text = Resume.AccessibleName = sharingPaused ? UICore.Text("windows.resume") : view.Label("resumeVoice");
+            Resume.Text = Resume.AccessibleName = view.Label("resumeVoice");
             Tip(orb, orb.Text);
             Tip(label, label.Text);
             Tip(Stop, view.Label("stopHelp"));

@@ -48,11 +48,16 @@ final class SessionController {
     func requestControl() { Desktop.requestControl(); refreshPermissions() }
     func refreshPermissions() { view.permissions(capture: Desktop.canCapture, control: Desktop.canControl) }
 
-    func userInput(_ type: NSEvent.EventType, key: UInt16? = nil, button: Int? = nil) {
-        runner.userInput(type, key: key, button: button)
+    func userInput(_ type: NSEvent.EventType, key: UInt16? = nil, button: Int? = nil,
+                   timeNS: UInt64 = ApplicationCore.nowNS) {
+        runner.userInput(type, key: key, button: button, timeNS: timeNS)
     }
 
     func composerFocusChanged(_ focused: Bool) { runner.composerFocusChanged(focused) }
+    func reconcileInput(keysReleased: Bool, buttonsReleased: Bool) {
+        if keysReleased { runner.reconcileInput(.reconcileKeyboard) }
+        if buttonsReleased { runner.reconcileInput(.reconcileButtons) }
+    }
     func expand() { setCompact(false) }
 
     func setCompact(_ compact: Bool) {
@@ -216,6 +221,7 @@ final class SessionController {
                 try checkHistory()
                 let resume = try selected?.sessionFields(accountID: promptAccount, target: self.target) ?? [:]
                 try await peer.connect(credentials: credentials, sendVideo: true, sendAudio: voice,
+                                       microphoneEnabled: application.control.microphone != 0,
                                        reasoning: view.reasoning, ink: view.offerInk, telemetry: view.frameTelemetry, resume: resume) { _ in }
                 try Task.checkCancellation()
                 guard self.peer === peer, let sessionID = peer.sessionID else { return }

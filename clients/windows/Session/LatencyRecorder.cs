@@ -63,11 +63,11 @@ internal sealed class LatencyRecorder : IDisposable
 
     string? pausedBy;
 
-    internal void Gate(bool sharingPaused, bool voicePaused, bool composerFocused)
+    internal void Gate(bool voicePaused, bool composerFocused)
     {
-        pausedBy = sharingPaused ? "Sharing paused" : voicePaused ? "Voice paused" :
+        pausedBy = voicePaused ? "Voice paused" :
             composerFocused ? "Input field focused" : null;
-        Record("gate", new { sharingPaused, voicePaused, composerFocused });
+        Record("gate", new { voicePaused, composerFocused });
     }
 
     internal void PointerInterruption() => Record("pointerInterruption", new { });

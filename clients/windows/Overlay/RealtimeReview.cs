@@ -21,8 +21,8 @@ sealed partial class Realtime
         approve.MouseDown += (_, mouse) => pressed = mouse.Button == MouseButtons.Left;
         approve.MouseUp += (_, mouse) =>
         {
-            if (pressed && mouse.Button == MouseButtons.Left && approve.ClientRectangle.Contains(mouse.Location))
-                decision ??= true;
+            if (pressed && mouse.Button == MouseButtons.Left)
+                decision ??= approve.ClientRectangle.Contains(mouse.Location);
             pressed = false;
         };
         deny.Click += (_, _) => decision = false;

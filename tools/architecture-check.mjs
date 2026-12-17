@@ -43,6 +43,10 @@ for (const dir of ['core/src', 'core/include', mac, win]) {
       '客户端只连接 SD；将模型适配移到外部服务，用 SKYDIVE_SIGNAL 指定地址。')
     if (!file.startsWith('clients/')) continue
     const layer = file.split('/')[2]
+    if (['Session', 'UI', 'Input'].includes(layer)) {
+      check(file, text, /\b(?:physicalKeys|physicalButtons|quietUntil|ResumeWhenReleased|TogglePause|AnyInputHeld)\b|"windows\.(?:pause|paused|resume)"/,
+        '持键、静默和暂停由 Rust Application 控制，原生层上报按放事件并读取控制快照。')
+    }
     if (layer === 'UI') check(file, text, directIO, '界面只发出会话意图，通过 SessionController 控制采集和传输。')
     if (layer === 'Session') check(file, text, window, '窗口和控件留在 UI 或 App，会话只发布状态。')
     if (['App', 'UI', 'Session'].includes(layer) && file !== `${win}/Session/WindowsLatency.cs`) {
