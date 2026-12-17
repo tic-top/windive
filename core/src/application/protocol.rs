@@ -54,6 +54,65 @@ pub(super) fn handshake(request: &Value) -> super::Reply {
     })
 }
 
+pub(super) fn server_failure(event: &Value, listening: bool) -> Value {
+    let error = &event["error"];
+    fn field(value: &Value) -> Option<&str> {
+        (!value.is_null()).then(|| value.as_str().unwrap_or("other"))
+    }
+    let code = field(&error["code"]);
+    let category = field(&error["type"]);
+    let diagnostic = |field: Option<&str>| match field {
+        Some(
+            known @ ("server_error"
+            | "internal_error"
+            | "internal_server_error"
+            | "service_unavailable"
+            | "temporarily_unavailable"
+            | "service_temporarily_unavailable"
+            | "overloaded"
+            | "timeout"
+            | "rate_limit_exceeded"
+            | "rate_limit_error"
+            | "insufficient_quota"
+            | "usage_limit_reached"
+            | "invalid_request_error"
+            | "invalid_request"
+            | "invalid_api_key"
+            | "unauthorized"
+            | "forbidden"
+            | "authentication_error"
+            | "permission_denied"
+            | "permission_error"
+            | "session_expired"),
+        ) => json!(known),
+        Some(_) => json!("other"),
+        None => Value::Null,
+    };
+    let message = error["message"].as_str().filter(|text| !text.trim().is_empty());
+    let transient = match code {
+        Some("service_unavailable" | "temporarily_unavailable" | "service_temporarily_unavailable" | "overloaded") => {
+            true
+        }
+        None | Some("server_error" | "internal_error" | "internal_server_error" | "unknown_error") => {
+            message.map(str::trim) == Some("The service is temporarily unavailable. Please try again shortly.")
+        }
+        _ => false,
+    };
+    let reconnect_voice =
+        listening && transient && matches!(category, None | Some("server_error" | "service_unavailable"));
+    let identifier = error["code"].as_str().filter(|text| {
+        !text.is_empty()
+            && text.len() <= 64
+            && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
+    });
+    let detail = message.unwrap_or_else(|| crate::ui::copy::lookup("notice.sessionError").unwrap());
+    let notice = match identifier {
+        Some(code) => format!("SD · {code} · {detail}"),
+        None => format!("SD · {detail}"),
+    };
+    json!({"notice":notice, "logCode":diagnostic(code), "logType":diagnostic(category), "reconnectVoice":reconnect_voice})
+}
+
 fn host_is_loopback(authority: &str) -> Option<bool> {
     let (loopback, suffix) = if let Some(bracketed) = authority.strip_prefix('[') {
         let (host, suffix) = bracketed.split_once(']')?;

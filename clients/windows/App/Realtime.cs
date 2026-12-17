@@ -36,6 +36,7 @@ sealed partial class Realtime : Form, ISessionHost
     readonly bool autoStart;
     /// The arguments of the window that replaces this one after a Send or Speak (`retry`).
     string[] nextArgs = [];
+    DisplaySource? nextDisplay;
     /// Quit from the notification-area menu: closing the window then ends the app.
     bool quitting;
     bool retry, resumeHistory;
@@ -86,14 +87,16 @@ sealed partial class Realtime : Form, ISessionHost
                     setup = new SetupState(SetupState.DefaultStore, requiresAccount: SessionController.RequiresAccount);
                 RealtimeHistory.Continuation? previous = null;
                 bool autoStart = false;
+                DisplaySource? selected = null;
                 while (true)
                 {
-                    using var form = new Realtime(args, previous, autoStart: autoStart);
+                    using var form = new Realtime(args, previous, autoStart: autoStart, selected: selected);
                     Application.Run(form);
                     result = form.controller.Result;
                     if (!form.retry) break;
                     previous = form.resumeHistory ? form.controller.Saved : null;
                     args = form.nextArgs;
+                    selected = form.nextDisplay;
                     autoStart = true;
                 }
             }
@@ -110,7 +113,8 @@ sealed partial class Realtime : Form, ISessionHost
         return result;
     }
 
-    Realtime(string[] args, RealtimeHistory.Continuation? previous, bool probe = false, bool autoStart = false)
+    Realtime(string[] args, RealtimeHistory.Continuation? previous, bool probe = false, bool autoStart = false,
+        DisplaySource? selected = null)
     {
         controller = new SessionController(args, previous, probe, Settings, this);
         viewState = new ViewState(controller);
@@ -119,7 +123,20 @@ sealed partial class Realtime : Form, ISessionHost
         Icon = AppIcons.Window;
         Text = UICore.Text("app.name");
         ClientSize = new Size(520, 160);
-        if (!controller.Pattern) ConfigureControls(previous != null);
+        if (!controller.Pattern)
+        {
+            ConfigureControls(previous != null);
+            if (selected is DisplaySource source)
+            {
+                int index = Array.IndexOf(controller.Displays, source);
+                if (index >= 0) displays.SelectedIndex = index;
+                else
+                {
+                    this.autoStart = false;
+                    SetComposerStatus(UICore.Text("notice.screenChanged"), true);
+                }
+            }
+        }
         else { Controls.Add(status); Shown += (_, _) => controller.Start(); }
         FormClosing += (_, closing) =>
         {
@@ -152,7 +169,7 @@ sealed partial class Realtime : Form, ISessionHost
     bool ISessionHost.InputMonitored => inputMonitored;
     bool ISessionHost.ApplySharingPolicy() => WindowCapturePolicy.Share(this);
     int ISessionHost.SelectedDisplay => displays.SelectedIndex;
-    void ISessionHost.SetStatus(string text, bool isError) => SetComposerStatus(text, isError);
+    void ISessionHost.SetStatus(string text, bool isError, bool reconnectVoice) => SetComposerStatus(text, isError, reconnectVoice);
     void ISessionHost.RefreshComposer() => UpdateComposer();
     void ISessionHost.RefreshSharing() => UpdateSharingStatus();
     void ISessionHost.Collapse() => CollapseComposer();

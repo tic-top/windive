@@ -255,6 +255,16 @@ enum SessionProbe {
         try state.runner.completeTask(hangup: true, interrupted: false)
         guard !state.view.voiceOn, !state.view.working else { throw failure }
         print("PASS SessionController prompt clearing, late receipts, close and token totals")
+        try state.dispatch("start", ["voice": true])
+        try state.handle(["type": "session.created", "session": ["id": "retry"]], expectedSessionID: "retry")
+        state.setCompact(true)
+        try state.handle(["type": "error", "error": ["code": "service_unavailable", "message": "Try later"]],
+                         expectedSessionID: "retry")
+        guard !state.hasLiveSession, !state.view.compact, state.view.canReconnectVoice,
+              state.view.notice == "SD · service_unavailable · Try later" else { throw failure }
+        state.view.notice = nil
+        guard !state.view.canReconnectVoice else { throw failure }
+        print("PASS voice failure closes the session and offers reconnect only until the notice is dismissed")
         try probeHistoryReplay()
         try probeBindings()
     }

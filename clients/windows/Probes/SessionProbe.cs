@@ -52,6 +52,21 @@ sealed partial class SessionController
         });
     }
 
+    internal void ProbeVoiceFailure()
+    {
+        running = true;
+        SetupProbeVoice();
+        history.Started(application.Generation);
+        history.BindSession("synthetic");
+        SetupProbeListening();
+        HandleMessage("""{"type":"error","error":{"code":"service_unavailable","message":"Try later"}}""",
+            application.Generation, System.Diagnostics.Stopwatch.GetTimestamp()).GetAwaiter().GetResult();
+        if (!stopping || !shutdown.IsCancellationRequested || application.State.Connection != "idle")
+            throw new InvalidDataException("Server failure did not close the old voice connection");
+        running = false;
+        host.Ended(false);
+    }
+
     internal void SubmitProbeTask() => application.Dispatch("submit");
 
     internal void EndProbeSession()

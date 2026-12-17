@@ -8,7 +8,9 @@ sealed partial class Realtime
     readonly Button more = new ComposerButton("menu"), dismiss = new ComposerButton("close");
     readonly Button collapse = new ComposerButton("collapse") { Text = "Collapse" };
     readonly ComposerButton copyError = new("copy") { Text = "Copy error", AccessibleName = "Copy error", Visible = false };
+    readonly ComposerButton reconnect = new("reconnect") { Text = UICore.Text("composer.reconnectVoice"), Visible = false };
     bool canCopyError;
+    bool canReconnectVoice;
     static Point? composerAnchor;
     CompactComposer? pill;
     bool compact;
@@ -97,9 +99,10 @@ sealed partial class Realtime
         surface.MouseCaptureChanged += (_, _) => EndDrag();
     }
 
-    void SetComposerStatus(string text, bool isError = false)
+    void SetComposerStatus(string text, bool isError = false, bool reconnectVoice = false)
     {
         canCopyError = isError && !string.IsNullOrWhiteSpace(text);
+        canReconnectVoice = canCopyError && reconnectVoice;
         copyError.Symbol = "copy";
         copyError.Invalidate();
         if (text == status.Text) LayoutComposer();
@@ -146,7 +149,7 @@ sealed partial class Realtime
         EnableDrag(this, status);
         displays.Font = status.Font;
         displays.FlatStyle = FlatStyle.Flat;
-        Controls.AddRange([prompt, more, dismiss, collapse, status, copyError, displays, share, speak, progress,
+        Controls.AddRange([prompt, more, dismiss, collapse, status, copyError, reconnect, displays, share, speak, progress,
             cancelVoice, disconnectVoice, resumeVoice, stop, pause]);
         more.Text = UICore.Text("app.name");
         more.Click += (_, _) => menu.Show(more, new Point(0, more.Height));
@@ -154,6 +157,12 @@ sealed partial class Realtime
         collapse.Click += (_, _) => CollapseComposer();
         composerTips.SetToolTip(copyError, copyError.Text);
         copyError.Click += (_, _) => CopyError(Clipboard.SetText);
+        reconnect.AccessibleName = reconnect.Text;
+        composerTips.SetToolTip(reconnect, reconnect.Text);
+        reconnect.Click += (_, _) =>
+        {
+            if (canReconnectVoice && !controller.Running && prompt.TextLength == 0) Speak();
+        };
         status.TextChanged += (_, _) => LayoutComposer();
         DpiChanged += (_, _) => LayoutComposer();
         prompt.GotFocus += (_, _) => Invalidate();
@@ -179,7 +188,9 @@ sealed partial class Realtime
         int width = Math.Min(Px(456), screen.WorkingArea.Width);
         int row = Px(49), icon = Px(32), pad = Px(12);
         int copySize = Px(26);
-        int textWidth = Math.Max(1, width - 2 * pad - (canCopyError ? copySize + Px(6) : 0));
+        bool showReconnect = canReconnectVoice && !controller.Running && prompt.TextLength == 0;
+        int buttons = showReconnect ? 2 : canCopyError ? 1 : 0;
+        int textWidth = Math.Max(1, width - 2 * pad - buttons * (copySize + Px(6)));
         int textHeight = TextRenderer.MeasureText(status.Text, status.Font, new Size(textWidth, int.MaxValue),
             TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
         int notice = string.IsNullOrEmpty(status.Text) ? 0 : Math.Min(Px(100), textHeight + Px(14));
@@ -227,6 +238,8 @@ sealed partial class Realtime
             status.Visible = notice > 0;
             copyError.Visible = canCopyError;
             if (canCopyError) copyError.SetBounds(width - pad - copySize, row + (notice - copySize) / 2, copySize, copySize);
+            reconnect.Visible = showReconnect;
+            if (showReconnect) reconnect.SetBounds(copyError.Left - Px(6) - copySize, copyError.Top, copySize, copySize);
             displays.Visible = picker;
             if (picker) displays.SetBounds(pad, row + notice, width - 2 * pad, displays.PreferredHeight);
             if (!probing && WindowState == FormWindowState.Normal) PlaceComposer(this, screen);
@@ -363,7 +376,7 @@ sealed partial class Realtime
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(Symbol is "copy" or "copied" ? Mist : Parent?.BackColor ?? Color.White);
+            g.Clear(Symbol is "copy" or "copied" or "reconnect" ? Mist : Parent?.BackColor ?? Color.White);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.ScaleTransform(Width / 32f, Height / 32f);
             bool hover = ClientRectangle.Contains(PointToClient(MousePosition)) || Focused;
@@ -378,6 +391,7 @@ sealed partial class Realtime
             {
                 case "copy": g.DrawRectangle(pen, 12, 12, 11, 13); Line(9, 20, 9, 8); Line(9, 8, 19, 8); break;
                 case "copied": Line(8, 16, 14, 22); Line(14, 22, 24, 10); break;
+                case "reconnect": g.DrawArc(pen, 7, 7, 18, 18, 0, 310); Line(22, 4, 22, 10); Line(22, 10, 16, 10); break;
                 case "send": Line(16, 23, 16, 9); Line(10, 15, 16, 9); Line(22, 15, 16, 9); break;
                 case "mic": g.DrawEllipse(pen, 13, 7, 6, 12); g.DrawArc(pen, 9, 9, 14, 14, 0, 180); Line(16, 23, 16, 26); break;
                 case "stop": g.FillRectangle(brush, 11, 11, 10, 10); break;

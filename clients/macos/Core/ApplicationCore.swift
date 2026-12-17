@@ -19,6 +19,13 @@ final class ApplicationCore {
         case other
     }
 
+    struct ServerFailure: Decodable {
+        let notice: String
+        let logCode: String?
+        let logType: String?
+        let reconnectVoice: Bool
+    }
+
     struct Snapshot {
         let generation: UInt64
         let operation: UInt64
@@ -33,6 +40,7 @@ final class ApplicationCore {
         let finishTask: Bool
         let checking: Bool
         let safetyFailure: String?
+        let serverFailure: ServerFailure?
         let ignored: Bool
         let working: Bool
         let voiceOn: Bool
@@ -66,6 +74,9 @@ final class ApplicationCore {
             self.finishTask = finishTask
             self.checking = checking
             safetyFailure = fields["safetyFailure"] as? String
+            if let failure = fields["serverFailure"] as? [String: Any] {
+                serverFailure = try JSONDecoder().decode(ServerFailure.self, from: JSONSerialization.data(withJSONObject: failure))
+            } else { serverFailure = nil }
             self.ignored = ignored
             self.working = working
             self.voiceOn = voiceOn

@@ -42,12 +42,13 @@ sealed class ApplicationCore : SafeHandleZeroOrMinusOneIsInvalid
 
     public sealed record Totals(ulong Input, ulong Output);
     public sealed record SessionInfo(string? Label, Totals? Totals);
+    public sealed record ServerFailure(string Notice, string? LogCode, string? LogType, bool ReconnectVoice);
     public sealed record Snapshot(int Version, ulong Generation, ulong Operation, string Connection, string Task,
         string Voice, string Execution, string Review, bool Working, bool VoiceOn, bool VoiceStarting,
         bool SuppressCommands, bool Ignored, Effect[] Effects, SessionInfo? Info, JsonObject? Reply,
         Action? Action, bool ReturnPointer, bool ReleaseTarget, bool WaitForChange,
         bool MarkFrame, bool FinishTask, bool Checking, string? SafetyFailure,
-        bool NeedsFrame = true, bool RequireRecordedFrame = true);
+        bool NeedsFrame = true, bool RequireRecordedFrame = true, ServerFailure? ServerFailure = null);
 
     readonly object gate = new();
     volatile Snapshot state;

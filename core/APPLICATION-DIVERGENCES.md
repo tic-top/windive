@@ -19,6 +19,10 @@
 
 ## 适配器边界补充
 
+服务错误：已知 `error.code/message/type` 字段，没有证据证明可自动重试或重放。保持 `preserve → observe → history → failure`，当前会话仍然关闭。`serverFailure` 是仅随这次事件返回的诊断信息，`notice` 用于本地提示，日志仅使用白名单内的 `logCode/logType`。`reconnectVoice` 是本项目的界面快捷入口，不是协议动作：只在已就绪、正在监听且服务暂不可用时提示。用户点击后走现有麦克风启动流程，既不重发文字或动作，也不替用户选择历史恢复。见 `tests/fixtures/application/server-failure.json`。
+
+临时错误分类是本地策略，不是原版错误码表。缺少具体错误码时仅匹配实测界面原文 `The service is temporarily unavailable. Please try again shortly.`，不能据此推断 HTTP 状态码。Windows 重新创建窗口时保留所选屏幕，选屏失效则不启动；Mac 不重建窗口，沿用现有采集选择。
+
 以下行号固定在统一控制层基线。
 
 | 场景 | 依据与取舍 |

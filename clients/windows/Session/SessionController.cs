@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Effect = ApplicationCore.Effect;
 
 sealed partial class SessionController : IDisposable
 {
@@ -209,15 +208,16 @@ sealed partial class SessionController : IDisposable
     /// Ends the session; `notice` is what the window shows afterwards (macOS `finish`), null for
     /// an ordinary end or a stop by the user, which macOS ends without a notice.
     internal void Stop(StopCause source, bool success, string? notice, bool interrupted = false,
-        string? reason = null, Exception? failure = null)
+        string? reason = null, Exception? failure = null, ApplicationCore.ServerFailure? serverFailure = null)
     {
         if (stopping) return;
         stopping = true;
-        latency?.Stopping(source, success, interrupted, voice, reason, failure);
+        latency?.Stopping(source, success, interrupted, voice, reason, failure, serverFailure);
         watch.Stop();
         result = success ? 0 : 1;
-        Console.Error.WriteLine(notice ?? (success ? "Completed" : "Stopped"));
-        host.SetStatus(notice ?? "", isError: !success);
+        Console.Error.WriteLine(serverFailure == null ? notice ?? (success ? "Completed" : "Stopped")
+            : $"ServerFailure: {serverFailure.LogCode} ({serverFailure.LogType})");
+        host.SetStatus(notice ?? "", isError: !success, reconnectVoice: serverFailure?.ReconnectVoice == true);
         try { peer?.SetMicrophoneEnabled(false); }
         catch (Exception error) { Console.Error.WriteLine(error.Message); }
         try { Runner.ReleaseInput(); }
@@ -326,7 +326,6 @@ sealed partial class SessionController : IDisposable
 
     async Task HandleMessage(string json, ulong generation, long received)
     {
-        var cause = StopCause.ServerEventError;
         try
         {
             if (System.Text.Encoding.UTF8.GetByteCount(json) > 2_097_152) throw new InvalidDataException("Event too large");
@@ -335,7 +334,6 @@ sealed partial class SessionController : IDisposable
             {
                 ["generation"] = generation, ["expectedSessionId"] = session, ["event"] = JsonNode.Parse(json)
             });
-            if (latency != null && state.Effects.Contains(Effect.Failure)) cause = StopCause.ServerFailure;
             if (!state.Ignored && latency != null)
                 latency.Metrics.Incoming(message, received, RealtimeInspection.CaptureTime(received).Milliseconds);
             await effects.Apply(state, message);
@@ -344,7 +342,7 @@ sealed partial class SessionController : IDisposable
         {
             if (stopping || generation != application.Generation) return;
             try { commands?.Fail(); }
-            finally { Stop(cause, false, error.Message, failure: error); }
+            finally { Stop(StopCause.ServerEventError, false, error.Message, failure: error); }
         }
     }
 

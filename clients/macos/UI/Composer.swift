@@ -152,6 +152,10 @@ struct Composer: View {
     private func noticeRow(_ notice: String, _ view: UICore.ComposerView) -> some View {
         HStack(spacing: 10) {
             Text(notice).font(.system(size: 12, weight: .medium)).lineLimit(3).textSelection(.enabled)
+            if state.canReconnectVoice && state.task.isEmpty {
+                Button(UICore.text("composer.reconnectVoice"), action: startVoice)
+                    .controlSize(.small).fixedSize()
+            }
             Button { state.notice = nil } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
                 .buttonStyle(.plain).accessibilityLabel(view.label("dismissNotice"))
         }
