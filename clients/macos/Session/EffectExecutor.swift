@@ -38,6 +38,8 @@ enum EffectExecutor {
             if history.lastIssue != nil { view.notice = UICore.text("notice.tasksUnavailable") }
         case .historyRequest:
             if history.lastIssue != nil { view.notice = UICore.text("notice.historyUnavailable") }
+        case .takeover:
+            runner.takeoverFromInput()
         case .label:
             view.setActivity(state.label)
         case .safety:

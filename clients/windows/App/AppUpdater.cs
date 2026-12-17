@@ -7,9 +7,22 @@ static class AppUpdater
     static VelopackAsset? ready;
     static DateTimeOffset nextCheck;
 
+    /// "Windive 0.2.5" for an installed build; otherwise "Dev build 5ebe3ac" from the commit stamped into the assembly.
+    internal static string VersionLabel(WindowsUpdates updates)
+    {
+        if (updates.IsInstalled && !updates.IsPortable && updates.CurrentVersion is { } version) return $"Windive {version}";
+        var stamp = typeof(AppUpdater).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .Cast<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "";
+        var commit = stamp.Contains('+') ? stamp[(stamp.IndexOf('+') + 1)..] : stamp;
+        return $"Dev build {(commit.Length > 7 ? commit[..7] : commit)}";
+    }
+
     public static void Attach(Form owner, ContextMenuStrip menu, NotifyIcon tray, Func<bool> hasLiveSession, Action quit)
     {
         var updates = new WindowsUpdates(new SignedWindowsFeed());
+        var label = VersionLabel(updates);
+        menu.Items.Add(new ToolStripMenuItem(label) { Enabled = false });
+        tray.Text = $"{tray.Text} {label.Substring(label.IndexOf(' ') + 1)}";
         if (!updates.IsInstalled || updates.IsPortable)
         {
             menu.Items.Add("Download Updates…", null, (_, _) =>

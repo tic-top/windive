@@ -42,7 +42,7 @@ sealed partial class Realtime : Form, ISessionHost
     bool retry, resumeHistory;
     /// `--windows-probe`: no notification-area icon.
     readonly bool probing;
-    readonly Label status = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter };
+    readonly NoticeLabel status = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter };
     Screen display = Screen.PrimaryScreen!;
 
     /// The first-run setup of this app run (macOS `SetupState`); null for probes and `--pattern`.
@@ -140,12 +140,12 @@ sealed partial class Realtime : Form, ISessionHost
         else { Controls.Add(status); Shown += (_, _) => controller.Start(); }
         FormClosing += (_, closing) =>
         {
-            // Like the macOS menu-bar app, closing the window hides it; Quit in the
-            // notification-area menu ends the app.
+            // Like the macOS menu-bar app, closing the window hides it and never ends a session
+            // (`DismissComposer`); Stop, Esc twice or Quit in the notification-area menu do.
             if (!controller.Pattern && !probing && !quitting && !retry && !controller.ExitOnStop && closing.CloseReason == CloseReason.UserClosing)
             {
                 closing.Cancel = true;
-                StopAndHide(StopCause.WindowClose);
+                DismissComposer();
                 return;
             }
             if (!controller.Running) return;
@@ -165,14 +165,15 @@ sealed partial class Realtime : Form, ISessionHost
 
     ILatencyDisplay ISessionHost.OpenLatencyDisplay() => new LatencyMonitor();
     void ISessionHost.Post(Action action) => BeginInvoke(action);
-    bool ISessionHost.HasFocus => ContainsFocus;
+    bool ISessionHost.HasFocus => ContainsFocus || NoticeFocused;
     bool ISessionHost.InputMonitored => inputMonitored;
-    bool ISessionHost.ApplySharingPolicy() => WindowCapturePolicy.Share(this);
+    bool ISessionHost.ApplySharingPolicy() => WindowCapturePolicy.Share(this) && ShareNotice();
     int ISessionHost.SelectedDisplay => displays.SelectedIndex;
-    void ISessionHost.SetStatus(string text, bool isError, bool reconnectVoice) => SetComposerStatus(text, isError, reconnectVoice);
+    void ISessionHost.SetStatus(string text, bool isError, bool reconnectVoice, bool copy) => SetComposerStatus(text, isError, reconnectVoice, copy);
     void ISessionHost.RefreshComposer() => UpdateComposer();
     void ISessionHost.RefreshSharing() => UpdateSharingStatus();
     void ISessionHost.Collapse() => CollapseComposer();
+    void ISessionHost.Expand() => ExpandComposer();
     void ISessionHost.PromptSent(string text)
     {
         if (prompt.Text == text) prompt.Clear();
@@ -197,7 +198,6 @@ sealed partial class Realtime : Form, ISessionHost
 
     void ISessionHost.SharingPaused()
     {
-        pause.Text = UICore.Text("windows.resume");
         UpdateSharingStatus();
         if (compact && pill is { Visible: false } && !probing && pill.CanShow()) pill.Present(display);
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
@@ -205,7 +205,6 @@ sealed partial class Realtime : Form, ISessionHost
 
     void ISessionHost.SharingResumed()
     {
-        pause.Text = UICore.Text("windows.pause");
         UpdateSharingStatus();
     }
 
@@ -219,6 +218,7 @@ sealed partial class Realtime : Form, ISessionHost
     {
         if (message.Msg == 0x0312 && message.WParam == StopHotKey) StopAndHide(StopCause.StopShortcut);
         if (message.Msg == 0x0312 && message.WParam == OpenHotKey) ShortcutPressed();
+        if (message.Msg == 0x001C) AppActivated(message.WParam != 0); // WM_ACTIVATEAPP
         if (message.Msg == 0x00FF && PhysicalInput(message.LParam) is { } activity)
         {
             string outcome;
@@ -338,6 +338,8 @@ sealed partial class Realtime : Form, ISessionHost
         {
             pill?.Dispose();
             composerTips.Dispose();
+            outsideWait.Dispose();
+            hoverWait.Dispose();
             previews?.Dispose();
             controller.Dispose();
         }

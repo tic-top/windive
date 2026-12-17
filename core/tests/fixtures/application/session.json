@@ -1,6 +1,13 @@
 [
   {"request":{"op":"start","version":1,"voice":false},"expect":{"generation":1,"working":true}},
   {"request":{"op":"server","version":1,"generation":1,"expectedSessionId":"one","event":{"type":"session.created","session":{"id":"one","window_index":2}}},"expect":{"connection":"ready","working":false,"effects":["bind","observe","history","ready"]}},
+  {"request":{"op":"execute","version":1,"generation":1,"kind":"computer.move"},"expect":{"execution":"executing","action":"input","effects":[]}},
+  {"request":{"op":"input","version":1,"generation":1,"activity":"pointer"},"expect":{"execution":"idle","effects":["takeover"]}},
+  {"request":{"op":"complete","version":1,"generation":1,"operation":1},"expect":{"ignored":true,"effects":[]}},
+  {"request":{"op":"execute","version":1,"generation":1,"kind":"computer.confirm"},"expect":{"execution":"executing","action":"review","review":"pending","effects":[]}},
+  {"request":{"op":"input","version":1,"generation":1,"activity":"pointer"},"expect":{"ignored":true,"execution":"executing","review":"pending","effects":[]}},
+  {"request":{"op":"input","version":1,"generation":1,"activity":"click"},"expect":{"execution":"idle","review":"none","effects":["takeover"]}},
+  {"request":{"op":"complete","version":1,"generation":1,"operation":2},"expect":{"ignored":true,"effects":[]}},
   {"request":{"op":"text","version":1,"text":"测试"},"expect":{"type":"input.text.append","source":"typed","text":"测试"}},
   {"request":{"op":"closeMessage","version":1},"expect":{"type":"session.close"}},
   {"request":{"op":"submit","version":1,"generation":1,"id":"first"},"expect":{"task":"submitting","working":true}},

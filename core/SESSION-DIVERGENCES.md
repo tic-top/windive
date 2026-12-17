@@ -49,22 +49,23 @@ Lines below are from the previous implementation unless marked as this branch.
 
 | Topic | macOS | Windows | Core |
 |---|---|---|---|
-| What is tracked | each physical pointer, keyboard and button/scroll input, with a quiet period, per activity; lines are sent before the next frame that is submitted (`RealtimeNack.swift:58-109`) | one `scope=all since=T latest=T` line at the moment control pauses (`RealtimeControls.cs:162-166`) | Mac tracker. Windows records raw input (`WM_INPUT`) and sends NACK lines before frames, like macOS |
-| Time base | `CMTime` relative to `RealtimeInspection.origin`, rounded half away from zero to µs | `Stopwatch` seconds since `origin`, `F6` | Integer ns relative to the capture origin; the core rounds half away from zero |
+| What is tracked | each physical pointer, keyboard and button/scroll input, with a quiet period, per activity; lines are sent before the next submitted frame (`RealtimeNack.swift:58-109`) | the same `pointer`/`keyboard`/`all` categories via shared `RealtimeNack`; sent before the next submitted frame (`Realtime.cs`, `RealtimeNack.cs`) | Shared Rust tracker formats and closes the input boundaries |
+| Time base | `CMTime` relative to `RealtimeInspection.origin`, rounded half away from zero to µs | `Stopwatch` converted to integer nanoseconds relative to the capture origin | Integer ns relative to the capture origin; the core rounds half away from zero |
 | `held_modifiers` | Mac key codes mapped to names in Swift (`:40-56`) | names from `NativeCommands.HeldModifiers` | Host passes names; the key-code tables stay native |
-| Failed send | lines are not marked as sent and repeat on the next frame (`:92-95`) | not applicable | Host calls `sent` only after a successful send |
+| Failed send | lines are not marked as sent and repeat on the next frame (`:92-95`) | same; the tracker marks boundaries sent only after a successful send | Host calls `sent` only after a successful send |
 
-What stays host-specific: macOS keeps streaming while the user acts, so lines
-go out before the next frame. Windows pauses video on a physical takeover
-(product choice, `Windows/README.md`), so at the pause it asks the core for the
-pending lines with the pause time and sends them at once; the first frame after
-resuming closes the boundaries. Windows counts only `WM_INPUT` with a device
-handle (physical input; the model's SendInput has none) and skips input while
-its control window has focus, as the macOS global monitor skips its own app.
-macOS counts every event without `RealtimeInput.marker`, so a trackpad's motion
-(`pointer`), clicks, taps and two-finger scrolls (`.scrollWheel`, `all`) count.
-A Windows precision touchpad's scrolls and taps reach apps without a device
-handle, like SendInput, so Windows counts its HID digitizer reports instead
+Physical takeover behavior is shared through the Rust application `input`
+dispatch: it ends the active operation and returns `takeover`. Both hosts
+interrupt the current command batch, skip stale queued actions, release held
+input, clear inspection/pointer state, and keep video flowing so the pending
+NACK is sent before the next frame. Input capture and operating-system actions
+remain host-specific. Windows counts `WM_INPUT` with a device handle (physical
+input; the model's `SendInput` has none) and skips input while its control
+window has focus, as the macOS global monitor skips its own app. macOS counts
+every event without `RealtimeInput.marker`, so trackpad motion (`pointer`),
+clicks, taps and two-finger scrolls (`.scrollWheel`, `all`) count. A Windows
+precision touchpad's scrolls and taps reach apps without a device handle, like
+`SendInput`, so Windows counts its HID digitizer reports instead
 (`Windows/RawInput.cs`), and only when something changes, as a trackpad sends
 macOS events only then: a finger moving half a millimetre (1/200 of the pad's
 X range) is `pointer`; two or more fingers moving, a finger added or lifted

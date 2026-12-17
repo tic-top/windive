@@ -45,6 +45,7 @@ public sealed class NativeCommands
 
     const long NtpEpochOffset = 2208988800000;
     static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(2);
+    internal TimeProvider FrameClock { get; set; } = TimeProvider.System;
     static readonly Stopwatch clock = Stopwatch.StartNew();
     readonly bool timing = Environment.GetEnvironmentVariable("SKYDIVE_TIMING") == "1";
 
@@ -85,6 +86,9 @@ public sealed class NativeCommands
 
     /// Drafts projected onto a display of `display` pixels showing a frame of `frame` pixels.
     public CommandCore.Mark[] Marks(Size frame, SizeF display) => core.Marks(frame, display);
+
+    /// The pending action's label, the compact pill's title while working (macOS `previewLabel`).
+    public string? PreviewLabel => core.PreviewLabel;
 
     public bool RecordFrame(long captureNtpMs, Size frame, long generation)
     {
@@ -350,7 +354,7 @@ public sealed class NativeCommands
         {
             awaitingFrame = (completedAt, outcome.Output);
             if (StrictFrames) Fence();
-            await nextFrame().WaitAsync(FrameTimeout, token);
+            await nextFrame().WaitAsync(FrameTimeout, FrameClock, token);
             token.ThrowIfCancellationRequested();
         }
         long finished = Stopwatch.GetTimestamp();

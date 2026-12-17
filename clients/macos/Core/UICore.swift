@@ -1,9 +1,6 @@
 import Foundation
 import SkydiveCore
 
-/// The user-facing flow and copy from the Rust core (`core/src/ui`):
-/// the string catalog, the setup steps, the composer's controls and menu, the
-/// settings and the notices. C# `clients/windows/Core/UICore.cs` is the same wrapper.
 enum UICore {
     static func call(_ handle: OpaquePointer?, _ request: [String: Any]) -> [String: Any] {
         (try? CoreJSON.call(request) { skydive_ui_call(handle, $0) }) ?? ["error": "badReply"]
@@ -78,11 +75,18 @@ enum UICore {
         case progress, cancelVoice, send, waveform, resumeVoice, stop, spacer, speak
     }
 
+    /// What the hover × does: never ends a session.
+    enum Dismiss: String {
+        case collapse, hide
+    }
+
     struct ComposerView {
         let caption: String
         let trailing: [Control]
         let labels: [String: String]
         let voiceTip: (title: String, detail: String)?
+        /// Nil while the voice coach shows beside the setup.
+        let dismiss: Dismiss?
         let compactLabel: String
         let compactLeading: Bool
         let compactWide: Bool
@@ -104,6 +108,7 @@ enum UICore {
                             trailing: (view["trailing"] as? [String] ?? []).compactMap(Control.init(rawValue:)),
                             labels: view["labels"] as? [String: String] ?? [:],
                             voiceTip: tip.map { ($0["title"] ?? "", $0["detail"] ?? "") },
+                            dismiss: (view["dismiss"] as? String).flatMap(Dismiss.init(rawValue:)),
                             compactLabel: compact["label"] as? String ?? "",
                             compactLeading: compact["leading"] as? Bool ?? false,
                             compactWide: compact["wide"] as? Bool ?? false,

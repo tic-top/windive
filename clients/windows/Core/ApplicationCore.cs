@@ -35,7 +35,7 @@ sealed class ApplicationCore : SafeHandleZeroOrMinusOneIsInvalid
     public enum Effect
     {
         Bind, Preserve, Observe, History, Ready, Commands, Safety, Inspect, Label, Receipt,
-        Tasks, HistoryRequest, Closed, Failure, Pause, Resume, Disconnect
+        Tasks, HistoryRequest, Takeover, Closed, Failure, Pause, Resume, Disconnect
     }
 
     public enum Action { Stop, Hangup, Task, Release, Review, CancelReview, Inspect, Input }

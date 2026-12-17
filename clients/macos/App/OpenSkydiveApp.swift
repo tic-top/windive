@@ -48,7 +48,8 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         let composer = Composer(controller: controller,
                                 openSettings: { [weak self] in self?.showSettings() },
-                                startVoice: { [weak self] in self?.activateMicrophone() })
+                                startVoice: { [weak self] in self?.activateMicrophone() },
+                                dismiss: { [weak self] action in self?.dismissComposer(action) })
         panel.contentView = NSHostingView(rootView: composer)
         window = panel
         state.onPresentationChanged = { [weak self] compact, focus in
@@ -225,6 +226,13 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
             controller.setCompact(true)
         } else if !state.voiceStarting, !state.needsPermissions, state.notice == nil {
             window.orderOut(nil)
+        }
+    }
+
+    private func dismissComposer(_ action: UICore.Dismiss) {
+        switch action {
+        case .collapse: controller.setCompact(true)
+        case .hide: window?.orderOut(nil)
         }
     }
 

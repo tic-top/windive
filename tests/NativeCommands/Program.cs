@@ -6,9 +6,11 @@ using System.Text.Json.Nodes;
 
 using var ui = new UiContext();
 SynchronizationContext.SetSynchronizationContext(ui);
-var tests = RunTestsAsync();
+var tests = RunAllAsync();
 while (!tests.IsCompleted) ui.RunOne();
 tests.GetAwaiter().GetResult();
+
+static async Task RunAllAsync() => await Task.WhenAll(Task.Run(TestSharedFixtures), RunTestsAsync());
 
 static async Task RunTestsAsync()
 {
@@ -59,7 +61,6 @@ static async Task RunTestsAsync()
     Throws<InvalidDataException>(() => Fixture.Translate(Command("press", """{"key":false,"name":"a"}""")));
     Throws<InvalidDataException>(() => Fixture.Translate(Command("type", """{"text":""}""")));
     Throws<InvalidDataException>(() => Fixture.Translate(Command("unknown")));
-    TestSharedFixtures();
 
     var sequence = new[] { Command("click"), Command("click"), Command("drag", """{"button":"left"}"""),
         Command("move", """{"x":{"absolute":200},"y":{"absolute":150}}"""), Command("release"),
@@ -185,13 +186,15 @@ static async Task RunTestsAsync()
     Skipped(failed, "unsupported", 0, 2);
 
     var stalledFrame = new TaskCompletionSource();
-    var waitingForStalledFrame = new TaskCompletionSource();
-    var timedOut = new Fixture(() => { waitingForStalledFrame.SetResult(); return stalledFrame.Task; });
+    var frameClock = new FrameClock();
+    var timedOut = new Fixture(() => stalledFrame.Task);
+    timedOut.Runner.FrameClock = frameClock;
     Task timeout;
     using (var updates = JsonDocument.Parse(timedOut.Next([sequence[0]]).GetRawText()))
         timeout = timedOut.Runner.AcceptAsync(updates.RootElement);
-    await waitingForStalledFrame.Task;
+    var expire = await frameClock.Armed.Task;
     var waitingBehindTimeout = timedOut.Accept([sequence[1]]);
+    expire();
     await Rejects<TimeoutException>(() => timeout);
     await Rejects<TimeoutException>(() => waitingBehindTimeout);
     stalledFrame.SetResult();
@@ -720,18 +723,19 @@ static void TestSharedFixtures()
         var fixture = JsonNode.Parse(File.ReadAllText(file))!;
         var transcript = CommandCore.Invoke(IntPtr.Zero,
             new JsonObject { ["op"] = "fixtureTranscript", ["fixture"] = fixture.DeepClone() }.ToJsonString());
-        Check(transcript["ok"] is JsonArray, $"{Path.GetFileName(file)}: {transcript}");
+        if (transcript["ok"] is not JsonArray entries) throw new Exception($"{Path.GetFileName(file)}: {transcript}");
         var handles = new Dictionary<string, IntPtr>();
         try
         {
-            foreach (var entry in transcript["ok"]!.AsArray())
+            foreach (var entry in entries)
             {
                 var session = entry!["session"]?.GetValue<string>();
                 var handle = IntPtr.Zero;
                 if (session != null && !handles.TryGetValue(session, out handle))
                     handles[session] = handle = CommandCore.NewHandle();
                 var found = CommandCore.Invoke(handle, entry["request"]!.ToJsonString());
-                Check(JsonNode.DeepEquals(found, entry["response"]), $"{Path.GetFileName(file)}: {entry["request"]} gave {found}");
+                if (!JsonNode.DeepEquals(found, entry["response"]))
+                    throw new Exception($"{Path.GetFileName(file)}: {entry["request"]} gave {found}");
                 if (found["ok"] is JsonObject action && action["kind"]?.GetValue<string>() is { } kind) kinds.Add(kind);
                 calls++;
             }
@@ -815,6 +819,21 @@ static async Task Rejects<T>(Func<Task> action) where T : Exception
     try { await action(); }
     catch (T) { return; }
     throw new Exception($"Expected {typeof(T).Name}");
+}
+
+sealed class FrameClock : TimeProvider, ITimer
+{
+    public TaskCompletionSource<Action> Armed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        if (dueTime != TimeSpan.FromSeconds(2) || period != Timeout.InfiniteTimeSpan)
+            throw new InvalidOperationException("Unexpected frame timer");
+        Armed.SetResult(() => callback(state));
+        return this;
+    }
+    public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException();
+    public void Dispose() { }
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
 sealed class Fixture

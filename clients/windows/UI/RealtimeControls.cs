@@ -13,10 +13,10 @@ sealed partial class Realtime
     readonly Button share = new ComposerButton("send") { Text = UICore.Text("composer.send"), Visible = false };
     readonly Button speak = new ComposerButton("mic") { Text = UICore.Text("composer.speak") };
     readonly Button cancelVoice = new ComposerButton("close") { Text = UICore.Text("composer.cancelVoice"), Visible = false };
-    readonly Button resumeVoice = new ComposerButton("resume") { Text = UICore.Text("composer.resumeVoice"), Visible = false };
     readonly Button disconnectVoice = new ComposerButton("wave") { Text = UICore.Text("composer.disconnectVoice"), Visible = false };
-    readonly ProgressBar progress = new() { Style = ProgressBarStyle.Marquee, Width = 80, Height = 18, Visible = false };
-    /// Windows-only takeover pause: a labelled action on the sharing line (`LayoutComposer`), not a composer icon.
+    readonly Spinner progress = new() { Visible = false };
+    readonly Button resumeVoice = new ComposerButton("resume") { Text = UICore.Text("composer.resumeVoice"), Visible = false };
+    readonly Control spacer = new() { Visible = false };
     readonly NoticeButton pause = new(UICore.Text("windows.pause")) { Visible = false };
     readonly Button stop = new ComposerButton("stop") { Text = UICore.Text("composer.stop"), Visible = false };
     readonly TextBox prompt = new() { Dock = DockStyle.Fill, MaxLength = 16384 };
@@ -43,7 +43,8 @@ sealed partial class Realtime
     void ConfigureControls(bool restoring)
     {
         BuildFloatingComposer();
-        SetComposerStatus(viewState.Consent(restoring), controller.SignalError != null);
+        resumesCheckpoint = restoring;
+        SetComposerStatus(viewState.Consent(restoring), controller.SignalError != null, copy: controller.SignalError != null);
         prompt.Text = controller.InitialTask;
         AcceptButton = share;
         // macOS `.contextMenu` on the composer.
@@ -62,9 +63,13 @@ sealed partial class Realtime
         speak.Click += (_, _) => Speak();
         cancelVoice.Click += (_, _) => controller.Interrupt(StopCause.VoiceDisconnect);
         disconnectVoice.Click += (_, _) => controller.Interrupt(StopCause.VoiceDisconnect);
-        resumeVoice.Click += (_, _) => controller.ResumeVoice();
         stop.Click += (_, _) => controller.StopPressed();
-        pause.Click += (_, _) => controller.TogglePause();
+        resumeVoice.Click += (_, _) => controller.Resume();
+        pause.Click += (_, _) =>
+        {
+            if (viewState.Held) controller.Resume();
+            else controller.TogglePause();
+        };
         // The submission fence tests composerFocused.
         // Composer.swift binds this to the editor, not activation of its host window.
         void FocusChanged(object? sender, EventArgs e) =>
@@ -173,7 +178,7 @@ sealed partial class Realtime
     /// The composer's microphone (macOS `activateMicrophone` and `toggleVoice`).
     void Speak()
     {
-        if (controller.SignalError is { } signalError) { SetComposerStatus(signalError, true); return; }
+        if (controller.SignalError is { } signalError) { SetComposerStatus(signalError, true, copy: true); return; }
         if (setup is { View.Step: "microphone" })
         {
             if (!setup.RequestMicrophone()) return;
@@ -192,7 +197,7 @@ sealed partial class Realtime
     void Begin(bool voiceSession)
     {
         if (Live) return;
-        if (controller.SignalError is { } signalError) { SetComposerStatus(signalError, true); return; }
+        if (controller.SignalError is { } signalError) { SetComposerStatus(signalError, true, copy: true); return; }
         if (controller.Stopping)
         {
             Restart(voiceSession);
@@ -200,7 +205,7 @@ sealed partial class Realtime
         }
         if (!voiceSession && string.IsNullOrWhiteSpace(prompt.Text)) return;
         try { controller.Begin(voiceSession, prompt.Text); }
-        catch (Exception error) { SetComposerStatus(error.Message, true); }
+        catch (Exception error) { SetComposerStatus(error.Message, true, copy: true); }
     }
 
     void SetComposerFocus(bool editorFocused, bool visible, FormWindowState state)
@@ -294,18 +299,10 @@ sealed partial class Realtime
         if (!probing && !controller.Pattern) AppUpdater.Attach(this, items, tray, () => controller.Running, Quit);
         items.Items.Add(UICore.Text("status.quit"), null, (_, _) => Quit());
         tray.ContextMenuStrip = items;
-        // macOS `statusPressed`: the setup until complete, stop while working, otherwise show or hide.
+        tray.MouseDown += (_, _) => TrayDown();
         tray.MouseClick += (_, click) =>
         {
-            if (click.Button != MouseButtons.Left) return;
-            if (setup is { Complete: false }) ShowPanel();
-            else if (Working) StopAndHide(StopCause.TrayStop);
-            else if (Visible && WindowState != FormWindowState.Minimized && ContainsFocus)
-            {
-                if (controller.Voice && Live) CollapseComposer();
-                else Hide();
-            }
-            else ShowPanel();
+            if (click.Button == MouseButtons.Left) TrayPressed();
         };
         tray.Visible = !probing && !controller.Pattern;
         Disposed += (_, _) =>
@@ -314,6 +311,30 @@ sealed partial class Realtime
             tray.Dispose();
             items.Dispose();
         };
+    }
+
+    /// A press on the notification-area icon first activates the taskbar, so the composer has lost focus by
+    /// the time the click arrives. A composer that had it until this press (`outsidePending`) still counts as
+    /// the shown one: the click hides it, and the outside-click rule leaves it to the icon.
+    void TrayDown()
+    {
+        trayFocused = ContainsFocus || NoticeFocused || outsidePending;
+        outsidePending = false;
+    }
+
+    /// macOS `statusPressed`: the setup until complete, stop while working, otherwise show or hide.
+    void TrayPressed()
+    {
+        bool focused = trayFocused || ContainsFocus || NoticeFocused;
+        trayFocused = false;
+        if (setup is { Complete: false }) ShowPanel();
+        else if (Working) StopAndHide(StopCause.TrayStop);
+        else if (Visible && WindowState != FormWindowState.Minimized && focused)
+        {
+            if (controller.Voice && Live) CollapseComposer();
+            else Hide();
+        }
+        else ShowPanel();
     }
 
     /// macOS Quit (`NSApp.terminate`): ends the session and the app.
@@ -425,12 +446,12 @@ sealed partial class Realtime
         return menu.Items.Count > 0;
     }
 
-    /// The buttons follow the macOS composer's trailing controls (`core/src/ui/composer.rs`); the
-    /// window title carries the compact pill's label, the status line the voice tip.
+    /// The capsule's controls follow the macOS composer's trailing controls (`core/src/ui/composer.rs`); the
+    /// window title carries the compact pill's label, the voice tip its own bubble.
     void UpdateComposer()
     {
         if (Disposing || IsDisposed || controller.Pattern) return;
-        var view = viewState.Composer(voiceCoach, prompt.Text);
+        var view = composerView = viewState.Composer(voiceCoach, prompt.Text);
         prompt.PlaceholderText = view.Caption;
         UpdateCue();
         prompt.AccessibleName = view.Label("instructions");
@@ -444,22 +465,23 @@ sealed partial class Realtime
                 case "progress": shown.Add(progress); break;
                 case "cancelVoice": shown.Add(cancelVoice); cancelVoice.Text = view.Label("cancelVoice"); break;
                 case "waveform": shown.Add(disconnectVoice); disconnectVoice.Text = view.Label("waveform"); break;
-                case "resumeVoice": shown.Add(resumeVoice); resumeVoice.Text = view.Label("resumeVoice"); break;
+                case "resumeVoice":
+                    shown.Add(resumeVoice);
+                    resumeVoice.Text = viewState.Paused ? UICore.Text("windows.resume") : view.Label("resumeVoice");
+                    break;
                 case "stop": shown.Add(stop); stop.Text = view.Label("stop"); break;
-                case "spacer": break;
+                case "spacer": shown.Add(spacer); break;
                 default: throw new InvalidDataException($"Unknown composer control {item}");
             }
         }
-        foreach (var control in new Control[] { share, speak, progress, cancelVoice, disconnectVoice, resumeVoice, stop })
+        foreach (var control in new Control[] { share, speak, progress, cancelVoice, disconnectVoice, resumeVoice, stop, spacer })
             control.Visible = shown.Contains(control);
         composerShown = shown;
-        pauseShown = viewState.ShowPause;
-        pause.Text = UICore.Text(viewState.Paused ? "windows.resume" : "windows.pause");
+        pauseShown = viewState.Held ? !shown.Contains(resumeVoice) : viewState.ShowPause;
+        pause.Text = UICore.Text(viewState.Held ? "windows.resume" : "windows.pause");
+        if (view.Dismiss == null) hovering = false;
         LayoutComposer();
-        UpdatePill(viewState.Starting && !probing
-            ? view with { CompactLabel = UICore.Text("composer.state.starting"), CompactStop = true }
-            : view);
-        if (view.VoiceTip is { } tip && !canCopyError) SetComposerStatus(tip.Title + "\n" + tip.Detail);
+        UpdatePill(view);
         Text = Working || Live ? $"{UICore.Text("app.name")} · {view.CompactLabel}" : UICore.Text("app.name");
     }
 
@@ -468,16 +490,17 @@ sealed partial class Realtime
         var target = point + (Size)controller.Bounds.Location;
         if (compact && pill != null && type is "move" or "click" or "drag" or "scroll" or "double_click")
         {
-            if (type == "drag" || dragging || pill.Bounds.Contains(target))
+            // The notice under the pill goes with it (`LayoutNoticeBubble`).
+            if (type == "drag" || dragging || pill.Bounds.Contains(target) || NoticeBounds.Contains(target))
                 pill.Hide();
             else if (!pill.Visible && !probing && pill.CanShow()) pill.Present(display);
         }
         if (type is "click" or "drag" or "scroll" or "double_click" || type == "move" && dragging)
         {
-            if (Visible && WindowState != FormWindowState.Minimized && Bounds.Contains(target))
+            if (Visible && WindowState != FormWindowState.Minimized && (Covers(this, composerParts, target) || NoticeBounds.Contains(target)))
                 throw new InvalidDataException("Control window is in the way");
         }
-        if (ContainsFocus && type is "type" or "keypress" or "hold")
+        if ((ContainsFocus || NoticeFocused) && type is "type" or "keypress" or "hold")
             throw new InvalidDataException("Control window has focus");
     }
 
@@ -494,7 +517,7 @@ sealed partial class Realtime
         // macOS `finish` expands the composer; a hidden window (stopped and hidden) stays hidden.
         WindowState = FormWindowState.Normal;
         displays.Enabled = true;
-        if (string.IsNullOrWhiteSpace(status.Text)) SetComposerStatus(viewState.Consent(false), controller.SignalError != null);
+        if (string.IsNullOrWhiteSpace(status.Text)) SetComposerStatus(viewState.Consent(false), controller.SignalError != null, copy: controller.SignalError != null);
         if (compact) ShowWindow(false);
         UpdateComposer();
     }

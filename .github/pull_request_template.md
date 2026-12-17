@@ -22,7 +22,7 @@ macOS:
 - [ ] `dist/OpenSkydive.app/Contents/MacOS/OpenSkydive --mac-probe`
 - [ ] C# changed: `clients/windows/OpenSkydive.csproj` builds with 0 warnings, relevant `tests/*` pass
 
-Windows (on a Windows machine, synthetic frames only):
+Windows hardware and native OS changes only (synthetic frames only):
 
 - [ ] `BuildNative.cmd`, `--windows-probe`, `--input-probe`, `--rtc-loopback`
 - [ ] `node tools/sd-probe.mjs` and relevant .NET tests

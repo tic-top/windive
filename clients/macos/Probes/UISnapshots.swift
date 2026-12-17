@@ -41,28 +41,44 @@ enum UISnapshots {
             try save(name, host(SkydiveSetup(setup: setup, controller: controller, close: {}), size: NSSize(width: side, height: side)))
         }
 
-        // One composer for every state, as typing into it would leave it. The panel is transparent;
-        // a plain backdrop stands in for the desktop behind it.
-        let panel = host(Composer(controller: controller, openSettings: {}, startVoice: {})
-            .background(LinearGradient(colors: [Color(white: 0.80), Color(white: 0.70)], startPoint: .top, endPoint: .bottom)),
-            size: NSSize(width: 509, height: 116))
-        func composer(_ name: String, compact: Bool = false, working: Bool = false, voiceOn: Bool = false) throws {
-            state.updateStatus(working: working, voiceOn: voiceOn, voiceStarting: false, suppressCommands: false)
+        // One composer for every state, as typing into it would leave it, and one with the pointer over
+        // it (the hover ×). The panel is transparent; a plain backdrop stands in for the desktop behind it.
+        // C# `RunSnapshots` writes the same names.
+        func composerPanel(hovering: Bool) -> NSView {
+            host(Composer(controller: controller, openSettings: {}, startVoice: {}, dismiss: { _ in }, hovering: hovering)
+                .background(LinearGradient(colors: [Color(white: 0.80), Color(white: 0.70)], startPoint: .top, endPoint: .bottom)),
+                size: NSSize(width: 509, height: 116))
+        }
+        let panel = composerPanel(hovering: false), hovered = composerPanel(hovering: true)
+        func composer(_ name: String, compact: Bool = false, working: Bool = false, voiceOn: Bool = false,
+                      voiceStarting: Bool = false, suppressCommands: Bool = false, in view: NSView? = nil) throws {
+            let view = view ?? panel
+            state.updateStatus(working: working, voiceOn: voiceOn, voiceStarting: voiceStarting, suppressCommands: suppressCommands)
             if state.compact != compact { state.present(compact: compact) }
             let size = NSSize(width: 509, height: compact ? 154 : 116)
-            panel.window?.setContentSize(size)
-            panel.frame = NSRect(origin: .zero, size: size)
-            try save(name, panel)
+            view.window?.setContentSize(size)
+            view.frame = NSRect(origin: .zero, size: size)
+            try save(name, view)
         }
         try composer("composer-idle")
+        try composer("composer-hover", in: hovered)
         state.task = typed
         try composer("composer-typing")
         state.task = ""
-        try composer("composer-working", compact: true, working: true)
+        try composer("composer-working", working: true)
+        try composer("composer-hover-working", working: true, in: hovered)
+        try composer("composer-compact", compact: true, working: true)
+        try composer("composer-paused", compact: true, working: true, voiceOn: true, suppressCommands: true)
+        try composer("composer-starting", voiceStarting: true)
         try composer("composer-voice", voiceOn: true)
+        try composer("composer-voice-working", working: true, voiceOn: true)
+        try composer("composer-voice-stopped", working: true, voiceOn: true, suppressCommands: true)
         state.notice = UICore.text("notice.expired")
         try composer("composer-notice")
         state.notice = nil
+        state.voiceCoach = true
+        try composer("composer-coach")
+        state.voiceCoach = false
 
         let settings = NSWindow(contentViewController: NSHostingController(rootView: SettingsForm(state: state)))
         settings.title = UICore.text("settings.title")

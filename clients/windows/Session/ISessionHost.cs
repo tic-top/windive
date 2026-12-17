@@ -19,10 +19,12 @@ interface ISessionHost
     bool ApplySharingPolicy();
     int SelectedDisplay { get; }
     void DisplaySelected(int index);
-    void SetStatus(string text, bool isError = false, bool reconnectVoice = false);
+    /// `copy`: an error worth copying whole (an exception or a server failure's detail): the bubble offers Copy error.
+    void SetStatus(string text, bool isError = false, bool reconnectVoice = false, bool copy = false);
     void RefreshComposer();
     void RefreshSharing();
     void Collapse();
+    void Expand();
     void PromptSent(string text);
     void PausePending();
     void PauseAvailable();

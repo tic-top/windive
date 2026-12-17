@@ -259,6 +259,15 @@ internal sealed class RealtimeInspection
         old?.Cancellation.Cancel();
     }
 
+    public void Interrupt()
+    {
+        lock (gate)
+        {
+            if (closed) return;
+            ClearFrames();
+        }
+    }
+
     public void SetPaused(bool value)
     {
         lock (gate)

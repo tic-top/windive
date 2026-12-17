@@ -26,6 +26,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { RTCPeerConnection, useH264, useOPUS, dePacketizeRtpPackets } from "werift";
+import { causeTypes, replaySteps, replayEvent } from "./recording.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, value, index, all) => {
   if (value.startsWith("--")) pairs.push([value.slice(2), all[index + 1]?.startsWith("--") ? true : all[index + 1] ?? true]);
@@ -52,23 +53,7 @@ const recorded = scenario ? [] :
   fs.readFileSync(path.join(args.trace, "events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
 
 // ---- build the replay script from the recording ----
-const recordedStart = recorded.find((r) => r.kind === "meta" && r.ntp_ms_at_start)?.ntp_ms_at_start;
-const frameT = (ntp) => (recordedStart ? (ntp - recordedStart) / 1000 : null);
-const causeTypes = new Set(["input.text.append", "computer.command.results", "input.audio.commit", "computer.input.nack"]);
-const outbound = recorded.filter((r) => r.kind === "out" && causeTypes.has(r.event?.type));
-const script = [];
-for (const record of recorded) {
-  if (record.kind !== "in") continue;
-  const type = record.event?.type;
-  if (["session.created", "session.closed", "error"].includes(type)) continue;
-  const cause = outbound.filter((o) => o.t <= record.t).at(-1);
-  if (!cause) continue;
-  const ordinal = outbound.filter((o) => o.event.type === cause.event.type && o.t <= cause.t).length;
-  const ages = (record.event.updates ?? []).map((u) => u.input_video_capture_ntp_ms).filter(Boolean)
-    .map((ntp) => record.t - frameT(ntp)).filter((v) => Number.isFinite(v));
-  script.push({ event: record.event, causeType: cause.event.type, ordinal, delay: record.t - cause.t,
-                frameAge: ages.length ? Math.min(...ages) : null, causeEventID: cause.event.event_id });
-}
+const script = replaySteps(recorded);
 if (scenario) console.log(`scripted scenario: ${scenario.steps.length} steps from ${args.script}`);
 else console.log(`replay script: ${script.length} events from ${args.trace}`);
 for (const step of script) {
@@ -214,8 +199,16 @@ function startSession(offer) {
     channel.send(data);
   };
 
+  function schedule(type, ordinal) {
+    for (const step of script.filter(s => s.causeType === type && s.ordinal === ordinal)) {
+      state.pending.push(setTimeout(() => deliver(step), Math.max(0, step.delay * 1000)));
+    }
+  }
+
   channel.stateChanged.subscribe((s) => {
-    if (s === "open") send({ type: "session.created", session: { id } });
+    if (s !== "open") return;
+    send({ type: "session.created", session: { id } });
+    schedule("session.created", 1);
   });
   channel.onMessage.subscribe((data) => {
     const text = data.toString();
@@ -229,10 +222,7 @@ function startSession(offer) {
     const ordinal = (state.counts.get(type) ?? 0) + 1;
     state.counts.set(type, ordinal);
     state.sent.set(`${type}#${ordinal}`, { event, t: now() });
-    for (const step of script.filter((s) => s.causeType === type && s.ordinal === ordinal)) {
-      const timer = setTimeout(() => deliver(step, event), Math.max(0, step.delay * 1000));
-      state.pending.push(timer);
-    }
+    schedule(type, ordinal);
   });
 
   function pickFrame(step, causeT) {
@@ -244,11 +234,9 @@ function startSession(offer) {
     return pool.reduce((best, f) => (Math.abs(f.t - target) < Math.abs(best.t - target) ? f : best), pool[0]);
   }
 
-  function deliver(step, causeEvent) {
+  function deliver(step) {
     if (state.done) return;
-    const event = structuredClone(step.event);
-    delete event.event_id;
-    if (event.type === "input.accepted" && event.client_event_id) event.client_event_id = causeEvent.event_id;
+    const event = replayEvent(step, state.sent);
     if (event.updates) {
       const causeT = state.sent.get(`${step.causeType}#${step.ordinal}`)?.t ?? 0;
       const frame = pickFrame(step, causeT);

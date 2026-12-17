@@ -66,7 +66,7 @@ sealed partial class RealtimePointer
         public void Move(Point expected, Point target, bool handover)
         {
             CheckThread();
-            Desktop.MovePointer(display, expected, target);
+            Desktop.MovePointer(display, expected, target, handover);
         }
 
         public void Perform(JsonElement action)

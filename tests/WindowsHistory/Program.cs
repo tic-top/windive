@@ -38,7 +38,7 @@ var directory = Environment.GetEnvironmentVariable("SKYDIVE_HISTORY_FIXTURES") ?
 var files = Directory.GetFiles(directory, "*.json").OrderBy(file => file, StringComparer.Ordinal).ToArray();
 Check(files.Length > 0);
 int calls = 0;
-foreach (var file in files)
+Parallel.ForEach(files, file =>
 {
     var name = Path.GetFileName(file);
     var request = new JsonObject { ["op"] = "fixtureTranscript", ["fixture"] = JsonNode.Parse(File.ReadAllText(file)) };
@@ -62,8 +62,8 @@ foreach (var file in files)
     {
         foreach (var handle in handles.Values) RealtimeHistory.FreeHandle(handle);
     }
-    calls += transcript.Count;
-}
+    Interlocked.Add(ref calls, transcript.Count);
+});
 Check(calls > 900);
 
 // The wrapper API Realtime.cs and RealtimeControls.cs call.

@@ -27,11 +27,11 @@ NMAKE 分别缓存视频程序和探针的 C++ 主体，各编译一次，再链
 
 在 VS 2022 x64 Native Tools 命令提示符中进入 `clients/windows` 目录，运行 `.\BuildNative.cmd bin\desktop-x64 --desktop` 构建无控制台窗口的桌面版。诊断脚本仍使用下文默认的控制台构建，两者输出到不同目录。
 
-- 打开桌面版 `OpenSkydive.exe`，或按 Ctrl+Alt+Space 唤出顶部浮条。输入任务按 Enter 发送。左侧省略号打开菜单。多显示器时可在共享前或接管暂停后选屏。
+- 打开桌面版 `OpenSkydive.exe`，或按 Ctrl+Alt+Space 唤出顶部浮条。输入任务按 Enter 发送。左侧省略号打开菜单。多显示器时可在共享前或手动暂停后选屏。
 - 拖动空输入框、浮条空白处、状态提示或收起条左端的圆点可移动窗口。展开和收起共用拖动位置，退出应用后恢复默认位置。会话中点上箭头只收起，点右上角 × 则停止会话并隐藏窗口。空闲时点 × 隐藏窗口并保留输入草稿。
 - 报错时点击提示右侧的复制图标，可复制完整错误（包括被省略的文字），再按 Ctrl+V 粘贴。粘贴给他人前请确认内容适合分享。
 - 语音监听期间遇到临时服务故障，旧会话结束后，空输入框下的提示旁会出现 **Reconnect voice**。点击后重新建立语音连接，不会自动重发任务或重复操作。需要续接已有检查点时仍须在菜单中显式选择。延迟监测的 `stop` 行仅记录白名单内的服务错误码和类型（`serverCode`、`serverType`），未知值记为 `other`，缺失值为 `null`，不记录错误正文。
-- 发送后状态条不抢焦点，点击文字展开。停止和语音恢复遵循共享核心。Windows 接管暂停时点击播放键恢复共享。模型指针在状态条覆盖区域操作时，状态条暂时隐藏。无法应用窗口采集策略时回退到最小化。通知区菜单 Quit 退出。
+- 发送后状态条不抢焦点，点击文字展开。停止和语音恢复遵循共享核心。物理键鼠或触控板输入会中断当前模型动作批次、发送输入 NACK 并释放模型按键，视频继续；恢复后的新命令沿用 Mac 的接管流程。状态行的 Pause / Resume 仅响应用户显式点击。模型指针在状态条覆盖区域操作时，状态条暂时隐藏。无法应用窗口采集策略时回退到最小化。通知区菜单 Quit 退出。
 - 原版记录提供顶部居中位置。Windows 展开时为共享提示和选屏保留空间，收起态参照 Swift 的 `compactControls`。正常启动不显示测速窗。
 
 ## 实时延迟监测（本机可选）
@@ -64,7 +64,7 @@ NMAKE 分别缓存视频程序和探针的 C++ 主体，各编译一次，再链
 ### 焦点、恢复和接管的证据范围
 
 - 原版帧提交检查停止状态和 `composerFocused`，接受 `capturedAt >= resumeTime`。Windows 对恢复后的第一帧沿用关键帧、单调时间戳、动作刷新与高清检查限制。聚焦对象参照 [Composer.swift](../macos/UI/Composer.swift#L174) 的文本编辑器绑定。窗口激活不代表编辑器获得焦点。
-- 原版指针状态和交还 及 输入仲裁和 NACK 区分用户与模型位置、指针输入与点击。Windows 在模型持有指针时核对预期位置，没有模型指针时核对相邻的系统位置。位移检查不能识别设备来源或没有位移的触控手势。接管后等待 Resume 是 [Windows 既有策略](../../core/SESSION-DIVERGENCES.md#L57)。原版没有可供照搬的 Windows HID 手势阈值。
+- 原版指针状态和交还 及 输入仲裁和 NACK 区分用户与模型位置、指针输入与点击。Windows 在模型持有指针时核对预期位置，没有模型指针时核对相邻的系统位置。位移检查不能识别设备来源或没有位移的触控手势。物理接管由 core 中的统一效果中断当前批次、释放模型输入并清除旧指针目标；视频不中断。Windows 特有的原始输入/HID 映射仍由原生层提供，原版没有可供照搬的 Windows HID 手势阈值。
 - 监测日志新增 `gate`（共享暂停、语音暂停、输入框焦点）、`pointerInterruption`（指针中断）和 `framesSkipped`（采样间隔内未提交的普通帧按原因计数），都不记录坐标或输入内容。
 
 ## 原生实时版
@@ -100,13 +100,13 @@ OpenSkydive.exe --rtc-loopback
 
 成功回执的 `timestamp` 记录动作完成时的单调秒数。`computer.wait` 使用同一时钟，最多提前 5 秒。`computer.sleep` 接收非负毫秒数，上限 5000，执行时向上取整到毫秒。
 
-物理键鼠接管会暂停共享、释放按键、关闭麦克风和采集子进程。键鼠和触控板输入按 `pointer/keyboard/all` 记入共享核心的 `computer.input.nack` 跟踪器（与 macOS 同一实现），只计物理设备（`WM_INPUT` 有设备句柄），模型自己的 SendInput 和发往控制窗的输入不计。精确式触控板的滚动和轻点到达应用时没有设备句柄，所以按它自己的 HID 报告计（`Input/RawInput.cs`，与 Mac 触控板相同，只在有变化时计）：一指移动为 `pointer`，两指以上移动（滚动）、增减手指、滚动结束的抬起、按下或松开触控板、轻点为 `all`；手指静止放着、刚放下和手掌（无 Confidence）不计。客户端还会核对系统指针与预期位置，补充检测未收到原始鼠标事件的指针位移。待发的 NACK 行在下一帧前发送；接管暂停时立即发送，恢复后的第一帧关闭这些边界。暂停后可选另一块屏幕再点 Resume，旧画面失效。Ctrl+Shift+. 或两次 Esc 终止会话，只计物理键盘。输入框有焦点时暂停画面提交和命令执行。输入框失焦、隐藏或最小化只解除焦点限制，用户接管和语音暂停仍然有效。模型指针单独绘制，点击和拖动时临时使用系统指针。控制窗、用户指针、动作预览和透明标注层请求系统排除采集；设置中开启 “Include OpenSkydive windows in realtime video” 后，除指针窗外的这些窗口进入画面。独立画布留在共享画面中，可在任务结束后重开。
+物理键鼠输入按 `pointer/keyboard/all` 记入共享 Rust core 的 `computer.input.nack` 跟踪器。Windows 只计物理设备（`WM_INPUT` 有设备句柄）；模型自己的 `SendInput` 和发往控制窗的输入不计。精确式触控板的滚动和轻点到达应用时没有设备句柄，所以按它自己的 HID 报告计（`Input/RawInput.cs`）：一指移动为 `pointer`，两指以上移动（滚动）、增减手指、滚动结束的抬起、按下或松开触控板、轻点为 `all`；手指静止放着、刚放下和手掌（无 Confidence）不计。客户端还会核对系统指针与预期位置，补充检测未收到原始鼠标事件的指针位移。输入 NACK 在下一帧前发送；core 同时返回统一的 `takeover` 效果，取消当前命令、跳过旧队列、释放模型按键并清除旧指针/检查目标，视频继续提交。模型可在后续帧上继续操作。Windows 的显式 Pause / Resume 是独立 UI 操作。Ctrl+Shift+. 或两次 Esc 终止会话，只计物理键盘。输入框有焦点时暂停画面提交和命令执行。输入框失焦、隐藏或最小化只解除焦点限制。模型指针单独绘制，点击和拖动时临时使用系统指针。控制窗、用户指针、动作预览和透明标注层请求系统排除采集；设置中开启 “Include OpenSkydive windows in realtime video” 后，除指针窗外的这些窗口进入画面。独立画布留在共享画面中，可在任务结束后重开。
 
 ### 光标和多屏
 
 与 macOS 相同，放置规则都来自 core（`core/src/display/`）。默认采集系统光标（WGC `IsCursorCaptureEnabled`），模型指针窗留在画面中，对应 Mac `includeUI=false`、`compositeCursor=false`。在设置中勾选 “Draw the system pointer into realtime video” 后关闭采集光标、排除模型指针窗，helper 按 `GetCursorPos` 在活动区合成一个系统箭头（`OCR_NORMAL`，按显示器 DPI 取尺寸和热点），位置由 `skydive_cursor_rect` 计算。
 
-指针与 macOS 相同：`computer.move` 沿 core 的运动路径移动系统指针（应用能收到 hover），从第一次指针动作起系统指针归模型，用户位置显示为用户箭头；最后一次移动、点击、拖动、滚动或释放 350 ms 后（拖动中不算）交还：若指针仍在模型放下的位置，就回到用户原位，否则留在用户移到的地方（`RealtimePointer.ReturnWhenIdle`，对应 Mac `returnWhenIdle`）。Mac 在模型控制期间隐藏系统指针，Windows 不能隐藏别的进程的光标，所以屏幕上系统光标仍在模型箭头下方；视频里默认模式在这段时间关闭 WGC 光标采集（helper 命令 `H`/`S`），画面只有模型箭头，与 Mac 一致。合成模式照常画箭头，也与 Mac 一致。SendInput 产生的移动没有设备句柄，不算用户输入（`Realtime.PhysicalInput`）。
+指针与 macOS 相同：`computer.move` 沿 core 的运动路径移动系统指针（应用能收到 hover），从第一次指针动作起系统指针归模型，用户位置显示为用户箭头；最后一次移动、点击、拖动、滚动或释放 350 ms 后（拖动中不算）交还：若指针仍在模型放下的位置，就回到用户原位，否则留在用户移到的地方（`RealtimePointer.ReturnWhenIdle`，对应 Mac `returnWhenIdle`）。Windows 普通模型移动用 `SendInput` 产生 hover，不在 UI 线程同步轮询光标；物理输入和未达位置都交由 core takeover 仲裁。系统指针交还和点击前定位沿 `handover` 使用 `SetCursorPos`，对应 Mac 的 `CGWarpMouseCursorPosition`。Mac 在模型控制期间隐藏系统指针，Windows 不能隐藏别的进程的光标，所以屏幕上系统光标仍在模型箭头下方；视频里默认模式在这段时间关闭 WGC 光标采集（helper 命令 `H`/`S`），画面只有模型箭头，与 Mac 一致。合成模式照常画箭头，也与 Mac 一致。SendInput 产生的移动没有设备句柄，不算用户输入（`Realtime.PhysicalInput`）。
 
 两块以上显示器时可在设置中勾选 “Share all displays with Skydive for this app run”。显示器按左、上、设备名排序，活动屏另加 112 像素缩略栏，竖屏用底栏，其余用右栏。helper 为每块屏各开一个 WGC 会话，约每秒刷新一次缩略图，GPU 上用 VideoProcessor 缩放、D2D 绘边框，再转 NV12 编码。鼠标所在屏为红框，其余灰框。每帧附带 helper 按当时指针位置算出的 SVIEW，单屏不发 SVIEW。模型移到缩略图上只预看，左键点击后切到该屏，等新屏首帧送出后才回执。高清帧同样带栏，栏宽按比例放大，坐标经 `skydive_display_remap` 映射回普通帧。布局、命中、路由和 SVIEW 载荷都调用与 Mac 相同的 C ABI，差异见 `core/DISPLAY-DIVERGENCES.md`。
 
@@ -127,14 +127,14 @@ powershell -ExecutionPolicy Bypass -File tests\replay\hand-check.ps1
 
 脚本打开全屏 Edge 测试页，再启动 `OpenSkydive.exe --realtime --execute "hand check"`。首次运行先出现引导窗（welcome、shortcut、microphone、ready），按顺序点完 Continue、Continue without voice、Open Skydive。先把控制窗拖进页面中间的虚线框（窗口盖住的方块收不到悬停：第 2 次实测 B1、B2 就在控制窗下面），再选 Edge 所在的显示器。“Share all displays” 在右键菜单的 Settings… 里，默认关闭，保持关闭。点 Send，然后松开鼠标，手离开触控板（触控板的双指滚动会混进滚动距离，触碰也可能挡掉交还）。约 3 秒后模型依次移到 B1–B4（每次停 250 ms），移到滚动点 `scroll dy=-120`，停 1.5 秒，移到“终点”，再停 1.5 秒；4 秒后每秒走一格 T1–T8，走到 T3 时两指在触控板上轻轻滚一下（检查触控板接管；没有触控板就动一下鼠标）。页面顶部实时给出结论，右侧是毫秒日志；第一条模型命令之前的指针事件（去点 Share、Send）不计。页面的记录在 `page.jsonl`，网关的命令时间在 `status.json`，`node tests\replay\hand-check.mjs --judge traces\hand-check-win` 用同一个 `judge()` 重算结论；`node tests/replay/hand-check.mjs --self-test` 在 `tests/replay/fixtures/hand-check-*` 的实测记录上检查它。网关结束后脚本关掉 OpenSkydive（关闭窗口只会隐藏到通知区），打印客户端诊断摘要，Edge 打开 `traces\hand-check-win.html`，播放发给模型的视频。
 
-客户端诊断：脚本给 OpenSkydive 设 `SKYDIVE_TRACE=traces\hand-check-win\client`，客户端写 `events.jsonl`（与 Mac 同格式，Windows 不存视频），只留在本机。`note` 记录：`wheel`（每次发出的滚轮：轴、点数、每格行数、delta、进位前后），`handback`（每次空闲交还：moved 或 skipped 及原因、距上次指针动作的毫秒、当时指针位置与预期位置、用户位置），`input`（物理输入：设备是 mouse、keyboard、touchpad-mouse（触控板的鼠标集合，与数字化仪同一 HID 路径）还是 touchpad（HID 数字化仪的触点报告，与鼠标一样会暂停并记 NACK），以及它让会话暂停、只记 NACK 还是被忽略；没有设备句柄的注入输入只记按键和滚轮），`pointer_moved`（系统指针离开模型放下的位置）。`node tests\replay\hand-check.mjs --summary traces\hand-check-win` 打印摘要。
+客户端诊断：脚本给 OpenSkydive 设 `SKYDIVE_TRACE=traces\hand-check-win\client`，客户端写 `events.jsonl`（与 Mac 同格式，Windows 不存视频），只留在本机。`note` 记录：`wheel`（每次发出的滚轮：轴、点数、每格行数、delta、进位前后），`handback`（每次空闲交还：moved 或 skipped 及原因、距上次指针动作的毫秒、当时指针位置与预期位置、用户位置），`input`（物理输入设备、活动类型及 core takeover 结果；没有设备句柄的注入输入只记按键和滚轮），`pointer_moved`（系统指针离开模型放下的位置）。`node tests\replay\hand-check.mjs --summary traces\hand-check-win` 打印摘要。
 
 | 看什么 | 通过 |
 |---|---|
 | 悬停 | B1–B4、终点、T 行随模型箭头依次变黄，B 行之间系统指针不跳回；页面“悬停”为 ✓：模型去过的每个方块按命令顺序都进入过（途经别的方块不算错，T 步之间约 350 ms 的交还是 Mac 行为，不算跳回）。没进入的方块若当时指针不在页面上，结论会说被窗口挡住 |
 | 用户箭头 | 模型控制期间，你放下指针的地方显示用户箭头 |
 | 交还 | 滚动后、终点后约 350 ms，系统指针回到你放下的位置；“交还”两个数都在 300–700 ms；诊断摘要里两条 `handback moved` |
-| 接管 | T 行走动时两指滚触控板（或动鼠标），模型立即停下、指针不再被拉回，控制窗出现 Resume；“接管”为 ✓：NACK 之后第 2 批其余命令为 `skipped:user_input`，之后不再进入 T，结论注明“由滚动接管”；诊断摘要里有 `input touchpad report → pause` |
+| 接管 | T 行走动时两指滚触控板（或动鼠标），当前动作批被中断、旧指针目标失效，视频继续；“接管”为 ✓：NACK 之后第 2 批其余命令为 `skipped:user_input`，之后不再进入 T，结论注明“由滚动接管”；诊断摘要里有 `input touchpad report → takeover` |
 | 滚动 | “滚动”只算模型那次滚动的时间窗内的 wheel 事件：1 个、110–130 px，与 Mac 相同；窗口外的滚轮（触控板）单独列出 |
 | 视频 | `hand-check-win.html` 里模型控制期间只有模型箭头，没有系统光标；交还后系统光标回来 |
 
@@ -412,7 +412,7 @@ NVIDIA 窗口组还主动释放了 3 张旧帧。全程时隙缺口均发生在�
 
 会话就绪且首帧已送入 WebRTC 后才发送任务。启动视频后最多等待首帧 32 秒，覆盖双卡依次初始化。运行中连续两秒没有新帧则停止。静止屏幕停送帧也可能触发。已执行的动作不会撤销。
 
-实时执行期间收到物理键鼠消息、指针意外移动时暂停，Ctrl+Shift+.、两次 Esc 或 Ctrl+C 时停止，释放本会话保持的输入，尝试发 `skipped/user_input`。不记录物理按键内容。与 macOS 相同，会话没有时长上限；最后一个动作后输入仍按住 5 秒时释放输入并跳过排队的动作，会话继续。关闭窗口、视频故障、断连及未支持的动作会结束会话并尝试释放。连接已断时无法保证回执送达。进程被强杀或系统阻止 SendInput 时无法保证清理。不要以管理员权限运行。
+实时执行期间收到物理键鼠消息或检测到指针意外移动时，core 中断当前命令批、跳过旧动作并释放本会话保持的输入；视频继续，NACK 在下一帧前发送。Ctrl+Shift+.、两次 Esc 或 Ctrl+C 时停止，尝试发 `skipped/user_input`。不记录物理按键内容。与 macOS 相同，会话没有时长上限；最后一个动作后输入仍按住 5 秒时释放输入并跳过排队的动作，会话继续。关闭窗口、视频故障、断连及未支持的动作会结束会话并尝试释放。连接已断时无法保证回执送达。进程被强杀或系统阻止 SendInput 时无法保证清理。不要以管理员权限运行。
 
 ## 不操作桌面的验证
 

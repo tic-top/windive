@@ -6,6 +6,7 @@ sealed partial class Realtime
     {
         ProbeComposerWindow();
         ProbeVoiceRecovery();
+        ProbeOutsideClick();
         using var controls = new Realtime(["--realtime", "--execute", "Synthetic window probe"], null, true);
         var session = controls.controller;
         _ = controls.Handle;
@@ -16,10 +17,18 @@ sealed partial class Realtime
         session.SetupProbeDisplay();
         var bounds = session.Bounds;
         if (session.Voice || controls.displays.Enabled) throw new IOException("Unsafe initial state");
-        using var source = session.SetupProbeTakeover();
+        using var source = session.SetupProbePause();
         if (!source.IsCancellationRequested || !session.Commands!.Paused || !controls.displays.Enabled)
-            throw new InvalidDataException("Takeover did not release capture");
+            throw new InvalidDataException("Explicit pause did not release capture");
         session.ResetProbeDisplay();
+        session.SetupProbeTask(connected: true);
+        session.SetupProbeListening();
+        session.SetupProbeCommandSession();
+        bool takeover = session.SetupProbeInputEffect(RealtimeNack.Activity.Pointer);
+        if (!takeover || session.Paused || session.Commands is not { Paused: false })
+            throw new InvalidDataException($"Core takeover effect mismatch: result={takeover}, sessionPaused={session.Paused}, commandsPaused={session.Commands?.Paused}");
+        session.EndProbeSession();
+        Console.WriteLine("PASS Rust takeover effect interrupts model input while video remains live");
         using var preview = new CommandPreviews(bounds);
         preview.ShowTarget(new Point(160, 100));
         preview.Refresh();
@@ -56,6 +65,54 @@ sealed partial class Realtime
         ProbeFlow(controls);
     }
 
+    /// The capsule's controls where Composer.swift puts them, in Mac points from the capsule's left edge: the
+    /// editor 14 in, the trailing controls 2 apart ending 6 inside the right end (24 × 26 icons, 28 × 26
+    /// waveform, 24 stop and spacer, 16 spinner). Beside the setup: 172 × 27, editor 10 in, 18 × 20 icons, 5 in.
+    static void CheckCapsule(Realtime window, string state, params (string Name, int X)[] expected)
+    {
+        int Px(float n) => Realtime.Px(window, n);
+        bool Near(int a, int b) => Math.Abs(a - b) <= 1;
+        string Name(Control c) => c == window.share ? "send" : c == window.speak ? "speak" : c == window.progress ? "progress" :
+            c == window.cancelVoice ? "cancelVoice" : c == window.disconnectVoice ? "waveform" : c == window.resumeVoice ? "resumeVoice" :
+            c == window.stop ? "stop" : c == window.spacer ? "spacer" : c.Name;
+        var shown = window.composerShown.Select(Name).ToArray();
+        if (!shown.SequenceEqual(expected.Select(item => item.Name)))
+            throw new InvalidDataException($"{state}: capsule shows {string.Join(",", shown)}");
+        bool coach = window.voiceCoach;
+        var capsule = window.capsule;
+        if (!Near(capsule.Width, Px(coach ? 172 : 240)) || !Near(capsule.Height, Px(coach ? 27 : 36)) ||
+            !Near(window.prompt.Left, Px(coach ? 10 : 14)) || window.prompt.Parent != capsule)
+            throw new InvalidDataException($"{state}: capsule {capsule.Size}, editor at {window.prompt.Left}");
+        foreach (var (control, (name, x)) in window.composerShown.Zip(expected))
+        {
+            var (w, h) = window.TrailingSize(control);
+            if (control.Parent != capsule || !Near(control.Left, Px(x)) || !Near(control.Width, Px(w)) || !Near(control.Height, Px(h)) ||
+                !Near(control.Top + control.Height / 2, capsule.Height / 2) || control.Right > capsule.Width - Px(coach ? 5 : 6) ||
+                window.prompt.Right > control.Left)
+                throw new InvalidDataException($"{state}: {name} at {control.Bounds} in a {capsule.Size} capsule, expected x {Px(x)}");
+        }
+    }
+
+    /// The notice row sits 8 under the capsule (under the voice tip beside the setup), centred on it, in its
+    /// own window: text first, then the actions in order, the × last.
+    static void CheckNotice(Realtime window, string state, params Control[] actions)
+    {
+        var capsule = window.RectangleToScreen(window.capsule.Bounds);
+        var notice = window.NoticeBounds;
+        int center = window.voiceCoach ? capsule.Left + capsule.Width / 2 + Realtime.Px(window, 73) : capsule.Left + capsule.Width / 2;
+        if (notice.IsEmpty || notice.Top < capsule.Bottom || Math.Abs(notice.Left + notice.Width / 2 - center) > 1)
+            throw new InvalidDataException($"{state}: notice at {notice}, capsule at {capsule}");
+        Control previous = window.status;
+        foreach (var action in actions)
+        {
+            if (!action.Visible || action.Parent != window.status.Parent || action.Left < previous.Right)
+                throw new InvalidDataException($"{state}: {action.Text} at {action.Bounds} after {previous.Text} at {previous.Bounds}");
+            previous = action;
+        }
+        foreach (var other in new Control[] { window.reconnect, window.pause, window.copyError, window.dismissNotice })
+            if (!actions.Contains(other) && other.Visible) throw new InvalidDataException($"{state}: stray {other.Text}");
+    }
+
     static void ProbeComposerWindow()
     {
         var area = new Rectangle(-1600, -200, 1600, 900);
@@ -68,61 +125,97 @@ sealed partial class Realtime
 
         using var window = new Realtime(["--realtime"], null, probe: true);
         _ = window.Handle;
+        int Px(float n) => Realtime.Px(window, n);
+        // The × painted in front of the capsule's corner as the screen shows it, not only shown: a dark cross on
+        // a light face (the snapshots once drew the capsule over it).
+        void CheckCross(string state)
+        {
+            var cross = window.dismiss.Bounds;
+            using var shot = Draw(window, window.Size);
+            var mark = shot.GetPixel(cross.Left + cross.Width / 2, cross.Top + cross.Height / 2);
+            var face = shot.GetPixel(cross.Left + cross.Width / 2, cross.Top + Px(3));
+            if (!window.dismiss.Visible || mark.GetBrightness() > 0.5f || face.GetBrightness() < 0.85f)
+                throw new InvalidDataException($"{state}: hover × not painted, cross {mark}, face {face}");
+        }
         window.Location = new Point(20, 50);
         window.prompt.Text = "Synthetic draft";
-        window.OnMouseDown(new(MouseButtons.Left, 1, 60, 3, 0));
-        window.OnMouseMove(new(MouseButtons.Left, 0, 100, 33, 0));
-        window.OnMouseUp(new(MouseButtons.Left, 1, 60, 3, 0));
-        var dragged = new Point(60 + window.Width / 2, 80);
+        // Dragged from the capsule's background, keeping the grab offset.
+        window.capsule.ProbeDrag(new Point(60, 3), new Point(100, 33));
+        var dragged = new Point(60 + window.Width / 2, 80 + Inset(window));
         if (composerAnchor != dragged) throw new InvalidDataException("Composer drag lost its grab offset");
-        window.status.Text = "One\nTwo\nThree";
         window.UpdateComposer();
         PlaceComposer(window, Screen.PrimaryScreen!);
-        if (window.Location != ComposerLocation(dragged, window.Size, Screen.FromPoint(dragged).WorkingArea))
+        if (window.Location != ComposerLocation(dragged - new Size(0, Inset(window)), window.Size, Screen.FromPoint(dragged).WorkingArea))
             throw new InvalidDataException("Composer snapped back after relayout");
         composerAnchor = null;
 
+        // The window is the capsule's shape: transparent beside it, with room for the × above it.
         Place(window);
-        if (window.collapse.Visible || !window.dismiss.Visible || window.dismiss.Text != "Close")
-            throw new InvalidDataException("Idle composer close button");
+        var capsule = window.capsule.Bounds;
+        if (capsule.Top != Px(ComposerInset) || window.Region is not { } region || !region.IsVisible(capsule.Left + capsule.Width / 2, capsule.Top + 2) ||
+            region.IsVisible(1, 1) || region.IsVisible(capsule.Left - 2, capsule.Bottom - 2) || window.composerParts.Length != 1)
+            throw new InvalidDataException($"Composer region: capsule {capsule}, window {window.Size}");
+        // The hover × only while the pointer is over the capsule, on its top-left corner.
+        if (window.dismiss.Visible) throw new InvalidDataException("The × shows without the pointer over the capsule");
+        window.HoverComposer(true);
+        var cross = window.dismiss.Bounds;
+        if (!window.dismiss.Visible || window.dismiss.Text != "Close" || Math.Abs(cross.Width - Px(16)) > 1 ||
+            Math.Abs(cross.Left + cross.Width / 2 - (capsule.Left + Px(6))) > 1 || Math.Abs(cross.Top + cross.Height / 2 - (capsule.Top + Px(7))) > 1 ||
+            window.composerParts.Length != 2 || !window.Region!.IsVisible(cross.Left + 2, cross.Top + cross.Height / 2))
+            throw new InvalidDataException($"Hover × at {cross}, capsule at {capsule}");
+        CheckCross("idle");
+        window.HoverComposer(false);
+        if (window.dismiss.Visible || window.composerParts.Length != 1) throw new InvalidDataException("The × stayed after the pointer left");
+        window.HoverComposer(true);
+        window.dismiss.PerformClick();
+        if (window.Visible || window.IsDisposed || window.prompt.Text != "Synthetic draft" || window.hovering)
+            throw new InvalidDataException("The × lost an idle composer's draft or kept its hover");
+
         string detail = "H264 output: unmatched_pts\n" + new string('X', 700) + "\nend";
-        ((ISessionHost)window).SetStatus(detail, isError: true);
-        if (!window.copyError.Visible || window.status.Right >= window.copyError.Left || window.copyError.Bottom > window.Height)
-            throw new InvalidDataException("Error copy button layout");
+        Place(window);
+        // Why a session ended is text and × only, as on macOS; an error's detail can be copied.
+        ((ISessionHost)window).SetStatus(UICore.Closed("expired")!, isError: true);
+        CheckNotice(window, "closed", window.dismissNotice);
+        ((ISessionHost)window).SetStatus(detail, isError: true, copy: true);
+        CheckNotice(window, "error", window.copyError, window.dismissNotice);
         string? copied = null;
         window.CopyError(text => copied = text);
-        if (copied != detail || window.copyError.Symbol != "copied") throw new InvalidDataException("Truncated error copy");
+        if (copied != detail || window.copyError.Text != UICore.Text("windows.copied")) throw new InvalidDataException("Truncated error copy");
         window.CopyError(_ => throw new System.Runtime.InteropServices.ExternalException());
-        if (window.status.Text != detail || window.copyError.Symbol != "copy") throw new InvalidDataException("Clipboard busy");
+        if (window.status.Text != detail || window.copyError.Text != UICore.Text("windows.copyError"))
+            throw new InvalidDataException("Clipboard busy");
         ((ISessionHost)window).SetStatus("Ready");
-        if (window.copyError.Visible) throw new InvalidDataException("Stale copy button");
+        if (window.copyError.Visible || window.dismissNotice.Visible) throw new InvalidDataException("Stale copy button");
         Console.WriteLine("PASS full error copy, clipboard busy and normal status");
-        window.dismiss.PerformClick();
-        if (window.Visible || window.IsDisposed || window.prompt.Text != "Synthetic draft")
-            throw new InvalidDataException("Closing idle composer lost its draft");
+
         window.controller.SetupProbeTask();
         window.UpdateComposer();
-        Place(window);
-        if (!window.collapse.Visible || window.collapse.Right >= window.dismiss.Left || window.dismiss.Text != "Stop and close")
-            throw new InvalidDataException("Live composer needs separate collapse and close buttons");
-        if (!window.pause.Visible || window.composerShown.Contains(window.pause) || window.pause.Top < window.prompt.Bottom ||
-            window.status.Right >= window.pause.Left || window.pause.Right > window.Width || window.pause.Bottom > window.Height)
-            throw new InvalidDataException("Takeover Pause must sit on the sharing line, not beside the microphone");
+        window.HoverComposer(true);
+        if (!window.dismiss.Visible || window.dismiss.Text != "Collapse · Skydive keeps running")
+            throw new InvalidDataException("A live composer's × must collapse, not stop");
+        CheckCross("working");
+        // The draft the × kept: Send beside Stop.
+        CheckCapsule(window, "working", ("send", 184), ("stop", 210));
+        // Pause is the sharing line's, in the notice row, not beside the capsule's controls.
+        window.UpdateSharingStatus();
+        CheckNotice(window, "working", window.pause);
         window.controller.SetupProbeVoice();
         window.UpdateComposer();
-        if (!window.cancelVoice.Visible || window.dismiss.Visible || window.pauseShown)
-            throw new InvalidDataException("Voice starting shows two close buttons");
+        CheckCapsule(window, "voice starting", ("progress", 192), ("cancelVoice", 210));
+        if (window.pauseShown || window.dismiss.Text != "Collapse · Skydive keeps running")
+            throw new InvalidDataException("Voice starting shows Pause, or a × that does not collapse");
         window.controller.EndProbeSession();
         window.controller.SetupProbeTask();
         window.UpdateComposer();
-        if (!window.dismiss.Visible) throw new InvalidDataException("Close button did not return");
-        window.collapse.PerformClick();
-        if (!window.compact || !window.Live) throw new InvalidDataException("Collapse stopped the session");
-        window.ShowWindow(false);
+        window.HoverComposer(true);
         window.dismiss.PerformClick();
+        if (!window.compact || !window.Live || window.controller.Cancellation.IsCancellationRequested || window.dismiss.Visible)
+            throw new InvalidDataException("The × on a live composer stopped the session");
+        window.ShowWindow(false);
+        window.StopAndHide(StopCause.WindowClose);
         if (window.Visible || window.compact || !window.controller.Cancellation.IsCancellationRequested)
-            throw new InvalidDataException("Closing live composer left a hidden session");
-        Console.WriteLine("PASS composer drag, work area bounds, draft retention, collapse and stop on close");
+            throw new InvalidDataException("Stop left a hidden session");
+        Console.WriteLine("PASS composer drag, region, work area bounds, hover × place and action, draft retention, collapse and stop");
     }
 
     static void ProbeVoiceRecovery()
@@ -134,10 +227,9 @@ sealed partial class Realtime
         if (window.reconnect.Visible || window.prompt.Text != "Synthetic draft")
             throw new InvalidDataException("Reconnect would discard the draft");
         window.prompt.Clear();
-        if (window.status.Text != "SD · service_unavailable · Try later" || !window.reconnect.Visible ||
-            !window.copyError.Visible || window.status.Right >= window.reconnect.Left ||
-            window.reconnect.Right >= window.copyError.Left || window.retry || window.controller.Running)
+        if (window.status.Text != "SD · service_unavailable · Try later" || window.retry || window.controller.Running)
             throw new InvalidDataException("Expected an explicit voice reconnect next to copy, not an automatic retry");
+        CheckNotice(window, "voice failure", window.reconnect, window.copyError, window.dismissNotice);
         ((ISessionHost)window).SetStatus("Ready");
         if (window.copyError.Visible || window.reconnect.Visible) throw new InvalidDataException("Stale error actions");
         window.displays.SelectedIndex = window.displays.Items.Count - 1;
@@ -152,6 +244,97 @@ sealed partial class Realtime
         if (changed.autoStart || changed.status.Text != UICore.Text("notice.screenChanged"))
             throw new InvalidDataException("Changed display should block reconnect");
         Console.WriteLine("PASS voice server failure, explicit reconnect, draft protection, display change and stale notice cleanup");
+    }
+
+    /// macOS `outsideClick`, Stop then `expand`, the notice row's dismiss and the pill label before the core's
+    /// `start`, driven through the methods WM_ACTIVATEAPP and the notification-area icon call: no real input.
+    static void ProbeOutsideClick()
+    {
+        static void Check(bool condition, string message)
+        {
+            if (!condition) throw new InvalidDataException(message);
+        }
+        using var window = new Realtime(["--realtime"], null, probe: true);
+        Check(window.controller.SignalError == null, "This probe needs a valid signal address (SKYDIVE_SIGNAL)");
+        Place(window);
+        window.OutsideClick();
+        Check(!window.Visible, "An idle composer stayed on top after a click outside it");
+        Place(window);
+        ((ISessionHost)window).SetStatus("Synthetic failure", isError: true);
+        window.OutsideClick();
+        Check(window.Visible, "A click outside hid a notice");
+        CheckNotice(window, "notice", window.dismissNotice);
+        Check(window.dismissNotice.AccessibleName == "Dismiss notice", "The notice × is Dismiss notice");
+        window.dismissNotice.PerformClick();
+        Check(window.status.Text == window.viewState.Consent(false) && !window.hasNotice &&
+            !window.dismissNotice.Visible && !window.copyError.Visible,
+            "Dismiss notice did not restore the consent line, which is not a notice: " + window.status.Text);
+        window.OutsideClick();
+        Check(!window.Visible, "A dismissed notice still kept the composer");
+
+        Place(window);
+        using (var incomplete = new SetupState(null))
+        {
+            setup = incomplete;
+            try { window.OutsideClick(); }
+            finally { setup = null; }
+        }
+        Check(window.Visible, "A click outside acted before setup was complete");
+        // A press on the notification-area icon activates the taskbar first (`AppActivated`): it hides the
+        // composer once, and the outside-click rule leaves it to the icon.
+        window.outsidePending = true;
+        window.TrayDown();
+        window.TrayPressed();
+        Check(!window.Visible && !window.outsidePending, "The notification-area icon hid and showed the composer again");
+        window.TrayDown();
+        window.TrayPressed();
+        Check(window.Visible, "The notification-area icon did not show the composer");
+        window.outsidePending = true;
+        window.outsideReleased = 0;
+        if (!Desktop.MousePressed)
+        {
+            window.OutsideWait();
+            Check(window.Visible, "The outside-click rule did not wait for the icon's click");
+            window.OutsideWait();
+            Check(!window.Visible && !window.outsidePending, "The outside-click rule did not run after the button came up");
+        }
+        Console.WriteLine("PASS outside click hides an idle composer, keeps notices and setup, leaves the icon its click");
+
+        Place(window);
+        window.controller.SetupProbeTask();
+        window.UpdateComposer();
+        window.OutsideClick();
+        Check(window.compact && window.Live && !window.controller.Cancellation.IsCancellationRequested,
+            "A click outside a working composer must collapse it, never stop");
+        window.ShowWindow(false);
+        window.controller.SetupProbeVoice();
+        window.UpdateComposer();
+        window.OutsideClick();
+        Check(window.Visible && !window.compact, "A click outside acted while voice was starting");
+        window.controller.EndProbeSession();
+
+        // Before the core's `start` (login, history) the pill reads as after it, like macOS: Working or Starting.
+        window.controller.SetupProbeConnecting(voiceSession: false);
+        window.UpdateComposer();
+        Check(window.Text == "OpenSkydive · Working" && window.composerShown.Contains(window.stop) && window.Working,
+            "A text session connecting is Working with Stop: " + window.Text);
+        window.controller.EndProbeSession();
+        window.controller.SetupProbeConnecting(voiceSession: true);
+        window.UpdateComposer();
+        Check(window.Text == "OpenSkydive · Starting" && window.composerShown.Contains(window.cancelVoice) && !window.Working,
+            "A voice session connecting is Starting: " + window.Text);
+        window.controller.EndProbeSession();
+
+        window.controller.SetupProbeVoiceWorking();
+        window.UpdateComposer();
+        window.CollapseComposer();
+        Check(window.compact, "Voice session did not collapse");
+        window.controller.StopPressed();
+        Check(!window.compact && window.Visible && window.controller.VoicePaused && window.Live,
+            "Voice Stop must open the composer and stay connected (macOS `stop` then `expand`)");
+        window.controller.EndProbeSession();
+        window.UpdateComposer();
+        Console.WriteLine("PASS outside click collapses a session, voice Stop expands, connecting label follows the core");
     }
 
     static List<string> MenuTitles(ToolStripItemCollection items) =>
@@ -211,14 +394,17 @@ sealed partial class Realtime
         controls.UpdateComposer();
         Check(!Shown(controls.share) && Shown(controls.speak) && controls.speak.Text == "Speak to Skydive" &&
             controls.prompt.PlaceholderText == "Control computer", "Idle composer");
+        CheckCapsule(controls, "idle", ("speak", 210));
         controls.prompt.Text = "Open the calendar";
         Check(Shown(controls.share) && controls.share.Text == "Send" && Shown(controls.speak) && controls.Text == "OpenSkydive",
             "Composer with a task");
+        CheckCapsule(controls, "typing", ("send", 184), ("speak", 210));
         session.SetupProbeTask();
         controls.UpdateComposer();
         Check(Shown(controls.share) && Shown(controls.stop) && !Shown(controls.speak) && controls.stop.Text == "Stop" &&
             !Shown(controls.pause) && controls.pauseShown && controls.pause.Text == "Pause" &&
             controls.Text == "OpenSkydive · Working", "Working composer: Pause belongs to the sharing line");
+        CheckCapsule(controls, "working with a task", ("send", 184), ("stop", 210));
         // The server's activity label is the compact label and title (macOS), never notice-row text.
         session.Info = new ApplicationCore.SessionInfo("Starting work", null);
         controls.UpdateSharingStatus();
@@ -227,21 +413,30 @@ sealed partial class Realtime
         session.Info = null;
         session.SetupProbePause(true);
         controls.UpdateComposer();
-        Check(controls.Text == "OpenSkydive · Paused" && controls.pause.Text == "Resume", "Paused composer");
+        // A text task paused: the capsule keeps Stop (the core has no ▶ without voice), so the notice row's
+        // Resume is the one Resume.
+        Check(controls.Text == "OpenSkydive · Paused" && controls.pause.Text == "Resume" && controls.pauseShown &&
+            !Shown(controls.resumeVoice), "Paused composer");
+        CheckCapsule(controls, "paused", ("send", 184), ("stop", 210));
+        controls.UpdateSharingStatus();
+        Check(controls.status.Text == UICore.Text("windows.paused"), "Manual sharing pause notice: " + controls.status.Text);
         session.SetupProbePause(false);
         // A voice-only session: starting, listening, working, stopped (macOS suppressCommands).
         session.SetupProbeVoice();
         controls.UpdateComposer();
         Check(Shown(controls.progress) && Shown(controls.cancelVoice) && !controls.pauseShown &&
             controls.Text == "OpenSkydive · Starting", "Voice starting");
+        CheckCapsule(controls, "voice starting", ("progress", 192), ("cancelVoice", 210));
         session.SetupProbeListening();
         controls.prompt.Text = "";
         controls.UpdateComposer();
         Check(Shown(controls.disconnectVoice) && !Shown(controls.stop) && controls.prompt.PlaceholderText == "Talk or type" &&
             controls.Text == "OpenSkydive · Listening", "Voice listening");
+        CheckCapsule(controls, "voice listening", ("waveform", 180), ("spacer", 210));
         session.SubmitProbeTask();
         controls.UpdateComposer();
         Check(Shown(controls.stop) && controls.stop.Text == "Stop the current action and stay connected", "Voice working");
+        CheckCapsule(controls, "voice working", ("waveform", 180), ("stop", 210));
         long time = System.Diagnostics.Stopwatch.Frequency;
         int submitted = 0;
         var skippedFrames = new List<string>();
@@ -264,9 +459,22 @@ sealed partial class Realtime
         controls.SetComposerFocus(false, true, FormWindowState.Normal);
         Check(session.Commands!.Paused, "Editor blur cleared voice stop");
         controls.UpdateComposer();
-        Check(Shown(controls.resumeVoice) && !Shown(controls.stop) && controls.Text == "OpenSkydive · Paused", "Voice stopped");
+        controls.UpdateSharingStatus();
+        // One Resume for every pause: after a voice Stop it is the capsule's ▶ where macOS has it, and the notice
+        // row says why without a second Resume.
+        Check(!Shown(controls.stop) && controls.Text == "OpenSkydive · Paused" && !controls.pauseShown &&
+            controls.resumeVoice.Text == "Resume voice control" && controls.status.Text == UICore.Text("windows.voicePaused"),
+            "Voice stopped");
+        CheckCapsule(controls, "voice stopped", ("waveform", 180), ("resumeVoice", 210));
+        session.SetupProbePause(true);
+        controls.UpdateComposer();
+        Check(Shown(controls.resumeVoice) && controls.resumeVoice.Text == "Resume" && !controls.pauseShown,
+            "A sharing pause in a voice session resumes from the capsule's ▶");
+        session.SetupProbePause(false);
         Check(!capture.Ordinary(new([1], time, true)) && submitted == 0, "Video submitted while voice paused");
         session.SetupProbePause(true);
+        session.Resume();
+        Check(session.Paused && session.VoicePaused, "Resume let the voice go while sharing stayed paused");
         session.ResumeVoice();
         controls.SetComposerFocus(true, true, FormWindowState.Normal);
         controls.SetComposerFocus(false, true, FormWindowState.Normal);
@@ -288,10 +496,23 @@ sealed partial class Realtime
         Console.WriteLine("PASS editor focus, hide, minimize, independent pause and system pointer displacement");
         Console.WriteLine("PASS stale display callback, voice video pause, independent takeover and fresh-frame resume");
         session.EndProbeSession();
+        // The voice coach beside the setup: the small capsule 73 left of the centre line, the tip bubble under it,
+        // no hover ×.
         controls.voiceCoach = true;
         controls.UpdateComposer();
-        Check(controls.status.Text.StartsWith(UICore.Text("composer.voiceTip"), StringComparison.Ordinal), "Voice tip");
+        CheckCapsule(controls, "voice coach", ("speak", 149));
+        int Px(float n) => Realtime.Px(controls, n);
+        var tipBounds = controls.tipBubble.Bounds;
+        int axis = controls.capsule.Left + controls.capsule.Width / 2 + Px(73);
+        controls.HoverComposer(true);
+        Check(!controls.status.Text.StartsWith(UICore.Text("composer.voiceTip"), StringComparison.Ordinal) &&
+            controls.tipTitle.Text == UICore.Text("composer.voiceTip") && controls.tipDetail.Text == UICore.Text("composer.voiceTip.detail") &&
+            Math.Abs(tipBounds.Width - Px(170)) <= 1 && Math.Abs(tipBounds.Height - Px(44)) <= 1 &&
+            Math.Abs(tipBounds.Left + tipBounds.Width / 2 - axis) <= 1 && Math.Abs(tipBounds.Top - controls.capsule.Bottom - Px(8)) <= 1 &&
+            !controls.hovering && controls.composerView?.Dismiss == null, $"Voice tip at {tipBounds}, capsule at {controls.capsule.Bounds}");
         controls.voiceCoach = false;
+        controls.UpdateComposer();
+        Check(!controls.tipBubble.Visible || !controls.Visible, "The voice tip stayed after the setup");
         // Esc twice within a second stops (core `escape`); this probe sends no real key.
         var first = UICore.Escape(100, null);
         Check(!first.Stop && UICore.Escape(100.5, first.Previous).Stop && !UICore.Escape(102, first.Previous).Stop, "Esc twice");
