@@ -203,27 +203,11 @@ button {
 }
 
 .brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
+  font-size: 21px;
+  font-weight: 750;
+  letter-spacing: -0.04em;
   color: var(--ink);
 }
-
-.brand-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%);
-  color: #ffffff;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.32);
-}
-
-.brand-mark svg { width: 17px; height: 14px; }
 
 .nav-links {
   display: flex;
