@@ -19,7 +19,7 @@ interface ISessionHost
     bool ApplySharingPolicy();
     int SelectedDisplay { get; }
     void DisplaySelected(int index);
-    void SetStatus(string text, bool isError = false);
+    void SetStatus(string text, bool isError = false, bool reconnectVoice = false);
     void RefreshComposer();
     void RefreshSharing();
     void Collapse();

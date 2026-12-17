@@ -162,6 +162,7 @@ pub const COPY: &[(&str, &str)] = &[
     ("notice.protocolError", "Skydive closed this session after a protocol error."),
     ("notice.serverClosed", "Skydive closed this session."),
     ("notice.sessionError", "Skydive session error."),
+    ("composer.reconnectVoice", "Reconnect voice"),
     ("notice.targetChanged", "确认目标或动作已改变。"),
     ("notice.screenChanged", "屏幕已切换，请重新开始任务。"),
     ("notice.confirmationInvalid", "Confirmation is no longer valid."),

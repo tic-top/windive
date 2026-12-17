@@ -5,6 +5,7 @@ sealed partial class Realtime
     static void RunControlProbe()
     {
         ProbeComposerWindow();
+        ProbeVoiceRecovery();
         using var controls = new Realtime(["--realtime", "--execute", "Synthetic window probe"], null, true);
         var session = controls.controller;
         _ = controls.Handle;
@@ -111,6 +112,35 @@ sealed partial class Realtime
         if (window.Visible || window.compact || !window.controller.Cancellation.IsCancellationRequested)
             throw new InvalidDataException("Closing live composer left a hidden session");
         Console.WriteLine("PASS composer drag, work area bounds, draft retention, collapse and stop on close");
+    }
+
+    static void ProbeVoiceRecovery()
+    {
+        using var window = new Realtime(["--realtime"], null, probe: true);
+        Place(window);
+        window.prompt.Text = "Synthetic draft";
+        window.controller.ProbeVoiceFailure();
+        if (window.reconnect.Visible || window.prompt.Text != "Synthetic draft")
+            throw new InvalidDataException("Reconnect would discard the draft");
+        window.prompt.Clear();
+        if (window.status.Text != "SD · service_unavailable · Try later" || !window.reconnect.Visible ||
+            !window.copyError.Visible || window.status.Right >= window.reconnect.Left ||
+            window.reconnect.Right >= window.copyError.Left || window.retry || window.controller.Running)
+            throw new InvalidDataException("Expected an explicit voice reconnect next to copy, not an automatic retry");
+        ((ISessionHost)window).SetStatus("Ready");
+        if (window.copyError.Visible || window.reconnect.Visible) throw new InvalidDataException("Stale error actions");
+        window.displays.SelectedIndex = window.displays.Items.Count - 1;
+        window.Restart(true);
+        if (!window.retry || window.resumeHistory || !window.nextArgs.SequenceEqual(["--realtime", "--voice"]))
+            throw new InvalidDataException("Unexpected history or prompt replay");
+        using var next = new Realtime(window.nextArgs, null, probe: true, autoStart: true, selected: window.nextDisplay);
+        if (!next.autoStart || next.displays.SelectedIndex != next.displays.Items.Count - 1)
+            throw new InvalidDataException("Lost selected display");
+        using var changed = new Realtime(window.nextArgs, null, probe: true, autoStart: true,
+            selected: new DisplaySource("missing", Rectangle.Empty, false));
+        if (changed.autoStart || changed.status.Text != UICore.Text("notice.screenChanged"))
+            throw new InvalidDataException("Changed display should block reconnect");
+        Console.WriteLine("PASS voice server failure, explicit reconnect, draft protection, display change and stale notice cleanup");
     }
 
     static List<string> MenuTitles(ToolStripItemCollection items) =>

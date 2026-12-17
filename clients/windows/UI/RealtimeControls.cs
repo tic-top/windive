@@ -503,7 +503,14 @@ sealed partial class Realtime
     {
         if (Live) return;
         if (!voiceSession && string.IsNullOrWhiteSpace(prompt.Text)) return;
+        var screens = controller.Displays;
+        if (displays.SelectedIndex < 0 || displays.SelectedIndex >= screens.Length)
+        {
+            SetComposerStatus(UICore.Text("notice.screenChanged"), true);
+            return;
+        }
         nextArgs = voiceSession ? ["--realtime", "--voice"] : ["--realtime", "--execute", prompt.Text];
+        nextDisplay = screens[displays.SelectedIndex];
         resumeHistory = SessionController.ResumeNext && viewState.CanResume;
         SessionController.ResumeNext = false;
         retry = true;

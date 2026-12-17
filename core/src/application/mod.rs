@@ -112,6 +112,7 @@ struct Transition {
     mark_frame: bool,
     finish_task: bool,
     safety_failure: Option<&'static str>,
+    server_failure: Option<Value>,
 }
 
 impl Application {
@@ -121,6 +122,7 @@ impl Application {
             "connection": self.connection, "task": self.task, "voice": self.voice,
             "execution": self.execution, "review": self.review,
             "checking": self.commands.safety.checking(), "safetyFailure": transition.safety_failure,
+            "serverFailure": transition.server_failure,
             "markFrame": transition.mark_frame, "finishTask": transition.finish_task,
             "working": matches!(self.task, Task::Submitting | Task::Working)
                 || (self.connection == Connection::Connecting && self.voice == Voice::Off),
@@ -177,6 +179,12 @@ impl Application {
                 Some(Ready)
             }
             Event::Closed | Event::Failure => {
+                if matches!(kind, Event::Failure) {
+                    transition.server_failure = Some(protocol::server_failure(
+                        event,
+                        self.connection == Connection::Ready && self.voice == Voice::Listening,
+                    ));
+                }
                 self.close();
                 transition.effects.push(Preserve);
                 Some(if matches!(kind, Event::Failure) { Failure } else { Closed })

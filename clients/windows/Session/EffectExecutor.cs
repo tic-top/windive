@@ -26,9 +26,9 @@ sealed class EffectExecutor(SessionController session, ISessionHost host)
                         session.PeerSend(RealtimeHistory.EncodeReply(response, Guid.NewGuid()));
                     break;
                 case Effect.Failure:
-                    throw new IOException(message.TryGetProperty("error", out var failure) && failure.ValueKind == JsonValueKind.Object &&
-                        failure.TryGetProperty("message", out var text) && text.ValueKind == JsonValueKind.String
-                        ? text.GetString() : UICore.Text("notice.sessionError"));
+                    session.Stop(StopCause.ServerFailure, false, state.ServerFailure?.Notice ?? UICore.Text("notice.sessionError"),
+                        serverFailure: state.ServerFailure);
+                    break;
                 case Effect.Ready:
                     session.Ready();
                     break;

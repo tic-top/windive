@@ -80,14 +80,17 @@ internal sealed class LatencyRecorder : IDisposable
 
     long? stoppedAt;
 
-    internal void Stopping(StopCause source, bool success, bool interrupted, bool voice, string? reason, Exception? error)
+    internal void Stopping(StopCause source, bool success, bool interrupted, bool voice, string? reason, Exception? error,
+        ApplicationCore.ServerFailure? serverFailure)
     {
         if (stoppedAt != null) return;
         stoppedAt = Stopwatch.GetTimestamp();
         Record("stop", new
         {
             source = source.ToString(), success, interrupted, voice,
-            reason = WindowsLatency.CloseReason(reason), errorType = error?.GetType().Name
+            reason = WindowsLatency.CloseReason(reason), errorType = error?.GetType().Name,
+            serverCode = serverFailure?.LogCode, serverType = serverFailure?.LogType,
+            reconnectVoice = serverFailure?.ReconnectVoice
         });
     }
 
