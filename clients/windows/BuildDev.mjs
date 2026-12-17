@@ -43,6 +43,7 @@ async function inputs() {
     const project = digest([...new Set([...config, 'BuildNative.cmd', 'BuildDev.mjs',
         ...sources.filter(path => /\.(csproj|props|targets|lock\.json)$/i.test(path))])]);
     const managed = digest(['../../Brand/SkydiveAppIcon.ico', '../../updates/windows-public.pem',
+        '../../LICENSE', '../../NOTICE', 'third_party/tailremote/LICENSE',
         ...sources.filter(path => /\.(cs|resx)$/i.test(path))]);
     const native = digest([...files(`${core}/src`), ...files(`${core}/include`),
         `${core}/Cargo.toml`, `${core}/Cargo.lock`, `${core}/build.rs`,

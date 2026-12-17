@@ -1,6 +1,6 @@
 # Windive
 
-[English](README.md) · **简体中文**　|　[项目主页](https://tic-top.github.io/windive/zh-CN.html) · [下载](https://github.com/tic-top/windive/releases) · [参与贡献](CONTRIBUTING.md)
+[English](README.md) · **简体中文**　|　[项目主页](https://tic-top.github.io/windive/zh-CN.html) · [下载](https://github.com/tic-top/windive/releases) · [参与贡献](CONTRIBUTING.md) · [Apache-2.0 和 AGPL-3.0](#许可证)
 
 用语音或文字给 Windows 电脑或 Mac 下达任务。Windive 把你共享的屏幕实时传给服务端，再在本机执行返回的鼠标和键盘操作。你可以随时接管，核对需要确认的动作，或用快捷键停止会话。
 
@@ -77,4 +77,8 @@ node tools/sd-probe.mjs
 
 ## 许可证
 
-[Apache-2.0](LICENSE)。第三方组件保留各自的许可条款。分发 Windows 构建前，请阅读构建产物中 `licenses/SIPSorcery.md` 的额外限制。
+Windive 自有代码默认采用 [Apache-2.0](LICENSE)。Windows 视频助手 `NativeVideo.exe` 包含修改过的 [TailRemote 编码器](clients/windows/third_party/tailremote/README.md)，整个视频助手按 [GNU AGPL v3](clients/windows/third_party/tailremote/LICENSE) 分发。
+
+在[发布页](https://github.com/tic-top/windive/releases)找到对应版本，下载 **Source code** 即可获得视频助手的对应源码和构建脚本。再分发视频助手时，须按 AGPL 提供对应源码。来源和修改记录见 [NOTICE](NOTICE)。
+
+其他第三方组件保留各自的许可条款。分发 Windows 构建前，请阅读构建产物中 `licenses/SIPSorcery.md` 的额外限制。

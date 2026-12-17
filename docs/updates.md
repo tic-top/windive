@@ -45,7 +45,7 @@ Mac 正式包使用 Developer ID Application 身份及已有的钥匙串公证�
 
 ## Release checklist
 
-1. Check the public source matches the reviewed build. Prepare the exact tag `v1.2.3` in the **distribution** repository, not the build repository. Use the actual version throughout.
+1. Check the public source matches the reviewed build. Prepare the exact tag `v1.2.3` in the **distribution** repository, not the build repository. Use the actual version throughout. Link the matching source archive in the release notes for the AGPL v3 video helper. Verify that the Windows package contains `licenses/NOTICE.txt` and `licenses/TailRemote-AGPL-3.0.txt` as described in [NOTICE](../NOTICE).
 2. Only when publication is authorized, attach **all ten files** from `dist/verified` to one release. Include the Mac DMG, Sparkle ZIP, Windows EXE and their `.sha256` files, `appcast.xml`, the versioned `Windive-1.2.3-full.nupkg`, `releases.win.json` and its `.sig`. Keep the filenames and make it the latest stable release once complete.
 3. Verify the three stable feed URLs anonymously and test the upgrade from a previous installed build on isolated machines. A prerelease does not drive the stable feed. Do not replace a published asset in place: fix forward with a higher version and build number.
 

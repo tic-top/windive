@@ -9,7 +9,8 @@ $desktop = (Resolve-Path -LiteralPath $DesktopDir).ProviderPath
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDir)
 if (Test-Path -LiteralPath $output) { throw 'Choose a new output directory.' }
 foreach ($file in 'OpenSkydive.exe','OpenSkydive.dll','coreclr.dll','Velopack.dll','SkydiveCore.dll',
-    'NativeVideo.exe','licenses\SIPSorcery.md') {
+    'NativeVideo.exe','licenses\SIPSorcery.md','licenses\Windive-Apache-2.0.txt',
+    'licenses\NOTICE.txt','licenses\TailRemote-AGPL-3.0.txt') {
     if (!(Test-Path -LiteralPath (Join-Path $desktop $file) -PathType Leaf)) {
         throw "Missing $file. Build the self-contained Windows app with BuildNative.cmd --desktop first."
     }

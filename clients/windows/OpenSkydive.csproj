@@ -16,6 +16,9 @@
   </ItemGroup>
   <Import Project="NativePeer.props" />
   <ItemGroup>
+    <None Include="../../LICENSE" Link="licenses/Windive-Apache-2.0.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../NOTICE" Link="licenses/NOTICE.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="third_party/tailremote/LICENSE" TargetPath="licenses/TailRemote-AGPL-3.0.txt" CopyToPublishDirectory="PreserveNewest" />
     <None Include="$(NuGetPackageRoot)/sipsorcery/10.0.22/LICENSE.md" Link="licenses/SIPSorcery.md" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="CheckNativePublish" AfterTargets="Publish">

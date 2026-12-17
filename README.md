@@ -1,6 +1,6 @@
 # Windive
 
-**English** · [简体中文](README.zh-CN.md)　|　[Website](https://tic-top.github.io/windive/) · [Downloads](https://github.com/tic-top/windive/releases) · [Contributing](CONTRIBUTING.md)
+**English** · [简体中文](README.zh-CN.md)　|　[Website](https://tic-top.github.io/windive/) · [Downloads](https://github.com/tic-top/windive/releases) · [Contributing](CONTRIBUTING.md) · [Apache-2.0 and AGPL-3.0](#license)
 
 Give your Windows PC or Mac a task by voice or text. Windive streams the display you share to a realtime computer-use service and carries out the mouse and keyboard actions it receives. You can interrupt a task, review an action before allowing it, or stop the session from your keyboard.
 
@@ -77,4 +77,8 @@ Read the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CON
 
 ## License
 
-[Apache-2.0](LICENSE). Third-party components retain their own terms. Before redistributing Windows builds, review the additional restrictions in `licenses/SIPSorcery.md` in the build output.
+Windive's own code defaults to [Apache-2.0](LICENSE). The Windows video helper `NativeVideo.exe` incorporates a modified [TailRemote encoder](clients/windows/third_party/tailremote/README.md). We distribute the entire helper under [GNU AGPL v3](clients/windows/third_party/tailremote/LICENSE).
+
+For the helper's corresponding source and build scripts, download **Source code** for the matching [release](https://github.com/tic-top/windive/releases). Redistributors must provide corresponding source under the AGPL. See [NOTICE](NOTICE) for attribution and changes.
+
+Other third-party components retain their own terms. Before redistributing Windows builds, review the additional restrictions in `licenses/SIPSorcery.md` in the build output.
