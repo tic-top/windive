@@ -203,8 +203,7 @@ sealed partial class Realtime : Form, ISessionHost
     bool ISessionHost.InputMonitored => inputMonitored;
     bool ISessionHost.ApplySharingPolicy() => WindowCapturePolicy.Share(this) && ShareNotice();
     int ISessionHost.SelectedDisplay => displays.SelectedIndex;
-    void ISessionHost.SetStatus(string text, bool isError, bool reconnectVoice, bool copy, bool diagnostics) =>
-        SetComposerStatus(text, isError, reconnectVoice, copy, diagnostics);
+    void ISessionHost.SetStatus(string text, bool isError, bool reconnectVoice, bool copy) => SetComposerStatus(text, isError, reconnectVoice, copy);
     void ISessionHost.RefreshComposer() => UpdateComposer();
     void ISessionHost.RefreshSharing() => UpdateSharingStatus();
     void ISessionHost.Collapse() => CollapseComposer();

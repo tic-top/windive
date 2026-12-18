@@ -35,12 +35,8 @@ final class ViewState: ObservableObject {
     @Published private(set) var recentPrompts: [String] = []
     @Published private(set) var tasks: [RealtimeHistory.TaskSummary] = []
     @Published var canReconnectVoice = false
-    @Published var canSendDiagnostics = false
     @Published var notice: String? {
-        didSet {
-            canReconnectVoice = false
-            canSendDiagnostics = false
-        }
+        didSet { canReconnectVoice = false }
     }
     @Published var voiceCoach = false
     @Published private(set) var needsPermissions = false

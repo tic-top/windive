@@ -6,17 +6,29 @@ using System.Text;
 using SIPSorcery.Net;
 using SIPSorceryMedia.Abstractions;
 
-public sealed class NativePeer : IDisposable
+interface IRealtimePeer : IDisposable, IAsyncDisposable
+{
+    ValueTask IAsyncDisposable.DisposeAsync()
+    {
+        Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    event Action<string>? Message;
+    event Action<Exception>? Failed;
+    event Action? KeyFrameRequested;
+    event Action<byte[]>? Opus;
+    Task StartAsync(Func<string, Task<string>> signal, CancellationToken token);
+    void Send(string json);
+    bool TryPush(byte[] annexB, long captureTicks);
+    void SetMicrophoneEnabled(bool enabled);
+}
+
+#if !WINDIVE_UNIFIED
+public sealed class NativePeer : IRealtimePeer
 {
     readonly NativePeerTransport transport;
-    readonly object audioLock = new();
-    readonly Func<INativeAudioInput> openInput;
-    NativeAudioSender? microphone;
-    long? lastAudioPacketAt;
-    CancellationToken audioToken;
-    CancellationTokenRegistration audioCancellation;
-    bool audioReady;
-    bool disposed;
+    readonly NativeMicrophone microphone;
     readonly object videoLock = new();
     long? firstCapture;
     long lastCapture;
@@ -39,7 +51,7 @@ public sealed class NativePeer : IDisposable
     internal NativePeer(NativePeerTransport transport, Func<INativeAudioInput>? openInput = null)
     {
         this.transport = transport;
-        this.openInput = openInput ?? (() => new NativeAudioInput());
+        microphone = new(openInput, () => transport.Connected, sender => sender.Pump(transport.Peer), transport.ReportFailure);
         transport.Message += json => Message?.Invoke(json);
         transport.Failed += error =>
         {
@@ -80,17 +92,7 @@ public sealed class NativePeer : IDisposable
             transport.ApplyRemote(RTCSdpType.answer, answer);
             await transport.UntilStoppedAsync(transport.Ready.WaitAsync(TimeSpan.FromSeconds(30)), token)
                 .ConfigureAwait(false);
-            if (transport.DuplexAudio)
-            {
-                lock (audioLock)
-                {
-                    ObjectDisposedException.ThrowIf(disposed, this);
-                    audioToken = token;
-                    audioCancellation = token.Register(() => SetMicrophoneEnabled(false));
-                    token.ThrowIfCancellationRequested();
-                    audioReady = true;
-                }
-            }
+            if (transport.DuplexAudio) microphone.Ready(token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -107,52 +109,9 @@ public sealed class NativePeer : IDisposable
 
     public void Send(string json) => transport.Send(json);
 
-    public bool MicrophoneEnabled { get { lock (audioLock) return microphone != null; } }
-    public double MicrophoneLevel { get { lock (audioLock) return microphone?.Level ?? 0; } }
-
-    public void SetMicrophoneEnabled(bool enabled)
-    {
-        lock (audioLock)
-        {
-            if (!enabled)
-            {
-                StopMicrophone();
-                return;
-            }
-            ObjectDisposedException.ThrowIf(disposed, this);
-            audioToken.ThrowIfCancellationRequested();
-            if (!audioReady || !transport.Connected)
-                throw new InvalidOperationException("Microphone requires a connected, bidirectional Opus session.");
-            if (microphone != null) return;
-            microphone = new NativeAudioSender(openInput, PumpAudio, lastAudioPacketAt);
-        }
-    }
-
-    void StopMicrophone()
-    {
-        if (microphone is not { } previous) return;
-        microphone = null;
-        lastAudioPacketAt = previous.LastPacketAt ?? lastAudioPacketAt;
-        previous.Dispose();
-    }
-
-    void PumpAudio(NativeAudioSender sender)
-    {
-        try
-        {
-            lock (audioLock)
-            {
-                if (microphone != sender) return;
-                if (audioToken.IsCancellationRequested || !transport.Connected)
-                {
-                    StopMicrophone();
-                    return;
-                }
-                sender.Pump(transport.Peer);
-            }
-        }
-        catch (Exception error) { transport.ReportFailure(error); }
-    }
+    public bool MicrophoneEnabled => microphone.Enabled;
+    public double MicrophoneLevel => microphone.Level;
+    public void SetMicrophoneEnabled(bool enabled) => microphone.SetEnabled(enabled);
 
     public void Push(byte[] annexB, long captureTicks) => TryPush(annexB, captureTicks);
 
@@ -184,16 +143,11 @@ public sealed class NativePeer : IDisposable
 
     public void Dispose()
     {
-        lock (audioLock)
-        {
-            if (disposed) return;
-            disposed = true;
-            audioCancellation.Unregister();
-            StopMicrophone();
-        }
+        microphone.Dispose();
         transport.Dispose();
     }
 }
+#endif
 
 public sealed class NativeLoopback : IDisposable
 {

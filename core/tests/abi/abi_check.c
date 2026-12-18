@@ -209,26 +209,5 @@ int skydive_abi_check(void) {
         skydive_ui_free(ui);
         if (!ok) return 36;
     }
-    {
-        SkydiveDiagnostics *diagnostics = skydive_diagnostics_new();
-        if (!diagnostics) return 37;
-        char *reply = skydive_diagnostics_call(diagnostics, "{\"op\":\"record\",\"line\":\"{\\\"kind\\\":\\\"stop\\\",\\\"data\\\":{\\\"source\\\":\\\"PeerFailure\\\",\\\"success\\\":false}}\"}");
-        int ok = reply && strcmp(reply, "{\"ok\":null}") == 0;
-        skydive_string_free(reply);
-        reply = skydive_diagnostics_call(diagnostics, "{\"op\":\"outcome\",\"message\":null}");
-        ok = ok && reply && strstr(reply, "\"abnormal\":true") != NULL;
-        skydive_string_free(reply);
-        reply = skydive_diagnostics_call(diagnostics, "{\"op\":\"report\",\"createdMs\":1}");
-        ok = ok && reply && strstr(reply, "\\\"schema\\\":1") != NULL;
-        skydive_string_free(reply);
-        reply = skydive_diagnostics_call(NULL, "{\"op\":\"endpoint\"}");
-        ok = ok && reply && strstr(reply, "/v1/reports") != NULL;
-        skydive_string_free(reply);
-        reply = skydive_diagnostics_call(NULL, "{\"op\":\"outcome\"}");
-        ok = ok && reply && strstr(reply, "badRequest") != NULL;
-        skydive_string_free(reply);
-        skydive_diagnostics_free(diagnostics);
-        if (!ok) return 38;
-    }
     return 0;
 }

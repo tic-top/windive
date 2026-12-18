@@ -256,11 +256,6 @@ void skydive_ui_free(SkydiveUI *handle);
 char *skydive_ui_call(SkydiveUI *handle, const char *request);
 /* ---- end user-facing flow and copy ---- */
 
-typedef struct SkydiveDiagnostics SkydiveDiagnostics;
-SkydiveDiagnostics *skydive_diagnostics_new(void);
-void skydive_diagnostics_free(SkydiveDiagnostics *handle);
-char *skydive_diagnostics_call(SkydiveDiagnostics *handle, const char *request);
-
 #ifdef __cplusplus
 }
 #endif

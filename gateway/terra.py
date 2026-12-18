@@ -43,8 +43,6 @@ def commands(action, size):
             return [{"type": f"computer.{kind}", field: value}]
     if kind == "wait":
         return []
-    if kind == "inspect":
-        return [{"type": "computer.inspect"}]
     if kind == "finish":
         return [{"type": "computer.stop"}]
     raise ValueError("unsupported action")

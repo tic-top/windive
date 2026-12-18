@@ -29,6 +29,14 @@ final class SyntheticAudioDevice: NSObject, LKRTCAudioDevice {
     func startSample() { input.startSample() }
     var deliveredSamples: Int { input.deliveredSamples }
 
+    func startPCM(_ consume: @escaping @Sendable (UnsafeBufferPointer<Int16>) -> Void) throws {
+        guard !isInitialized else { throw OpenSkydiveError.message("合成音轨正在使用。") }
+        input.open(nil, consume: consume)
+        isInitialized = true
+        _ = initializeRecording()
+        _ = startRecording()
+    }
+
     func initialize(with delegate: LKRTCAudioDeviceDelegate) -> Bool {
         guard !isInitialized else { return false }
         input.open(delegate)
@@ -83,6 +91,7 @@ final class SyntheticAudioDevice: NSObject, LKRTCAudioDevice {
         private let samples: [Int16]
         private let condition = NSCondition()
         private var delegate: LKRTCAudioDeviceDelegate?
+        private var consume: (@Sendable (UnsafeBufferPointer<Int16>) -> Void)?
         private var running = false
         private var recording = false
         private var delivering = false
@@ -94,9 +103,10 @@ final class SyntheticAudioDevice: NSObject, LKRTCAudioDevice {
         func startSample() { condition.withLock { triggered = true } }
         var deliveredSamples: Int { condition.withLock { position } }
 
-        func open(_ delegate: LKRTCAudioDeviceDelegate) {
+        func open(_ delegate: LKRTCAudioDeviceDelegate?, consume: (@Sendable (UnsafeBufferPointer<Int16>) -> Void)? = nil) {
             condition.withLock {
                 self.delegate = delegate
+                self.consume = consume
                 running = true
             }
             let worker = Thread { [self] in run() }
@@ -117,6 +127,7 @@ final class SyntheticAudioDevice: NSObject, LKRTCAudioDevice {
             condition.withLock {
                 recording = false
                 delegate = nil
+                consume = nil
                 condition.broadcast()
                 while running { condition.wait() }
             }
@@ -132,8 +143,8 @@ final class SyntheticAudioDevice: NSObject, LKRTCAudioDevice {
                 condition.broadcast()
                 condition.unlock()
             }
-            guard let deliver = delegate?.deliverRecordedData else { return }
-            while delegate != nil {
+            let deliver = delegate?.deliverRecordedData
+            while delegate != nil || consume != nil {
                 if !recording {
                     condition.wait()
                     deadline = .now()
@@ -141,6 +152,7 @@ final class SyntheticAudioDevice: NSObject, LKRTCAudioDevice {
                 }
                 let offset = position
                 let count = triggered ? min(frame.count, samples.count - offset) : 0
+                let sink = consume
                 delivering = true
                 condition.unlock()
 
@@ -152,6 +164,11 @@ final class SyntheticAudioDevice: NSObject, LKRTCAudioDevice {
                 let status = frame.withUnsafeMutableBufferPointer { buffer in
                     _ = buffer.update(fromContentsOf: samples[offset..<(offset + count)])
                     buffer[count...].update(repeating: 0)
+                    if let sink {
+                        sink(UnsafeBufferPointer(buffer))
+                        return noErr
+                    }
+                    guard let deliver else { return OSStatus(-1) }
                     let audio = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(buffer.count * 2),
                                             mData: buffer.baseAddress)
                     var list = AudioBufferList(mNumberBuffers: 1, mBuffers: audio)

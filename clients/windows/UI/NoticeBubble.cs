@@ -7,7 +7,6 @@ sealed partial class Realtime
     readonly NoticeButton reconnect = new(UICore.Text("composer.reconnectVoice")) { Visible = false };
     /// Copies the whole notice: the bubble shows at most three lines of it.
     readonly NoticeButton copyError = new(CopyLabel) { Visible = false };
-    readonly NoticeButton sendDiagnostics = new(UICore.Text("diagnostics.send")) { Visible = false };
     /// macOS `noticeRow` × (`composer.dismissNotice`), the bubble's last control.
     readonly NoticeButton dismissNotice = new(UICore.Text("composer.dismissNotice"), cross: true) { Visible = false };
     /// `hasNotice` is set for a notice (an error or why a session ended), never for the consent or sharing line.
@@ -21,7 +20,6 @@ sealed partial class Realtime
     /// with the same flags (`NoticeLabel`).
     int noticeFontDpi;
     bool canReconnectVoice;
-    bool canSendDiagnostics;
     /// This window starts from a checkpoint (`windows.consent.resume` on the consent line).
     bool resumesCheckpoint;
     /// Created with the first status (never for `--pattern`, whose status label is the window's only control).
@@ -38,12 +36,11 @@ sealed partial class Realtime
     /// The display picker in the bubble has the keyboard focus (the composer's `ContainsFocus` does not see it).
     bool NoticeFocused => noticeBubble is { IsDisposed: false } bubble && bubble.ContainsFocus;
 
-    void SetComposerStatus(string text, bool isError = false, bool reconnectVoice = false, bool copy = false, bool diagnostics = false)
+    void SetComposerStatus(string text, bool isError = false, bool reconnectVoice = false, bool copy = false)
     {
         hasNotice = isError && !string.IsNullOrWhiteSpace(text);
         copyable = hasNotice && copy;
         canReconnectVoice = hasNotice && reconnectVoice;
-        canSendDiagnostics = hasNotice && diagnostics;
         copyError.Text = copyError.AccessibleName = CopyLabel;
         if (text == status.Text) LayoutNoticeBubble();
         else status.Text = text;
@@ -56,7 +53,7 @@ sealed partial class Realtime
     void DismissNotice()
     {
         if (!CanDismissNotice) return;
-        hasNotice = copyable = canReconnectVoice = canSendDiagnostics = false;
+        hasNotice = copyable = canReconnectVoice = false;
         if (Live) UpdateSharingStatus();
         else
         {
@@ -118,15 +115,11 @@ sealed partial class Realtime
         status.Wraps = true;
         displays.FlatStyle = FlatStyle.Flat;
         // Mac's order: the text, the labelled actions, the ×; the picker on a row of its own below them.
-        bubble.Body.Controls.AddRange([status, reconnect, sendDiagnostics, copyError, dismissNotice, displays]);
+        bubble.Body.Controls.AddRange([status, reconnect, copyError, dismissNotice, displays]);
         bubble.ContextMenuStrip = bubble.Body.ContextMenuStrip = menu;
         bubble.Tips.SetToolTip(dismissNotice, dismissNotice.Text);
         copyError.Click += (_, _) => CopyError(Clipboard.SetText);
         dismissNotice.Click += (_, _) => DismissNotice();
-        sendDiagnostics.Click += (_, _) =>
-        {
-            if (canSendDiagnostics) controller.SendDiagnostics();
-        };
         reconnect.Click += (_, _) =>
         {
             if (canReconnectVoice && !controller.Running && prompt.TextLength == 0) Speak();
@@ -158,7 +151,6 @@ sealed partial class Realtime
     {
         var actions = new List<NoticeButton>();
         if (canReconnectVoice && !controller.Running && prompt.TextLength == 0) actions.Add(reconnect);
-        if (canSendDiagnostics && controller.CanSendDiagnostics) actions.Add(sendDiagnostics);
         if (copyable) actions.Add(copyError);
         if (CanDismissNotice) actions.Add(dismissNotice);
         return actions;
@@ -173,7 +165,7 @@ sealed partial class Realtime
         var actions = NoticeActions();
         bool text = !string.IsNullOrEmpty(status.Text);
         bool picker = displays.Items.Count > 1 && displays.Enabled && !compact;
-        foreach (var button in new[] { reconnect, sendDiagnostics, copyError, dismissNotice }) button.Visible = actions.Contains(button);
+        foreach (var button in new[] { reconnect, copyError, dismissNotice }) button.Visible = actions.Contains(button);
         status.Visible = text;
         displays.Visible = picker;
         if (!floatingReady || !underPill && (!Visible || WindowState == FormWindowState.Minimized || compact) ||

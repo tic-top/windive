@@ -64,17 +64,17 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Diagnostics report ID or logs (secrets removed)
+      label: Logs (secrets removed)
       description: |
-        会话异常结束时，点通知里的「发送诊断」，把显示的编号（「已发送，编号 …」）贴在这里即可，
-        报告已包含停止原因、错误码、`data.video` 和设备配置，不含任务文字、输入内容或账号信息（见 docs/diagnostics-report.md）。
-        没有编号时只贴脱敏后的报错或合成探针输出。不要上传整个日志或 `events.jsonl`。
+        Windows 视频断流：在 `%LOCALAPPDATA%\OpenSkydive\Latency` 找到故障时间对应的 `.jsonl`，
+        只粘贴 `kind=stop` 那行里的 `data.video` 对象。没有该字段时请贴脱敏后的报错。
+        内容太长可只将这段诊断文本压成 ZIP 拖到评论区。不要上传整个日志或 `events.jsonl`。
 
-        If the session ended abnormally, click 发送诊断 (Send diagnostics) in the notice and paste the report ID
-        it shows. The report already carries the stop reason, error codes, `data.video` and device configuration,
-        never task text, input or account data (see docs/diagnostics-report.md). Without an ID, paste only the redacted
-        error or synthetic probe output. Never upload real session traces, screen recordings, task text,
-        account identifiers, keys, or authorization headers.
+        Windows video stops: open the matching `.jsonl` in `%LOCALAPPDATA%\OpenSkydive\Latency`.
+        Paste only `data.video` from the `stop` record, or the redacted error if absent.
+        For long excerpts, attach just that text as a ZIP in a comment. Do not attach the whole log.
+        Paste only the relevant error or synthetic probe output. Never upload real session traces,
+        screen recordings, task text, account identifiers, keys, or authorization headers.
       render: text
   - type: checkboxes
     id: checks

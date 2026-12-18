@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const revision = '1337acd67440b6a2463724e3be6c0294875066b2'
@@ -20,6 +20,7 @@ const directory = dirname(fileURLToPath(import.meta.url))
 const build = resolve(directory, '../../.build/tailrtc')
 const cache = join(build, 'upstream', revision)
 const target = resolve(process.env.CARGO_TARGET_DIR || join(build, 'target'))
+const manifest = join(directory, 'Cargo.toml')
 const mode = process.argv[2]
 if (process.argv.length > 3 || ![undefined, '--test', '--fetch-only'].includes(mode)) {
   throw Error('Usage: node clients/tailrtc/build.mjs [--test | --fetch-only]')
@@ -32,6 +33,41 @@ async function source(path) {
   const response = await fetch(url, { signal: AbortSignal.timeout(30000) })
   if (!response.ok) throw Error(`${url}: HTTP ${response.status}`)
   return response.text()
+}
+
+function prepareDecoder(scratch) {
+  const platform = process.env.CARGO_BUILD_TARGET || execFileSync('rustc', ['-vV'], { encoding: 'utf8' }).match(/^host: (\S+)/m)[1]
+  const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--locked', '--manifest-path', manifest, '--format-version=1', '--filter-platform', platform], { maxBuffer: 16 << 20 }))
+  const decoder = metadata.packages.find(pkg => pkg.name === 'opus-decoder' && pkg.version === '0.1.1')
+  if (!decoder) throw Error('Review opus-decoder debug file writes before changing versions')
+  const registry = dirname(dirname(decoder.manifest_path))
+  const name = `${decoder.name}-${decoder.version}`
+  const archive = readFileSync(resolve(registry, '../../cache', basename(registry), `${name}.crate`))
+  if (createHash('sha256').update(archive).digest('hex') !== '15ae32c275dabb0cd2c863460bf349e9abc3568ba2abf0f9eb7b7d2edeeed07e') {
+    throw Error(`SHA-256 mismatch for ${name}`)
+  }
+  execFileSync('tar', ['-xzf', '-', '-C', scratch, `${name}/Cargo.toml`, `${name}/src`], { input: archive })
+  const root = join(scratch, name)
+  const logging = {
+    'mod.rs': [[866, 880], [930, 950], [954, 968], [1149, 1173], [1305, 1326], [1352, 1369], [1386, 1406],
+      [1515, 1535], [1550, 1564], [1581, 1595], [1611, 1637], [2080, 2094], [2110, 2136], [2196, 2219],
+      [2362, 2396], [2521, 2544], [2561, 2587], [2749, 2774], [2917, 2946], [3328, 3342], [3377, 3398]],
+    'bands.rs': [[750, 764], [2066, 2098], [2127, 2145]],
+    'mdct.rs': [[79, 109], [271, 301], [371, 402], [409, 433], [435, 461]]
+  }
+  for (const [file, ranges] of Object.entries(logging)) {
+    const path = join(root, 'src/celt', file)
+    const lines = readFileSync(path, 'utf8').split('\n')
+    for (const [start, end] of ranges) {
+      const block = lines.slice(start - 1, end).join('\n')
+      if (!block.includes('.cursor') || !block.includes('std::io::Write::write_all')) throw Error(`Unexpected ${file}:${start}`)
+      lines.fill('', start - 1, end)
+    }
+    const cleaned = lines.join('\n')
+    if (/\.cursor|OpenOptions|write_all/.test(cleaned)) throw Error(`Unexpected file logging in ${file}`)
+    writeFileSync(path, cleaned)
+  }
+  return `paths=[${JSON.stringify(root.replaceAll('\\', '/'))}]`
 }
 
 await Promise.all(Object.entries(hashes).map(async ([path, expected]) => {
@@ -49,18 +85,26 @@ await Promise.all(Object.entries(hashes).map(async ([path, expected]) => {
 if (mode === '--fetch-only') {
   console.log(cache)
 } else {
-  const cargo = command => execFileSync('cargo', [command, '--release', '--locked', '--manifest-path', join(directory, 'Cargo.toml')], {
-    env: { ...process.env, TAILREMOTE_DIR: cache, CARGO_TARGET_DIR: target }, stdio: 'inherit'
-  })
-  cargo('build')
   const output = join(target, process.env.CARGO_BUILD_TARGET || '', 'release')
+  const peer = join(output, process.platform === 'win32' ? 'windive-rtc.exe' : 'windive-rtc')
+  const scratch = mkdtempSync(join(build, 'decoder-'))
+  try {
+    const override = prepareDecoder(scratch)
+    const cargo = command => execFileSync('cargo', [command, '--release', '--locked', '--manifest-path', manifest, '--config', override], {
+      env: { ...process.env, TAILREMOTE_DIR: cache, CARGO_TARGET_DIR: target }, stdio: 'inherit'
+    })
+    cargo('build')
+    const binary = readFileSync(peer)
+    if (['.cursor', 'debug-bea564.log', 'debug-9a4e1c.log'].some(marker => binary.includes(marker))) throw Error('Unexpected Opus debug path in RTC binary')
+    if (mode === '--test') cargo('test')
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
   copyFileSync(join(cache, 'LICENSE'), join(output, 'TailRemote-AGPL-3.0.txt'))
   copyFileSync(join(cache, 'THIRD_PARTY_LICENSES.md'), join(output, 'TailRemote-ThirdParty.md'))
   if (mode === '--test') {
-    cargo('test')
     const artifacts = join(build, 'interop')
     execFileSync('dotnet', ['build', join(directory, 'interop'), '--artifacts-path', artifacts], { stdio: 'inherit' })
-    const peer = join(output, process.platform === 'win32' ? 'windive-rtc.exe' : 'windive-rtc')
     execFileSync('dotnet', [join(artifacts, 'bin/TailRtcInterop/debug/TailRtcInterop.dll'), peer], { stdio: 'inherit' })
   }
 }

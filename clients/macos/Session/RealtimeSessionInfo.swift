@@ -51,6 +51,7 @@ final class RealtimeSessionInfo {
         switch response["error"] as? String {
         case nil: return response["ok"] as? [String: Any]
         case "invalidIdentifier": throw OpenSkydiveError.message("无效的会话事件标识。")
+        case "tooManyTools": throw OpenSkydiveError.message("本次会话的工具请求过多。")
         case let error?: throw OpenSkydiveError.message("会话事件处理失败：\(error)")
         }
     }

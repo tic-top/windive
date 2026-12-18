@@ -67,14 +67,6 @@ everything that is plain computation over values lives here, once.
   live once in `swift_math`. Fixtures: `tests/fixtures/display`. Differences:
   `DISPLAY-DIVERGENCES.md`.
 
-- `diagnostics`, `ffi_diagnostics`: the per-session ring of key records behind
-  the Send diagnostics button, which session ends count as abnormal, the
-  allowlist and redaction of the report (`schema: 1`, at most 256 KiB, oldest
-  records dropped first), the single upload endpoint and the reading of its
-  reply. Swift and C# `SessionDiagnostics` wrap it; device facts and HTTPS stay
-  native. Fixtures: `tests/fixtures/diagnostics`. User-facing summary:
-  `../docs/diagnostics-report.md`.
-
 - `ui`, `ffi_ui`: the user-facing flow and copy of both clients: one string
   catalog (the macOS texts: English interface, Chinese client errors), the first-run setup
   steps per platform, the composer's controls per session state and its menu,

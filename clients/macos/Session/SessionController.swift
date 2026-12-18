@@ -18,11 +18,6 @@ final class SessionController {
     private var activeRun: Task<Void, Never>?
     private var lastSession: ObjectIdentifier?
     private var promptAccount: String?
-    private(set) var diagnostics = SessionDiagnostics()
-    private var diagnosticsSending = false
-    private var sessionPrompts: [String] = []
-    var diagnosticsSession = URLSession(configuration: .ephemeral)
-    var diagnosticsEndpoint = try? SessionDiagnostics.endpoint
     var target: String { signaling.endpoint.absoluteString }
     var hasLiveSession: Bool { activeRun != nil || peer != nil || view.working || view.voiceOn || view.voiceStarting }
 
@@ -58,10 +53,7 @@ final class SessionController {
         runner.userInput(type, key: key, button: button, timeNS: timeNS)
     }
 
-    func composerFocusChanged(_ focused: Bool) {
-        runner.composerFocusChanged(focused)
-        if peer != nil { diagnostics.record("gate", ["voicePaused": view.suppressCommands, "composerFocused": focused]) }
-    }
+    func composerFocusChanged(_ focused: Bool) { runner.composerFocusChanged(focused) }
     func reconcileInput(keysReleased: Bool, buttonsReleased: Bool) {
         if keysReleased { runner.reconcileInput(.reconcileKeyboard) }
         if buttonsReleased { runner.reconcileInput(.reconcileButtons) }
@@ -116,7 +108,6 @@ final class SessionController {
 
     func sendPrompt(_ prompt: String, via peer: SkydiveRealtimePeer) throws {
         try dispatch("submit", ["id": peer.sendText(prompt)])
-        sessionPrompts.append(prompt)
         rememberPrompt(prompt)
     }
 
@@ -251,7 +242,7 @@ final class SessionController {
             } catch {
                 guard self.peer === peer, !Task.isCancelled else { return }
                 if let prompt, view.task.isEmpty { view.task = drafts.restore(prompt) }
-                finish(error.localizedDescription, cause: .sessionError, failure: error)
+                finish(error.localizedDescription)
             }
         }
     }
@@ -262,11 +253,11 @@ final class SessionController {
         runner.attach(capture)
         peer.onClosed = { [weak self, weak peer] in
             guard let self, let peer, self.peer === peer else { return }
-            self.finish(UICore.text("notice.disconnected"), cause: .peerFailure)
+            self.finish(UICore.text("notice.disconnected"))
         }
         capture.onError = { [weak self, weak capture] error in
             guard let self, let capture, self.capture === capture else { return }
-            self.finish(error.localizedDescription, cause: .sessionError, failure: error)
+            self.finish(error.localizedDescription)
         }
         return capture
     }
@@ -276,7 +267,7 @@ final class SessionController {
         try peer.observe { [weak self, weak peer] event in
             guard let self, let peer, self.peer === peer, self.application.generation == generation else { return }
             do { try self.handle(event, expectedSessionID: expectedSessionID) }
-            catch { self.finish(error.localizedDescription, cause: .serverEventError, failure: error) }
+            catch { self.finish(error.localizedDescription) }
         }
     }
 
@@ -286,63 +277,20 @@ final class SessionController {
 
     @discardableResult
     func dispatch(_ op: String, _ fields: [String: Any] = [:]) throws -> ApplicationCore.Snapshot {
-        if op == "start" {
-            diagnostics = SessionDiagnostics()
-            sessionPrompts = []
-        }
         let state = try application.dispatch(op, fields)
         guard !state.ignored else { return state }
         if op == "start" {
             runner.startSession()
             history.sessionStarted()
-            diagnostics.record("start", ["synthetic": false, "voice": fields["voice"] as? Bool ?? false])
         }
         try EffectExecutor.apply(state, event: fields["event"] as? [String: Any] ?? [:], to: self)
         return state
     }
 
-    func finish(_ message: String?, cause: StopCause = .controlError, failure: Error? = nil, reason: String? = nil,
-                serverFailure: ApplicationCore.ServerFailure? = nil) {
-        var stop: [String: Any] = ["source": cause.rawValue, "success": cause == .sessionClosed && reason == "client_closed",
-                                   "interrupted": cause == .sessionClosed || cause == .reviewCancelled,
-                                   "voice": view.voiceOn || view.voiceStarting,
-                                   "reason": reason ?? NSNull()]
-        if let failure { stop["errorType"] = String(describing: type(of: failure)) }
-        if let serverFailure {
-            stop["serverCode"] = serverFailure.logCode ?? NSNull()
-            stop["serverType"] = serverFailure.logType ?? NSNull()
-            stop["reconnectVoice"] = serverFailure.reconnectVoice
-        }
-        diagnostics.record("stop", stop)
-        let abnormal = diagnostics.outcome(message)
+    func finish(_ message: String?) {
         disconnect()
-        view.notice = abnormal ?? message
-        view.canSendDiagnostics = abnormal != nil
+        view.notice = message
         expand()
-    }
-
-    func sendDiagnostics() {
-        guard view.canSendDiagnostics, !diagnosticsSending else { return }
-        diagnosticsSending = true
-        view.notice = UICore.text("diagnostics.sending")
-        let diagnostics = diagnostics
-        let account = promptAccount
-        let prompts = [view.task] + view.recentPrompts + sessionPrompts
-        Task { [weak self] in
-            let result: SessionDiagnostics.Result
-            do {
-                let body = try diagnostics.report(device: DeviceProfile.collect(), app: DeviceProfile.app(),
-                                                  privateTerms: DeviceProfile.privateTerms(account: account) + prompts)
-                guard let session = self?.diagnosticsSession, let endpoint = self?.diagnosticsEndpoint else { throw CoreJSON.Invalid() }
-                result = await SessionDiagnostics.upload(body, to: endpoint, session: session)
-            } catch {
-                result = SessionDiagnostics.Result(id: nil, notice: UICore.text("diagnostics.failed.network"), retry: true)
-            }
-            guard let self else { return }
-            diagnosticsSending = false
-            view.notice = result.notice
-            view.canSendDiagnostics = result.retry
-        }
     }
 
     func disconnect() {

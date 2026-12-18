@@ -22,12 +22,16 @@ else
 fi
 node tools/architecture-check.mjs
 build_args=(--configuration release --arch arm64 --arch x86_64 --disable-automatic-resolution)
+app="${WINDIVE_MAC_OUTPUT:-$PWD/dist}/OpenSkydive.app"
+if [[ ${1:-} == --unified ]]; then
+    build_args+=(-Xswiftc -DWINDIVE_UNIFIED)
+    if [[ -z ${WINDIVE_MAC_OUTPUT:-} ]]; then app="$PWD/dist/unified/macos-universal/Windive RTC.app"; fi
+fi
 if [[ -n ${WINDIVE_MAC_OUTPUT:-} ]]; then
     build_args+=(-Xswiftc -DWINDIVE_DISTRIBUTION)
 fi
 swift build "${build_args[@]}"
 bin_path=$(swift build "${build_args[@]}" --show-bin-path)
-app="${WINDIVE_MAC_OUTPUT:-$PWD/dist}/OpenSkydive.app"
 
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
 install -m 644 Brand/SkydiveAppIcon.icns "$app/Contents/Resources/"

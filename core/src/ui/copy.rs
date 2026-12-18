@@ -198,18 +198,6 @@ pub const COPY: &[(&str, &str)] = &[
     ("failure.badReply", "命令核心无法处理这个请求。"),
     ("failure.safetyBlocked", "操作未通过安全检查，任务已停止。"),
     ("failure.safetyIncomplete", "安全检查未完成，任务已停止。"),
-    ("diagnostics.abnormal", "会话异常结束"),
-    ("diagnostics.abnormalDetail", "会话异常结束：{message}"),
-    ("diagnostics.send", "发送诊断"),
-    ("diagnostics.sending", "正在发送诊断…"),
-    ("diagnostics.sent", "已发送，编号 {id}"),
-    ("diagnostics.failed.network", "诊断发送失败：无法连接服务器，可重试。"),
-    ("diagnostics.failed.invalidReply", "诊断发送失败：服务器回复无效，可重试。"),
-    ("diagnostics.failed.tooLarge", "诊断发送失败：报告超过大小上限。"),
-    ("diagnostics.failed.rateLimited", "诊断发送失败：发送过于频繁，请一分钟后重试。"),
-    ("diagnostics.failed.quotaExhausted", "诊断发送失败：今天的接收额度已用完，请稍后重试。"),
-    ("diagnostics.failed.rejected", "诊断发送失败：服务器不接受这个版本的报告，请更新应用。"),
-    ("diagnostics.failed.status", "诊断发送失败：服务器返回 {status}，可重试。"),
     // Windows only: controls and states the macOS client has no counterpart for.
     ("windows.consent", "{host} will see and control the selected screen."),
     ("windows.consent.resume", "Starting sends the previous checkpoint to {host}."),
@@ -309,7 +297,7 @@ mod tests {
     fn interface_is_english_and_errors_follow_macos() {
         let chinese = |text: &str| text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
         for (id, text) in COPY {
-            let error = id.starts_with("failure.") || id.starts_with("diagnostics.") || CLIENT_ERRORS.contains(id);
+            let error = id.starts_with("failure.") || CLIENT_ERRORS.contains(id);
             assert_eq!(chinese(text), error, "{id}: {text}");
         }
         assert!(CLIENT_ERRORS.iter().all(|id| lookup(id).is_some()));

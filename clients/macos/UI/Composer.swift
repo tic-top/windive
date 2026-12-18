@@ -166,10 +166,6 @@ struct Composer: View {
                 Button(UICore.text("composer.reconnectVoice"), action: startVoice)
                     .controlSize(.small).fixedSize()
             }
-            if state.canSendDiagnostics {
-                Button(UICore.text("diagnostics.send"), action: controller.sendDiagnostics)
-                    .controlSize(.small).fixedSize()
-            }
             Button { state.notice = nil } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
                 .buttonStyle(.plain).accessibilityLabel(view.label("dismissNotice"))
         }

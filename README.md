@@ -38,8 +38,6 @@ Choose the newest [release](https://github.com/tic-top/windive/releases) that in
 
 The service receives live screen video, task text, action results and, in voice mode, microphone audio. Actions run on your actual computer, not in a sandbox. To use a trusted [alternative service](docs/realtime-sd.md), set `SKYDIVE_SIGNAL` before launch to its full HTTPS URL (HTTP only on loopback). Custom endpoints do not receive your ChatGPT credentials.
 
-If a session ends abnormally, the notice offers **发送诊断** (Send diagnostics). Only that click sends a redacted report with timings, error codes and device configuration, never task text, input, screen content or account data. [What a report contains](docs/diagnostics-report.md)
-
 ## Updates
 
 Installed builds with the updater check [Windive Releases](https://github.com/tic-top/windive/releases) in the background. Right-click the menu bar or tray icon to check manually. When the signed update is ready, finish your task and choose **Restart and Update**.

@@ -1,5 +1,6 @@
 #pragma once
 #include "Desktop.h"
+#include "EncoderOutput.h"
 #include "EncoderSelection.h"
 #include <atomic>
 #include <cstdint>
@@ -16,13 +17,6 @@ struct ICodecAPI;
 
 namespace tv {
 enum class VideoCodec { H264, H265 };
-
-struct EncodedPacket {
-    const uint8_t* data = nullptr;
-    size_t size = 0;
-    int64_t pts = 0;
-    bool key = false;
-};
 
 class Encoder {
 public:
@@ -41,6 +35,7 @@ public:
     void setBitrate(int bitrate);
     // OpenSkydive patch: hand over output an async MFT finished since the last encode(), without new input.
     bool poll(const Packet& callback, std::string* err = nullptr);
+    int inputCredits() const { return async_ ? pendingNeedInput_ : 1; }
     const std::string& friendlyName() const { return friendlyName_; }
 
 private:
@@ -85,13 +80,7 @@ private:
     };
     std::vector<PoolSlot> pool_;
     size_t poolIndex_ = 0;
-    struct PtsEntry {
-        int64_t mfTime = 0;
-        int64_t pts = 0;
-        bool valid = false;
-    };
-    PtsEntry ptsRing_[64]{};
-    size_t ptsWrite_ = 0;
+    EncoderOutput output_;
     std::string friendlyName_;
     DWORD inStreamId_ = 0;
     DWORD outStreamId_ = 0;

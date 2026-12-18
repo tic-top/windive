@@ -18,4 +18,3 @@ core/build/
 *.h264
 .env
 .env.*
-.wrangler/

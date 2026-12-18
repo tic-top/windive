@@ -11,7 +11,6 @@
   <ItemGroup>
     <Compile Include="../../clients/windows/Session/RealtimeSessionInfo.cs" />
     <Compile Include="../../clients/windows/Session/LatencyLogs.cs" />
-    <Compile Include="../../clients/windows/Session/SessionDiagnostics.cs" />
     <Compile Include="../../clients/windows/Input/RealtimeNack.cs;../../clients/windows/Input/RawInput.cs" />
   </ItemGroup>
   <Import Project="../SessionCore.targets" />

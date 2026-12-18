@@ -40,19 +40,14 @@ bool measure(Encoder& enc, ID3D11Texture2D* sample, const uint8_t* nv12, int fps
     int64_t pts = 0;
     auto onPacket = [&](const EncodedPacket& p) {
         ++packets;
-        if (!p.size) { ++empty; return; }
-        key |= p.key || hasIdrNal(p.data, p.size);
+        if (p.rewritten) ++rewritten;
         // OpenSkydive patch: output whose timestamp the encoder rewrote belongs to the oldest
         // submission still waiting (no B-frames, in order); skipped submissions are passed over.
-        int64_t matched = p.pts;
+        const int64_t matched = p.pts;
         auto it = submits.find(matched);
-        if (it == submits.end()) {
-            ++rewritten;
-            if (nextOut >= order.size()) return;
-            matched = order[nextOut];
-            it = submits.find(matched);
-        }
         while (nextOut < order.size() && order[nextOut] <= matched) ++nextOut;
+        if (!p.size) { ++empty; return; }
+        key |= p.key || hasIdrNal(p.data, p.size);
         if (it != submits.end() && matched > 0) {
             // Burst-submit probe frames to measure per-frame output latency.
             double elapsed = std::chrono::duration<double, std::milli>(Clock::now() - it->second).count();

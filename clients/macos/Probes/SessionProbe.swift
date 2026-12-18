@@ -364,10 +364,10 @@ enum SessionProbe {
         state.setCompact(true)
         try state.handle(["type": "error", "error": ["code": "service_unavailable", "message": "Try later"]],
                          expectedSessionID: "retry")
-        guard !state.hasLiveSession, !state.view.compact, state.view.canReconnectVoice, state.view.canSendDiagnostics,
-              state.view.notice == "会话异常结束：SD · service_unavailable · Try later" else { throw failure }
+        guard !state.hasLiveSession, !state.view.compact, state.view.canReconnectVoice,
+              state.view.notice == "SD · service_unavailable · Try later" else { throw failure }
         state.view.notice = nil
-        guard !state.view.canReconnectVoice, !state.view.canSendDiagnostics else { throw failure }
+        guard !state.view.canReconnectVoice else { throw failure }
         print("PASS voice failure closes the session and offers reconnect only until the notice is dismissed")
         try probeHistoryReplay()
         try probeBindings()
