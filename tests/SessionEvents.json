@@ -1,7 +1,7 @@
 [
   {"event":{"type":"session.created","session":{"id":"synthetic","window_index":2}},"window":2},
   {"event":{"type":"tool.call","call_id":"unknown"},"reply":"tool.result.submit"},
-  {"event":{"type":"tool.call","call_id":"unknown"}},
+  {"event":{"type":"tool.call","call_id":"unknown"},"reply":"tool.result.submit"},
   {"event":{"type":"computer.label.updated","label_id":"current","title":"  Reviewing  "},"label":"Reviewing"},
   {"event":{"type":"computer.label.updated","label_id":"old","title":""},"label":"Reviewing"},
   {"event":{"type":"computer.label.updated","label_id":"current","title":""}},

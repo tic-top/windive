@@ -40,7 +40,7 @@
 - `tests/fixtures/application/protocol.json` 对照端点与四类回执，`session.json` 对照文字确认、重复事件、关闭和跨代次回调，`voice.json` 对照暂停、恢复、审核、等帧中断及迟到完成。夹具比较声明的快照字段和有序动作，不代表实际平台已经执行动作。
 - `dispatch.json` 覆盖安全检查阻塞、已路由动作、持键与结束条件。Rust、Swift 和 C# 用同一组文件独立回放。架构检查能拦截旧入口中的原始事件分派，不能证明原生层不存在其他业务判断。
 - `Tests/NativeSession/Program.cs:6–81` 在 macOS 上用 .NET、两个本机 WebRTC 对端、合成 H.264 和模拟指针验证了绿蓝目标、STIME、四条有序回执（`Windows/NativeTest.cs:32,70–81,100–118`）。它不启动 Windows UI、硬编或 HTTP 信令，不使用真实桌面、系统输入或麦克风。
-- `failure.json` 用无效 `tool.call` 检查会话关闭、拒绝继续提交、迟到操作和重启。工具数上限由 Rust 单测逐条触发，不是 `session.created` 的字段限制。暂停后再次停止仍保持连接（A:278–290），不重复取消已停止的输入。
+- `failure.json` 用无效 `tool.call` 检查会话关闭、拒绝继续提交、迟到操作和重启。有效的 `tool.call` 不论重复与否、数量多少都回复失败且不关闭会话，与原版一致（macOS baseline 的 `tool.result.submit` 行；Rust 单测 `tool_calls_never_close_the_session`）。暂停后再次停止仍保持连接（A:278–290），不重复取消已停止的输入。
 
 ## Windows 官方互通：未验证
 

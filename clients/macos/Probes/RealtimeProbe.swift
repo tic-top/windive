@@ -198,6 +198,10 @@ enum RealtimeProbe {
     }
 
     static func run(_ peer: SkydiveRealtimePeer, speech: MacSpeechProbe? = nil) async throws {
+        if CommandLine.arguments.contains("--cadence-pattern") {
+            try await RealtimeCadenceProbe.run(peer)
+            return
+        }
         if let mode = CardTest.allCases.first(where: { CommandLine.arguments.contains("--\($0.rawValue)-pattern") }) {
             try await checkInspectionSession(peer, mode: mode)
             return

@@ -35,7 +35,12 @@
     }
    },
    "response": {
-    "ok": null,
+    "ok": {
+     "type": "tool.result.submit",
+     "call_id": "example",
+     "status": "failed",
+     "output": "Tool not declared by Skydive."
+    },
     "state": {
      "label": null,
      "windowIndex": null,

@@ -30,7 +30,7 @@ Mac 实现见[信令与媒体](../clients/macos/Transport/SkydiveRealtime.swift)
 
 同日在真实会话中发送 H.264 合成桌面和 `input.text.append`。官方先返回 `input.accepted`，再发 `computer.move` 和 `computer.click` 定位绿色矩形。客户端切换到只有蓝色矩形的新画面，并发 `computer.command.results`，其中成功回执包含 `command_id`、`status: "succeeded"` 和 `timestamp`。官方随后发出带更新帧 `input_video_capture_ntp_ms` 的移动和点击命令，定位到了蓝色矩形。`timestamp_ms` 曾触发 `Expected a valid computer-profile event.`。测试未执行系统鼠标动作或采集麦克风。[探针](../clients/macos/Probes/RealtimeProbe.swift)
 
-以下为 [Mac 客户端](../clients/macos/Transport/SkydiveRealtime.swift) 的默认请求结构，其中 `<SDP offer>` 由 WebRTC peer 生成。使用 `--latency-metrics` 时额外带 `session.frame_telemetry=true`。服务端是否返回逐帧用量取决于实际会话。
+以下为 [Mac 客户端](../clients/macos/Transport/SkydiveRealtime.swift) 的默认请求结构，其中 `<SDP offer>` 由 WebRTC peer 生成。使用 `--latency-metrics` 时额外带 `session.frame_telemetry=true`。原版在某个配置开关为真时把 `timing.sleep_mode` 设为 `"elapsed_credit"`，平时为 `"relative"`。服务端是否返回逐帧用量取决于实际会话。
 
 ```json
 {
@@ -68,7 +68,7 @@ Mac 实现见[信令与媒体](../clients/macos/Transport/SkydiveRealtime.swift)
 - `input.accepted` 按 `client_event_id` 关联文本，要求 `delivery=inference_transport`，验证可选 `submission_id`，仅最新输入的回执可更新工作状态。`computer.commands` 按 `batch_seq` 去重，跳号时停止。`begin/delta` 生成文字或笔迹预览，`ready` 执行，`cancelled` 撤回。接管会释放按键和拖动、拒绝旧帧，并在后续视频帧前发 `computer.input.nack`，不包含键入文字。
 - `timestamp` 和 `wait.timestamp` 使用单调时钟的相对秒数，`sleep.ms` 用毫秒。外部 H.264 编码器在 Annex B 中写入 `STIME v3` SEI，携带采集 NTP、提交与显示的相对微秒。`computer.inspect` 需要在三秒内精确匹配检查帧的 `input_video_capture_ntp_ms`。RTP 计时或相邻帧不能替代该确认。
 - `memory.update` 的完整或分块更新可刷新任务摘要，多任务按 `task_id` 更新。普通连接不附带旧历史或文件，附件请求只回复不可用。接收的附件按清单、长度和散列校验。用户明确选择且同账号同端点有有效检查点时才附加 `session.history` 和 `session.state_checkpoint`。远端续接和分页仅有离线验证。
-- 绘图支持本地标注、笔迹、独立画布和画布列表。正常完成的画布可从浮条重开，旧画布不接受下一会话的远端指令。`computer.confirm` 等待本次用户批准，撤回、超时或上下文失效都会停止后续操作。安全检查期间暂停后续出队，未获允许则终止。`tool.call` 按 `call_id` 去重，未声明的工具返回失败的 `tool.result.submit`，不调用外部工具。
+- 绘图支持本地标注、笔迹、独立画布和画布列表。正常完成的画布可从浮条重开，旧画布不接受下一会话的远端指令。`computer.confirm` 等待本次用户批准，撤回、超时或上下文失效都会停止后续操作。安全检查期间暂停后续出队，未获允许则终止。原版只读 `tool.call` 的 `call_id`，对每次调用都回复 `{"type":"tool.result.submit","call_id":…,"status":"failed","output":"Tool not declared by Skydive."}`，offer 里也没有工具声明。本实现回复相同内容，不去重、不设上限，也不调用外部工具。
 
 ## 接口来历与全双工
 

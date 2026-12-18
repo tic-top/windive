@@ -22,7 +22,7 @@
   {"request":{"op":"server","version":1,"generation":1,"event":{"type":"memory.attachment.chunk"}},"expect":{"effects":["observe","history","tasks"]}},
   {"request":{"op":"server","version":1,"generation":1,"event":{"type":"memory.history.request"}},"expect":{"effects":["observe","history","historyRequest"]}},
   {"request":{"op":"server","version":1,"generation":1,"event":{"type":"tool.call","call_id":"one"}},"expect":{"reply":{"type":"tool.result.submit","call_id":"one","status":"failed","output":"Tool not declared by Skydive."}}},
-  {"request":{"op":"server","version":1,"generation":1,"event":{"type":"tool.call","call_id":"one"}},"expect":{"reply":null}},
+  {"request":{"op":"server","version":1,"generation":1,"event":{"type":"tool.call","call_id":"one"}},"expect":{"reply":{"type":"tool.result.submit","call_id":"one","status":"failed","output":"Tool not declared by Skydive."}}},
   {"request":{"op":"server","version":1,"generation":1,"event":{"type":"session.closed"}},"expect":{"connection":"closing","effects":["preserve","observe","history","closed"]}},
   {"request":{"op":"server","version":1,"generation":1,"event":{"type":"session.closed"}},"expect":{"ignored":true,"effects":[]}},
   {"request":{"op":"disconnect","version":1,"generation":1},"expect":{"connection":"idle","working":false}},
