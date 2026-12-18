@@ -55,9 +55,10 @@ enum EffectExecutor {
         case .closed:
             let notice = UICore.closed(event["reason"] as? String)
             if notice == nil { runner.completeAnnotationsIfReady() }
-            session.finish(notice)
+            session.finish(notice, cause: .sessionClosed, reason: event["reason"] as? String)
         case .failure:
-            session.finish(state.serverFailure?.notice ?? UICore.text("notice.sessionError"))
+            session.finish(state.serverFailure?.notice ?? UICore.text("notice.sessionError"), cause: .serverFailure,
+                           serverFailure: state.serverFailure)
             view.canReconnectVoice = state.serverFailure?.reconnectVoice == true
         case .pause:
             session.peer?.setMicrophoneEnabled(session.application.control.microphone != 0)

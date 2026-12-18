@@ -117,7 +117,7 @@ sealed partial class Realtime
                 throw new InvalidDataException($"{state}: {action.Text} at {action.Bounds} after {previous.Text} at {previous.Bounds}");
             previous = action;
         }
-        foreach (var other in new Control[] { window.reconnect, window.copyError, window.dismissNotice })
+        foreach (var other in new Control[] { window.reconnect, window.sendDiagnostics, window.copyError, window.dismissNotice })
             if (!actions.Contains(other) && other.Visible) throw new InvalidDataException($"{state}: stray {other.Text}");
     }
 
@@ -236,11 +236,29 @@ sealed partial class Realtime
         if (window.reconnect.Visible || window.prompt.Text != "Synthetic draft")
             throw new InvalidDataException("Reconnect would discard the draft");
         window.prompt.Clear();
-        if (window.status.Text != "SD · service_unavailable · Try later" || window.retry || window.controller.Running)
+        if (window.status.Text != "会话异常结束：SD · service_unavailable · Try later" || window.retry || window.controller.Running)
             throw new InvalidDataException("Expected an explicit voice reconnect next to copy, not an automatic retry");
-        CheckNotice(window, "voice failure", window.reconnect, window.copyError, window.dismissNotice);
+        CheckNotice(window, "voice failure", window.reconnect, window.sendDiagnostics, window.copyError, window.dismissNotice);
+        var profile = DeviceProfile.Collect();
+        if (profile["platform"]?.GetValue<string>() != "windows" || profile["os"]?["build"] == null ||
+            profile["gpus"]!.AsArray().Count == 0 || profile["displays"]!.AsArray().Count == 0 || DeviceProfile.App()["install"] == null)
+            throw new InvalidDataException("Incomplete device profile");
+        window.controller.DiagnosticsEndpoint = new Uri("http://127.0.0.1:9/v1/reports");
+        window.sendDiagnostics.PerformClick();
+        if (window.status.Text != UICore.Text("diagnostics.sending") || window.sendDiagnostics.Visible)
+            throw new InvalidDataException("Diagnostics did not start sending");
+        var waiting = System.Diagnostics.Stopwatch.StartNew();
+        while (window.status.Text == UICore.Text("diagnostics.sending") && waiting.Elapsed < TimeSpan.FromSeconds(40))
+        {
+            Application.DoEvents();
+            Thread.Sleep(10);
+        }
+        if (window.status.Text != UICore.Text("diagnostics.failed.network")) throw new InvalidDataException($"Diagnostics: {window.status.Text}");
+        CheckNotice(window, "diagnostics retry", window.sendDiagnostics, window.dismissNotice);
+        Console.WriteLine($"PASS device profile ({profile["gpus"]!.AsArray().Count} GPU, {profile["displays"]!.AsArray().Count} display) and diagnostics retry offline");
         ((ISessionHost)window).SetStatus("Ready");
-        if (window.copyError.Visible || window.reconnect.Visible) throw new InvalidDataException("Stale error actions");
+        if (window.copyError.Visible || window.reconnect.Visible || window.sendDiagnostics.Visible)
+            throw new InvalidDataException("Stale error actions");
         window.displays.SelectedIndex = window.displays.Items.Count - 1;
         window.Restart(true);
         if (!window.retry || window.resumeHistory || !window.nextArgs.SequenceEqual(["--realtime", "--voice"]))

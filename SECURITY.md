@@ -10,6 +10,8 @@ Include the affected version or commit, platform, installation method, expected 
 
 Never attach credentials, cookies, authorization headers, signing keys, account identifiers or real session traces. `SKYDIVE_TRACE` can record task content and, on macOS, screen video. If a credential was exposed, revoke it with its provider before reporting.
 
+The **发送诊断** (Send diagnostics) button after an abnormal session end sends a report only when clicked. The shared core keeps an allowlist of fields and strips task text, typed input, window titles, user names in paths, device names and IDs, account identifiers and tokens before the report leaves the app. See [docs/diagnostics-report.md](docs/diagnostics-report.md). Report any way to get other data into it privately.
+
 ## Scope
 
 Please report issues in either desktop client, the shared Rust core, the local replay service, the experimental gateway, or the build and update tooling. Examples include:

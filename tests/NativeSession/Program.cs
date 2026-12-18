@@ -44,7 +44,7 @@ static async Task CheckVideoLogs(int width)
         {
             using var recorder = LatencyRecorder.ForVideoFailure(error, true, start, root.FullName)
                 ?? throw new Exception("Missing failure log without latency monitor");
-            recorder.Stopping(StopCause.SessionError, false, false, true, "private-name", error, null);
+            recorder.Stopping(LatencyRecorder.StopData(StopCause.SessionError, false, false, true, "private-name", error, null));
         }
         var path = Directory.GetFiles(root.FullName, "*.jsonl").Single();
         string[] lines;

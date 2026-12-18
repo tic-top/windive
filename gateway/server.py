@@ -13,6 +13,7 @@ from aiortc.codecs.h264 import H264Decoder
 from aiortc.mediastreams import MediaStreamError
 from av import VideoFrame
 
+import sglang_session
 import terra
 import voice
 
@@ -40,6 +41,7 @@ class Frame:
     video: VideoFrame
     received: float
     stamp: int
+    view_info: object = None
 
     @property
     def size(self):
@@ -78,6 +80,19 @@ class Session:
         self.speech = None
         self.ignore_speech = False
         self.finished = False
+        self.started_at = time.monotonic()
+        self.rtt_s = 0.0
+        self.held_modifiers = []
+        self.pending_user_text = ""
+        self.pending_speech_text = ""
+        self.pending_receipt = ""
+        self.pending_nack = ""
+        self.inspect_base_size = None
+        self.stream = (
+            sglang_session.SglangStreamSession(http, platform)
+            if os.getenv("SD_BACKEND", "chat").lower() == "sglang"
+            else None
+        )
 
     def spawn(self, coroutine):
         job = asyncio.create_task(coroutine)
@@ -91,6 +106,8 @@ class Session:
         for job in jobs:
             job.cancel()
         await asyncio.gather(*jobs, return_exceptions=True)
+        if self.stream:
+            await self.stream.close()
         await self.peer.close()
 
     def send(self, kind, **fields):
@@ -107,9 +124,13 @@ class Session:
         self.finished = True
         self.send("error", error={"code": "gateway_error", "message": message})
 
-    def submit(self, text, final=True):
+    def submit(self, text, final=True, source="text"):
         self.interrupt()
         self.task = text
+        if source == "speech":
+            self.pending_speech_text = text
+        else:
+            self.pending_user_text = text
         self.confirmed.clear()
         if final:
             self.confirmed.set()
@@ -122,7 +143,7 @@ class Session:
             self.ignore_speech = not final
             return
         if text and text != self.speech:
-            self.submit(text, final)
+            self.submit(text, final, source="speech")
         elif final and text:
             self.confirmed.set()
         elif final and self.speech:
@@ -144,11 +165,18 @@ class Session:
                 self.speech = None
                 self.submit(text)
             elif kind == "computer.command.results":
+                statuses = []
                 for result in event["results"]:
+                    statuses.append(f"{result['command_id'][:8]}:{result['status']}")
                     if result["command_id"] in self.pending:
                         self.pending.remove(result["command_id"])
                         if result["status"] != "succeeded":
                             self.interrupt()
+                if statuses:
+                    self.pending_receipt = ", ".join(statuses)
+                modifiers = event.get("held_modifiers")
+                if isinstance(modifiers, list):
+                    self.held_modifiers = [m for m in modifiers if isinstance(m, str)]
                 if not self.pending:
                     self.acked.set()
             elif kind in ("computer.input.nack", "session.close"):
@@ -156,7 +184,12 @@ class Session:
                 self.ignore_speech |= self.speech is not None
                 self.speech = None
                 self.pending.clear()
+                self.inspect_base_size = None
                 self.acked.set()
+                if kind == "computer.input.nack":
+                    nack_kind = event.get("kind", "all")
+                    since = event.get("since")
+                    self.pending_nack = f"kind={nack_kind}, since={since}" if since is not None else f"kind={nack_kind}"
                 if kind == "session.close":
                     self.finished = True
                     self.send("session.closed")
@@ -174,7 +207,15 @@ class Session:
                 if track.kind == "video":
                     stamp = capture_stamp(video)
                     if stamp and (not self.latest or stamp > self.latest.stamp):
-                        self.latest = Frame(video, time.monotonic(), stamp)
+                        view_info = sglang_session.parse_view_sei(video)
+                        frame = Frame(video, time.monotonic(), stamp, view_info)
+                        self.latest = frame
+                        if self.inspect_base_size and (
+                            frame.size[0] > self.inspect_base_size[0]
+                            and frame.size[1] > self.inspect_base_size[1]
+                        ):
+                            self.inspect_base_size = None
+                            self.send("computer.inspect.started", input_video_capture_ntp_ms=frame.stamp)
         except MediaStreamError:
             return
         except Exception as error:
@@ -221,8 +262,33 @@ class Session:
             for step in range(24):
                 await asyncio.wait_for(self.acked.wait(), 12)
                 frame = await self.select(previous, boundary)
-                context = dict(platform=self.platform, task=self.task, previous_actions=self.history[-8:])
-                action = await terra.decide(self.http, frame.video.to_image(), context)
+                if self.stream:
+                    is_inspect = bool(previous and frame.size[0] > previous.size[0] and frame.size[1] > previous.size[1])
+                    turn = sglang_session.TurnInput(
+                        monotonic_s=time.monotonic() - self.started_at,
+                        frame_time_s=frame.received - self.started_at,
+                        rtt_s=self.rtt_s,
+                        held_modifiers=list(self.held_modifiers),
+                        confirmed_commands=[a.get("type", "") for a in self.history[-6:]],
+                        image=frame.video.to_image(),
+                        image_size=frame.size,
+                        capture_ntp_ms=frame.stamp,
+                        user_text=self.pending_user_text,
+                        speech_text=self.pending_speech_text,
+                        receipt_summary=self.pending_receipt,
+                        nack_summary=self.pending_nack,
+                        view_info=frame.view_info,
+                        is_inspect=is_inspect,
+                    )
+                    self.pending_user_text = ""
+                    self.pending_speech_text = ""
+                    self.pending_receipt = ""
+                    self.pending_nack = ""
+                    action, elapsed = await self.stream.step(turn, self.task)
+                    self.rtt_s = elapsed
+                else:
+                    context = dict(platform=self.platform, task=self.task, previous_actions=self.history[-8:])
+                    action = await terra.decide(self.http, frame.video.to_image(), context)
                 await asyncio.wait_for(self.confirmed.wait(), 35)
                 commands = terra.commands(action, frame.size)
                 logging.info("step %d: %s", step + 1, action["type"])
@@ -236,6 +302,8 @@ class Session:
                     if previous and difference(previous, frame) <= 0.001 and self.history[-1:] == [action]:
                         self.fail("Repeated action on an unchanged screen")
                         return
+                    if action["type"] == "inspect":
+                        self.inspect_base_size = frame.size
                     self.dispatch(commands, frame.stamp)
                     if action["type"] == "finish":
                         return
