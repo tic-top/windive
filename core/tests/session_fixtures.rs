@@ -12,6 +12,9 @@ use std::path::Path;
 
 use SkydiveCore::ffi::skydive_string_free;
 use SkydiveCore::ffi_application::{skydive_application_call, skydive_application_free, skydive_application_new};
+use SkydiveCore::ffi_diagnostics::{
+    SkydiveDiagnostics, skydive_diagnostics_call, skydive_diagnostics_free, skydive_diagnostics_new,
+};
 use SkydiveCore::ffi_session::{
     SkydiveNack, SkydiveSession, skydive_nack_call, skydive_nack_free, skydive_nack_new, skydive_session_call,
     skydive_session_free, skydive_session_new,
@@ -79,6 +82,7 @@ fn replay(kind: &str) -> usize {
     for (name, fixture) in files(kind) {
         let mut sessions: HashMap<String, *mut SkydiveSession> = HashMap::new();
         let mut nacks: HashMap<String, *mut SkydiveNack> = HashMap::new();
+        let mut diagnostics: HashMap<String, *mut SkydiveDiagnostics> = HashMap::new();
         for (index, step) in fixture["steps"].as_array().unwrap().iter().enumerate() {
             let handle = step["handle"].as_str();
             let request = &step["request"];
@@ -87,6 +91,11 @@ fn replay(kind: &str) -> usize {
                     *sessions.entry(h.into()).or_insert_with(|| skydive_session_new())
                 });
                 invoke(request, |text| unsafe { skydive_session_call(handle, text) })
+            } else if kind == "diagnostics" {
+                let handle = handle.map_or(std::ptr::null_mut(), |h| {
+                    *diagnostics.entry(h.into()).or_insert_with(|| skydive_diagnostics_new())
+                });
+                invoke(request, |text| unsafe { skydive_diagnostics_call(handle, text) })
             } else {
                 let handle = handle
                     .map_or(std::ptr::null_mut(), |h| *nacks.entry(h.into()).or_insert_with(|| skydive_nack_new()));
@@ -110,6 +119,7 @@ fn replay(kind: &str) -> usize {
         }
         sessions.into_values().for_each(|h| unsafe { skydive_session_free(h) });
         nacks.into_values().for_each(|h| unsafe { skydive_nack_free(h) });
+        diagnostics.into_values().for_each(|h| unsafe { skydive_diagnostics_free(h) });
     }
     calls
 }
@@ -117,6 +127,11 @@ fn replay(kind: &str) -> usize {
 #[test]
 fn session_fixtures() {
     assert!(replay("session") > 50);
+}
+
+#[test]
+fn diagnostics_fixtures() {
+    assert!(replay("diagnostics") > 50);
 }
 
 #[test]

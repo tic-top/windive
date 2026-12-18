@@ -7,6 +7,7 @@ extension RealtimeProbe {
         print("PASS \(try ApplicationCore.probeFixtures()) application fixture calls")
         print("PASS \(try UICore.probeFixtures()) UI flow and copy fixture calls")
         try RealtimeSessionInfo.probe()
+        try await SessionDiagnostics.probe()
         try RealtimeNack.probe()
         try CommandCore.probe()
         try SessionProbe.probeControl()

@@ -1,0 +1,176 @@
+{
+ "name": "macOS report and pattern redaction",
+ "source": "clients/macos/Session/SessionController.swift finish paths; redaction rules in core/README.md",
+ "steps": [
+  {
+   "handle": "m",
+   "request": {
+    "op": "record",
+    "line": "{\"kind\":\"start\",\"elapsedMs\":0,\"data\":{\"synthetic\":false,\"voice\":false}}"
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "m",
+   "request": {
+    "op": "record",
+    "line": "{\"kind\":\"action\",\"elapsedMs\":800,\"data\":{\"action\":\"review\",\"executeMs\":5.25}}"
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "m",
+   "request": {
+    "op": "record",
+    "line": "{\"kind\":\"stop\",\"elapsedMs\":900,\"data\":{\"source\":\"SessionError\",\"success\":false,\"interrupted\":false,\"voice\":false,\"errorType\":\"OpenSkydiveError\"}}"
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "m",
+   "request": {
+    "op": "outcome",
+    "message": "Capture failed: /Users/alice/Library/Caches/x token=abcdef0123456789abcdef0123 https://example.com/cb?code=XYZ Bearer abc.def eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.sig 123e4567-e89b-12d3-a456-426614174000 sk-abcdefgh12345678 ApplicationSupportDirectoryUnavailable"
+   },
+   "response": {
+    "ok": {
+     "abnormal": true,
+     "notice": "会话异常结束：Capture failed: /Users/alice/Library/Caches/x token=abcdef0123456789abcdef0123 https://example.com/cb?code=XYZ Bearer abc.def eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.sig 123e4567-e89b-12d3-a456-426614174000 sk-abcdefgh12345678 ApplicationSupportDirectoryUnavailable"
+    }
+   }
+  },
+  {
+   "handle": "m",
+   "request": {
+    "op": "report",
+    "createdMs": 1766000000001,
+    "device": {
+     "platform": "macos",
+     "hostName": "Alice's MacBook Pro",
+     "os": {
+      "version": "15.5",
+      "build": "24F74"
+     },
+     "cpu": {
+      "arch": "arm64",
+      "cores": 12,
+      "model": "Apple M3 Pro"
+     },
+     "memoryBytes": 38654705664,
+     "gpus": [
+      {
+       "name": "Apple M3 Pro"
+      }
+     ],
+     "displays": [
+      {
+       "width": 3024,
+       "height": 1964,
+       "refreshHz": 120,
+       "scale": 2,
+       "primary": true
+      }
+     ]
+    },
+    "app": {
+     "version": "0.2.8",
+     "install": "sideloaded"
+    }
+   },
+   "response": {
+    "ok": {
+     "body": "{\"abnormal\":true,\"app\":{\"install\":\"unknown\",\"version\":\"0.2.8\"},\"createdMs\":1766000000001,\"device\":{\"cpu\":{\"arch\":\"arm64\",\"cores\":12,\"model\":\"Apple M3 Pro\"},\"displays\":[{\"height\":1964,\"primary\":true,\"refreshHz\":120,\"scale\":2,\"width\":3024}],\"gpus\":[{\"name\":\"Apple M3 Pro\"}],\"memoryBytes\":38654705664,\"os\":{\"build\":\"24F74\",\"version\":\"15.5\"},\"platform\":\"macos\"},\"error\":\"Capture failed: /Users/~/Library/Caches/x <token> https://example.com/cb Bearer <token> <token> <id> <token> ApplicationSupportDirectoryUnavailable\",\"omitted\":0,\"records\":[{\"data\":{\"synthetic\":false,\"voice\":false},\"elapsedMs\":0,\"kind\":\"start\"},{\"data\":{\"action\":\"review\",\"executeMs\":5.25},\"elapsedMs\":800,\"kind\":\"action\"},{\"data\":{\"errorType\":\"OpenSkydiveError\",\"interrupted\":false,\"source\":\"SessionError\",\"success\":false,\"voice\":false},\"elapsedMs\":900,\"kind\":\"stop\"}],\"rejected\":0,\"schema\":1,\"truncated\":false}"
+    }
+   }
+  },
+  {
+   "handle": "server",
+   "request": {
+    "op": "record",
+    "line": "{\"kind\":\"stop\",\"elapsedMs\":1,\"data\":{\"source\":\"ServerFailure\",\"success\":false,\"interrupted\":false,\"serverCode\":\"rate_limit\"}}"
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "server",
+   "request": {
+    "op": "outcome",
+    "message": "SD · rate_limit · 请帮我订去巴黎的机票 张三"
+   },
+   "response": {
+    "ok": {
+     "abnormal": true,
+     "notice": "会话异常结束：SD · rate_limit · 请帮我订去巴黎的机票 张三"
+    }
+   }
+  },
+  {
+   "handle": "server",
+   "request": {
+    "op": "report",
+    "createdMs": 2,
+    "private": [
+     "张三"
+    ]
+   },
+   "response": {
+    "ok": {
+     "body": "{\"abnormal\":true,\"app\":{},\"createdMs\":2,\"device\":{},\"error\":null,\"omitted\":0,\"records\":[{\"data\":{\"interrupted\":false,\"serverCode\":\"rate_limit\",\"source\":\"ServerFailure\",\"success\":false},\"elapsedMs\":1,\"kind\":\"stop\"}],\"rejected\":0,\"schema\":1,\"truncated\":false}"
+    }
+   }
+  },
+  {
+   "handle": "prompt",
+   "request": {
+    "op": "record",
+    "line": "{\"kind\":\"stop\",\"elapsedMs\":1,\"data\":{\"source\":\"PeerFailure\",\"success\":false,\"interrupted\":false}}"
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "prompt",
+   "request": {
+    "op": "outcome",
+    "message": "连接失败：张三 /Users/张三/x 请帮我订去巴黎的机票，李 ab alice@example.com https://example.com/cb?code=abc123"
+   },
+   "response": {
+    "ok": {
+     "abnormal": true,
+     "notice": "会话异常结束：连接失败：张三 /Users/张三/x 请帮我订去巴黎的机票，李 ab alice@example.com https://example.com/cb?code=abc123"
+    }
+   }
+  },
+  {
+   "handle": "prompt",
+   "request": {
+    "op": "report",
+    "createdMs": 2,
+    "private": [
+     "张三",
+     "请帮我订去巴黎的机票",
+     "李",
+     "ab",
+     "请帮我",
+     "users",
+     "com",
+     "https"
+    ]
+   },
+   "response": {
+    "ok": {
+     "body": "{\"abnormal\":true,\"app\":{},\"createdMs\":2,\"device\":{},\"error\":\"连接失败：<redacted> /<redacted>/~/x <redacted>，李 ab <email> <redacted>://example.<redacted>/cb\",\"omitted\":0,\"records\":[{\"data\":{\"interrupted\":false,\"source\":\"PeerFailure\",\"success\":false},\"elapsedMs\":1,\"kind\":\"stop\"}],\"rejected\":0,\"schema\":1,\"truncated\":false}"
+    }
+   }
+  }
+ ]
+}

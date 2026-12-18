@@ -1,0 +1,164 @@
+{
+ "name": "Upload endpoint and replies",
+ "source": "diagnostics endpoint contract: POST /v1/reports; 201 {\"id\"}, 413, 415, 422, 429 and 503 with Retry-After",
+ "steps": [
+  {
+   "handle": null,
+   "request": {
+    "op": "endpoint"
+   },
+   "response": {
+    "ok": "https://openskydive-diagnostics.openskydive.workers.dev/v1/reports"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "response",
+    "status": 201,
+    "body": "{\"id\":\"r_8Fq2-x\"}"
+   },
+   "response": {
+    "ok": {
+     "id": "r_8Fq2-x",
+     "notice": "已发送，编号 r_8Fq2-x"
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "response",
+    "status": 201,
+    "body": "{}"
+   },
+   "response": {
+    "error": "uploadFailed",
+    "reason": "invalidReply",
+    "retry": true,
+    "notice": "诊断发送失败：服务器回复无效，可重试。"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "response",
+    "status": 201,
+    "body": "{\"id\":\"../x\"}"
+   },
+   "response": {
+    "error": "uploadFailed",
+    "reason": "invalidReply",
+    "retry": true,
+    "notice": "诊断发送失败：服务器回复无效，可重试。"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "response",
+    "status": 500,
+    "body": "oops"
+   },
+   "response": {
+    "error": "uploadFailed",
+    "reason": "status",
+    "retry": true,
+    "notice": "诊断发送失败：服务器返回 500，可重试。"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "response",
+    "status": 413,
+    "body": null
+   },
+   "response": {
+    "error": "uploadFailed",
+    "reason": "tooLarge",
+    "retry": false,
+    "notice": "诊断发送失败：报告超过大小上限。"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "response",
+    "status": 415,
+    "body": "{}"
+   },
+   "response": {
+    "error": "uploadFailed",
+    "reason": "unsupportedType",
+    "retry": false,
+    "notice": "诊断发送失败：服务器不接受这个版本的报告，请更新应用。"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "response",
+    "status": 422,
+    "body": "{}"
+   },
+   "response": {
+    "error": "uploadFailed",
+    "reason": "unsupportedSchema",
+    "retry": false,
+    "notice": "诊断发送失败：服务器不接受这个版本的报告，请更新应用。"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "response",
+    "status": 429
+   },
+   "response": {
+    "error": "uploadFailed",
+    "reason": "rateLimited",
+    "retry": true,
+    "notice": "诊断发送失败：发送过于频繁，请一分钟后重试。"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "response",
+    "status": 503,
+    "body": "{}"
+   },
+   "response": {
+    "error": "uploadFailed",
+    "reason": "quotaExhausted",
+    "retry": true,
+    "notice": "诊断发送失败：今天的接收额度已用完，请稍后重试。"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "response",
+    "status": null
+   },
+   "response": {
+    "error": "uploadFailed",
+    "reason": "network",
+    "retry": true,
+    "notice": "诊断发送失败：无法连接服务器，可重试。"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "record",
+    "line": "{}"
+   },
+   "response": {
+    "error": "badRequest",
+    "message": "unknown stateless op \"record\""
+   }
+  }
+ ]
+}

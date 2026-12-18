@@ -21,7 +21,7 @@ interface ISessionHost
     int SelectedDisplay { get; }
     void DisplaySelected(int index);
     /// `copy`: an error worth copying whole (an exception or a server failure's detail): the bubble offers Copy error.
-    void SetStatus(string text, bool isError = false, bool reconnectVoice = false, bool copy = false);
+    void SetStatus(string text, bool isError = false, bool reconnectVoice = false, bool copy = false, bool diagnostics = false);
     void RefreshComposer();
     void RefreshSharing();
     void Collapse();

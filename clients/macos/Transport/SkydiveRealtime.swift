@@ -147,7 +147,23 @@ final class SkydiveRealtimePeer: NSObject {
         _ = try SkydiveRealtimePeer().makeFactory(syntheticDevice: device)
     }
 
+    private static let fieldTrials =
+        "WebRTC-ForceDtls13/Enabled/" +
+        "WebRTC-Sctp-Snap/Enabled/" +
+        "WebRTC-IceHandshakeDtls/Enabled/" +
+        "WebRTC-ProbingScreenshareBwe/2.0,2875,80,40,-60,3/" +
+        "WebRTC-Pacer-PadInSilence/Enabled/" +
+        "WebRTC-Bwe-ProbingBehavior/min_packet_size:0/"
+    private static var configuredFieldTrials = false
+
+    private static func ensureFieldTrials() {
+        guard !configuredFieldTrials else { return }
+        configuredFieldTrials = true
+        LKRTCPeerConnectionFactory.configureFieldTrials(fieldTrials)
+    }
+
     private func makeFactory(syntheticDevice: LKRTCAudioDevice?) throws -> LKRTCPeerConnectionFactory {
+        Self.ensureFieldTrials()
         guard let syntheticDevice else {
             return LKRTCPeerConnectionFactory(encoderFactory: screenEncoders, decoderFactory: LKRTCDefaultVideoDecoderFactory())
         }

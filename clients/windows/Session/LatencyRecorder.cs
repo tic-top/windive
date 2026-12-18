@@ -15,9 +15,12 @@ internal sealed class LatencyRecorder : IDisposable
     bool closed;
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    internal LatencyRecorder(NativePeer peer, bool synthetic, ISessionHost host)
+    readonly SessionDiagnostics? diagnostics;
+
+    internal LatencyRecorder(NativePeer peer, bool synthetic, ISessionHost host, SessionDiagnostics diagnostics)
         : this(synthetic, Stopwatch.GetTimestamp(), false, null)
     {
+        this.diagnostics = diagnostics;
         Metrics.Attach(peer.Connection);
         peer.KeyFrameRequested += Metrics.Keyframe;
         if (!synthetic) display = host.OpenLatencyDisplay();
@@ -98,20 +101,22 @@ internal sealed class LatencyRecorder : IDisposable
 
     long? stoppedAt;
 
-    internal void Stopping(StopCause source, bool success, bool interrupted, bool voice, string? reason, Exception? error,
-        ApplicationCore.ServerFailure? serverFailure)
+    internal void Stopping(object data)
     {
         if (stoppedAt != null) return;
         stoppedAt = Stopwatch.GetTimestamp();
-        Record("stop", new
+        Record("stop", data);
+    }
+
+    internal static object StopData(StopCause source, bool success, bool interrupted, bool voice, string? reason, Exception? error,
+        ApplicationCore.ServerFailure? serverFailure) => new
         {
             source = source.ToString(), success, interrupted, voice,
             reason = WindowsLatency.CloseReason(reason), errorType = error?.GetType().Name,
             video = NativeVideo.Failure.From(error),
             serverCode = serverFailure?.LogCode, serverType = serverFailure?.LogType,
             reconnectVoice = serverFailure?.ReconnectVoice
-        });
-    }
+        };
 
     void Sample(bool final)
     {
@@ -122,8 +127,10 @@ internal sealed class LatencyRecorder : IDisposable
             foreach (string reason in skipped.Keys)
                 if (skipped.TryRemove(reason, out int count)) counts[reason] = count;
             Record("framesSkipped", counts);
+            diagnostics?.Record("framesSkipped", counts);
         }
         Record(final ? "end" : "sample", sample);
+        diagnostics?.Record(final ? "end" : "sample", sample);
         display?.Render(sample, failed, dropped, pausedBy);
     }
 
