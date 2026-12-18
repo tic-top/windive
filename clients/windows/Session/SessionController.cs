@@ -15,7 +15,7 @@ sealed partial class SessionController : IDisposable
     readonly CancellationTokenSource shutdown = new();
     readonly TaskCompletionSource verified = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly Stopwatch clock = new();
-    readonly bool pattern, loopback, stats, steady;
+    readonly bool pattern, loopback, stats, steady, tailRtc;
     Size frame;
     readonly DisplaySelection display;
     bool editorFocused, exitOnStop, audioReady;
@@ -59,7 +59,7 @@ sealed partial class SessionController : IDisposable
     internal static Task<string> LoginApplication() => Task.Run(() => CodexCLIExecutableLocator.Locate().Application);
     ChatGPTSession? credentials;
     NativeCommands? commands;
-    NativePeer? peer;
+    IRealtimePeer? peer;
     string? session;
     volatile bool blue;
     bool ready, taskSent, running;
@@ -119,6 +119,9 @@ sealed partial class SessionController : IDisposable
         annotations.CanvasesChanged += host.RefreshComposer;
         effects = new EffectExecutor(this, host);
         Runner = new CommandRunner(this, host);
+        tailRtc = Environment.GetCommandLineArgs().Contains("--tailrtc") || args.Contains("--tailrtc") ||
+            File.Exists(Path.Combine(AppContext.BaseDirectory, "Windive-RTC.cmd"));
+        if (tailRtc) args = args.Where(arg => arg != "--tailrtc").ToArray();
         stats = args.Length >= 2 && args[0] == "--rtc-loopback" && args.Contains("--stats") &&
             !args.Except(["--rtc-loopback", "--stats", "--steady"]).Any();
         steady = stats && args.Contains("--steady");
@@ -614,7 +617,9 @@ sealed partial class SessionController : IDisposable
             clock.Start();
             watch.Start();
             using var audio = new NativeAudio();
-            using var connection = new NativePeer(loopback, !pattern && voice);
+            await using IRealtimePeer connection = tailRtc
+                ? new TailRtcPeer(loopback || endpoint?.IsLoopback == true, sendAudio: !pattern && voice)
+                : new NativePeer(loopback, !pattern && voice);
             if (MeasureLatency)
             {
                 latency = new LatencyRecorder(connection, pattern, host);
@@ -657,13 +662,13 @@ sealed partial class SessionController : IDisposable
             var token = shutdown.Token;
             await connection.StartAsync(test == null ? Signal : test.AnswerAsync, token).WaitAsync(token);
             token.ThrowIfCancellationRequested();
+            await verified.Task.WaitAsync(TimeSpan.FromSeconds(12), token);
+            token.ThrowIfCancellationRequested();
             if (voice && !pattern)
             {
                 audioReady = true;
                 connection.SetMicrophoneEnabled(Control.Microphone != 0);
             }
-            await verified.Task.WaitAsync(TimeSpan.FromSeconds(12), token);
-            token.ThrowIfCancellationRequested();
             videoStarted = Stopwatch.GetTimestamp();
             try
             {
@@ -693,7 +698,7 @@ sealed partial class SessionController : IDisposable
         }
     }
 
-    async Task Stream(NativePeer connection, CancellationToken token)
+    async Task Stream(IRealtimePeer connection, CancellationToken token)
     {
         while (!token.IsCancellationRequested)
         {

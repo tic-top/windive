@@ -26,12 +26,25 @@ enum ProbeLauncher {
             }
             return true
         }
+        if CommandLine.arguments.contains("--tailrtc-audio-probe") {
+            Task {
+                do {
+                    try await MacSpeechProbe.checkTailRtc(video: CommandLine.arguments.contains("--test-pattern"))
+                    exit(EXIT_SUCCESS)
+                } catch {
+                    print("Windive RTC voice probe failed: \(error.localizedDescription)")
+                    exit(EXIT_FAILURE)
+                }
+            }
+            return true
+        }
         if CommandLine.arguments.contains("--voice-probe") {
             do {
                 try SyntheticAudioDevice.probe()
                 let speech = try MacSpeechProbe()
                 try SkydiveRealtimePeer.checkSyntheticDevice(speech.device)
-                print("PASS synthetic PCM, input device and WebRTC factory")
+                print(SkydiveRealtimePeer.unified ? "PASS synthetic PCM, resampling, mute and resume" :
+                    "PASS synthetic PCM, input device and WebRTC factory")
                 exit(EXIT_SUCCESS)
             } catch {
                 print("Voice probe failed: \(error.localizedDescription)")

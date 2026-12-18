@@ -1,8 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 
-if [[ $# -ne 3 || ! $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! $2 =~ ^[1-9][0-9]*$ || -z $3 || -e $3 ]]; then
-    echo "Usage: $0 <version x.y.z> <positive build number> <new output directory>" >&2
+if [[ $# -ne 3 || ! $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]*)?$ || ! $2 =~ ^[1-9][0-9]*$ || -z $3 || -e $3 ]]; then
+    echo "Usage: $0 <version x.y.z[-beta.N]> <positive build number> <new output directory>" >&2
+    exit 2
+fi
+if [[ $1 == *-beta.* && -z ${WINDIVE_MAC_IDENTITY:-} ]]; then
+    echo 'Preview packaging requires a Developer ID signing identity.' >&2
     exit 2
 fi
 if [[ -n ${WINDIVE_MAC_IDENTITY:-}${WINDIVE_NOTARY_PROFILE:-}${WINDIVE_NOTARY_KEY_CONFIG:-} ]]; then
@@ -32,15 +36,22 @@ output="$(cd "$(dirname "$3")" && pwd)/$(basename "$3")"
 cd "$(dirname "$0")/.."
 work=$(mktemp -d "$(dirname "$output")/.windive.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-WINDIVE_VERSION=$version WINDIVE_BUILD=$build WINDIVE_MAC_OUTPUT="$work" ./build.sh
+WINDIVE_VERSION=${version%%-*} WINDIVE_BUILD=$build WINDIVE_MAC_OUTPUT="$work" ./build.sh
 assets="$work/assets"
 mkdir "$assets"
-dmg=Windive-macos-universal.dmg
+app="$work/OpenSkydive.app"
+base=Windive-macos-universal
+if [[ $version == *-beta.* ]]; then
+    base=Windive-RTC-macos-universal
+    mv "$app" "$work/Windive RTC.app"
+    app="$work/Windive RTC.app"
+    bash tools/release-beta-mac.sh "$app" "$version"
+fi
+dmg="$base.dmg"
 if [[ -n ${WINDIVE_MAC_IDENTITY:-} ]]; then
-    app="$work/OpenSkydive.app"
     codesign --verify --deep --strict -R='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$app"
     mkdir "$work/disk"
-    ditto "$app" "$work/disk/OpenSkydive.app"
+    ditto "$app" "$work/disk/${app##*/}"
     ln -s /Applications "$work/disk/Applications"
     hdiutil create -volname "Windive $version" -format UDZO -srcfolder "$work/disk" "$work/$dmg"
     codesign --force --timestamp --sign "$WINDIVE_MAC_IDENTITY" "$work/$dmg"
@@ -62,7 +73,7 @@ if [[ -n ${WINDIVE_MAC_IDENTITY:-} ]]; then
     syspolicy_check distribution "$app"
     spctl --assess --type execute "$app"
 fi
-ditto -c -k --sequesterRsrc --keepParent "$work/OpenSkydive.app" "$assets/Windive-macos-universal.zip"
+ditto -c -k --sequesterRsrc --keepParent "$app" "$assets/$base.zip"
 if [[ -n ${WINDIVE_MAC_IDENTITY:-} ]]; then
     mv "$work/$dmg" "$assets/"
 fi

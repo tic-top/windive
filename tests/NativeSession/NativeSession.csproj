@@ -11,7 +11,7 @@
     <Compile Include="../../clients/windows/Session/ISessionHost.cs;../../clients/windows/Session/WindowsLatency.cs;../../clients/windows/Session/Latency*.cs;../../clients/windows/Session/RealtimeSessionInfo.cs" />
     <Compile Include="../../clients/windows/Capture/RealtimeInspection.cs;../../clients/windows/Capture/NativeVideo.cs" />
     <Compile Include="../../clients/windows/Core/DisplayCore.cs" />
-    <Compile Include="../../clients/windows/Transport/NativePeer.cs;../../clients/windows/Transport/NativeAudio*.cs" />
+    <Compile Include="../../clients/windows/Transport/NativePeer.cs;../../clients/windows/Transport/TailRtcPeer.cs;../../clients/windows/Transport/NativeAudio*.cs" />
     <Compile Include="../../clients/windows/Input/NativeCommands*.cs" />
     <Compile Include="../../clients/windows/Probes/NativeDecoder.cs;../../clients/windows/Probes/NativeTest.cs" />
   </ItemGroup>

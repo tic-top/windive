@@ -15,10 +15,10 @@ internal sealed class LatencyRecorder : IDisposable
     bool closed;
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    internal LatencyRecorder(NativePeer peer, bool synthetic, ISessionHost host)
+    internal LatencyRecorder(IRealtimePeer peer, bool synthetic, ISessionHost host)
         : this(synthetic, Stopwatch.GetTimestamp(), false, null)
     {
-        Metrics.Attach(peer.Connection);
+        if (peer is NativePeer native) Metrics.Attach(native.Connection);
         peer.KeyFrameRequested += Metrics.Keyframe;
         if (!synthetic) display = host.OpenLatencyDisplay();
         timer = host.CreateTimer(1000, () => Sample(false));

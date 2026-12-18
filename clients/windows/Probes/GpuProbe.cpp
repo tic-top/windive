@@ -30,6 +30,7 @@
 #include <map>
 #include <vector>
 #include "../Capture/CaptureClock.h"
+#include "../third_party/tailremote/GraphicsCapture.h"
 
 #pragma comment(lib,"d3d11.lib")
 #pragma comment(lib,"dxgi.lib")
@@ -86,12 +87,48 @@ struct Slot {
     BYTE viewPayload[10]{}; // SVIEW v1 payload of a composed frame, zero otherwise
 };
 
+using WgcCapture = tv::CapturePool<capture::Direct3D11CaptureFramePool, capture::GraphicsCaptureSession>;
+
+bool usesVideoProcessor(ID3D11Device* device) {
+    return (device->GetCreationFlags() & D3D11_CREATE_DEVICE_VIDEO_SUPPORT) != 0;
+}
+
+direct::Direct3D11::IDirect3DDevice wrapCaptureDevice(ID3D11Device* device) {
+    ComPtr<IDXGIDevice> dxgi;
+    HR(device->QueryInterface(IID_PPV_ARGS(&dxgi)));
+    winrt::com_ptr<IInspectable> wrapped;
+    HR(CreateDirect3D11DeviceFromDXGIDevice(dxgi.Get(), wrapped.put()));
+    return wrapped.as<direct::Direct3D11::IDirect3DDevice>();
+}
+
+void startCapture(WgcCapture& frames, const direct::Direct3D11::IDirect3DDevice& device,
+                  const capture::GraphicsCaptureItem& item, bool cursor) {
+    frames.start(item, cursor, [&](int depth) {
+        return capture::Direct3D11CaptureFramePool::CreateFreeThreaded(
+            device, direct::DirectXPixelFormat::B8G8R8A8UIntNormalized, depth, item.Size());
+    });
+}
+
+void copyCapture(const capture::Direct3D11CaptureFrame& frame, ID3D11DeviceContext* context,
+                 ID3D11Texture2D* destination, UINT expectedWidth, UINT expectedHeight) {
+    auto access = frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
+    ComPtr<ID3D11Texture2D> image;
+    HR(access->GetInterface(IID_PPV_ARGS(&image)));
+    D3D11_TEXTURE2D_DESC desc{};
+    image->GetDesc(&desc);
+    if (desc.Width != expectedWidth || desc.Height != expectedHeight || desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM) {
+        std::fprintf(stderr, "videoSite=textureSize line=%d expectedWidth=%u expectedHeight=%u actualWidth=%u actualHeight=%u expectedFormat=%d format=%d\n",
+                     __LINE__, expectedWidth, expectedHeight, desc.Width, desc.Height, int(DXGI_FORMAT_B8G8R8A8_UNORM), int(desc.Format));
+        throw E_INVALIDARG;
+    }
+    context->CopyResource(destination, image.Get());
+}
+
 struct Source {
     bool card = false, blue = false;
     HWND window = nullptr;
     capture::GraphicsCaptureItem item{nullptr};
-    capture::Direct3D11CaptureFramePool pool{nullptr};
-    capture::GraphicsCaptureSession session{nullptr};
+    WgcCapture frames{3};
     direct::Direct3D11::IDirect3DDevice captureDevice{nullptr};
     ComPtr<ID2D1RenderTarget> target;
     ComPtr<ID2D1SolidColorBrush> brush;
@@ -123,6 +160,7 @@ struct Source {
         desc.Height = sourceHeight;
         desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+        if (!usesVideoProcessor(device)) desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
         HR(device->CreateTexture2D(&desc, nullptr, &input));
         if (useWindow) {
             window = CreateWindowExW(WS_EX_APPWINDOW, L"STATIC", L"OpenSkydive synthetic GPU probe",
@@ -139,12 +177,8 @@ struct Source {
         }
         if (item) {
             if (!QueryPerformanceFrequency(&frequency)) videoFailure(E_FAIL, "clockFrequency", __LINE__);
-            ComPtr<IDXGIDevice> dxgi;
-            HR(device->QueryInterface(IID_PPV_ARGS(&dxgi)));
-            winrt::com_ptr<IInspectable> wrapped;
-            HR(CreateDirect3D11DeviceFromDXGIDevice(dxgi.Get(), wrapped.put()));
-            captureDevice = wrapped.as<direct::Direct3D11::IDirect3DDevice>();
-            restart(captureCursor);
+            captureDevice = wrapCaptureDevice(device);
+            if (!window) restart(captureCursor);
         } else {
             desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
             HR(device->CreateTexture2D(&desc, nullptr, &drawing));
@@ -158,6 +192,11 @@ struct Source {
         HR(writer->CreateTextFormat(L"Consolas", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
             DWRITE_FONT_STRETCH_NORMAL, 28, L"en-us", &font));
         if (target) HR(target->CreateSolidColorBrush(D2D1::ColorF(0xffffff), &brush));
+        if (window) {
+            draw(0);
+            restart(captureCursor);
+        }
+        if (!usesVideoProcessor(device)) return;
         ComPtr<ID3D11VideoDevice> hardware;
         HR(device->QueryInterface(IID_PPV_ARGS(&hardware)));
         HR(context->QueryInterface(IID_PPV_ARGS(&video)));
@@ -216,23 +255,21 @@ struct Source {
     bool render(int tick, ID3D11DeviceContext* context, Slot& slot) {
         if (target) draw(tick);
         if (item) {
-            capture::Direct3D11CaptureFrame frame{nullptr};
-            for (int index = 0; index < 3; ++index) {
-                auto candidate = pool.TryGetNextFrame();
-                if (!candidate) break;
-                if (frame) frame.Close();
-                frame = candidate;
-            }
-            if (!frame) { ++emptyPolls; return false; }
-            QueryPerformanceCounter(&slot.captured);
-            const auto size = frame.ContentSize();
-            if (size.Width != LONG(sourceWidth) || size.Height != LONG(sourceHeight))
-                videoSizeFailure("frameSize", __LINE__, sourceWidth, sourceHeight, size.Width, size.Height);
-            const auto result = clock.sample(frame.SystemRelativeTime().count(), frequency.QuadPart, slot.captured.QuadPart);
+            CaptureClock::Result result{};
+            const bool received = frames.read([&](const auto& frame) {
+                LARGE_INTEGER acquired{};
+                QueryPerformanceCounter(&acquired);
+                const auto size = frame.ContentSize();
+                if (size.Width != LONG(sourceWidth) || size.Height != LONG(sourceHeight))
+                    videoSizeFailure("frameSize", __LINE__, sourceWidth, sourceHeight, size.Width, size.Height);
+                result = clock.capture(frame, frequency.QuadPart, acquired.QuadPart, slot.captured.QuadPart, [&](const auto& fresh) {
+                    copyCapture(fresh, context, input.Get(), sourceWidth, sourceHeight);
+                });
+            });
+            if (!received) { ++emptyPolls; return false; }
             switch (result) {
             case CaptureClock::Result::stale:
                 ++staleFrames;
-                frame.Close();
                 return false;
             case CaptureClock::Result::invalid:
                 std::fprintf(stderr, "videoSite=clockInput line=%d frequency=%lld\n", __LINE__, frequency.QuadPart);
@@ -248,21 +285,8 @@ struct Source {
                     std::fprintf(stderr, "videoContext=1 leadUs=%.0f\n", std::ceil(clock.lead * 1000000.0 / frequency.QuadPart));
                     clock.reportedLead = true;
                 }
-                slot.captured.QuadPart = clock.latest;
                 break;
             }
-            auto access = frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
-            ComPtr<ID3D11Texture2D> image;
-            HR(access->GetInterface(IID_PPV_ARGS(&image)));
-            D3D11_TEXTURE2D_DESC desc{};
-            image->GetDesc(&desc);
-            if (desc.Width != sourceWidth || desc.Height != sourceHeight || desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM) {
-                std::fprintf(stderr, "videoSite=textureSize line=%d expectedWidth=%u expectedHeight=%u actualWidth=%u actualHeight=%u expectedFormat=%d format=%d\n",
-                             __LINE__, sourceWidth, sourceHeight, desc.Width, desc.Height, int(DXGI_FORMAT_B8G8R8A8_UNORM), int(desc.Format));
-                throw E_INVALIDARG;
-            }
-            context->CopyResource(input.Get(), image.Get());
-            frame.Close();
         } else {
             QueryPerformanceCounter(&slot.captured);
             context->CopyResource(input.Get(), drawing.Get());
@@ -282,19 +306,11 @@ struct Source {
     // A new frame pool with each session: Snapdragon (Adreno X1-85, 2026-12-17) refuses a second
     // session on a pool whose first session was closed (E_UNEXPECTED), so a refresh replaces both.
     void restart(bool captureCursor) {
-        if (session) session.Close();
-        if (pool) pool.Close();
-        session = nullptr;
-        pool = capture::Direct3D11CaptureFramePool::CreateFreeThreaded(
-            captureDevice, direct::DirectXPixelFormat::B8G8R8A8UIntNormalized, 3, item.Size());
-        session = pool.CreateCaptureSession(item);
-        session.IsCursorCaptureEnabled(captureCursor);
-        session.StartCapture();
+        startCapture(frames, captureDevice, item, captureCursor);
     }
 
     ~Source() {
-        if (session) session.Close();
-        if (pool) pool.Close();
+        frames.cleanup();
         target.Reset();
         if (window) DestroyWindow(window);
     }

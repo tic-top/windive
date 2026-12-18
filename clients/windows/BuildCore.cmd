@@ -16,5 +16,6 @@ if "%~2"=="--dev" (
     set "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16"
     set "CARGO_PROFILE_RELEASE_INCREMENTAL=true"
 )
-cargo %command% --release --locked --lib --target x86_64-pc-windows-msvc --manifest-path "%coreRoot%\Cargo.toml" --target-dir "%target%" || exit /b 1
-copy /y "%target%\x86_64-pc-windows-msvc\release\SkydiveCore.dll" "%~1\" >nul || exit /b 1
+call "%~dp0BuildTarget.cmd" || exit /b 1
+cargo %command% --release --locked --lib --target %rustTarget% --manifest-path "%coreRoot%\Cargo.toml" --target-dir "%target%" || exit /b 1
+copy /y "%target%\%rustTarget%\release\SkydiveCore.dll" "%~1\" >nul || exit /b 1

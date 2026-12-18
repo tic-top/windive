@@ -399,10 +399,20 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
         super.setCallback(callback)
     }
 
+    private func sessionMetric(_ key: CFString) -> String {
+        guard let session else { return "na" }
+        var value: Unmanaged<CFTypeRef>?
+        guard VTSessionCopyProperty(session, key: key, allocator: nil, valueOut: &value) == noErr,
+              let number = value?.takeRetainedValue() as? NSNumber else { return "na" }
+        return number.stringValue
+    }
+
     override func startEncode(with settings: LKRTCVideoEncoderSettings, numberOfCores: Int32) -> Int {
         defer {
             if CommandLine.arguments.contains("--latency-metrics") {
-                print("metric h264 warmed=\(warmed) reused=\(reused) fallback=\(fallback) size=\(settings.width)x\(settings.height)")
+                let hardware = sessionMetric(kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder)
+                let delay = sessionMetric(kVTCompressionPropertyKey_MaxFrameDelayCount)
+                print("metric h264 warmed=\(warmed) reused=\(reused) fallback=\(fallback) size=\(settings.width)x\(settings.height) hardware=\(hardware) maxFrameDelay=\(delay)")
             }
         }
         reused = false
@@ -448,9 +458,12 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
                 kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: 2
             ]
             if VTSessionSetProperties(session, propertyDictionary: properties as CFDictionary) == noErr,
-               configureRate() == noErr, VTCompressionSessionPrepareToEncodeFrames(session) == noErr {
-                warmed = warmUp(session, width: Int(settings.width), height: Int(settings.height))
-                return true
+               configureRate() == noErr {
+                VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 0))
+                if VTCompressionSessionPrepareToEncodeFrames(session) == noErr {
+                    warmed = warmUp(session, width: Int(settings.width), height: Int(settings.height))
+                    return true
+                }
             }
         }
         closeSession()
@@ -582,6 +595,7 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
             parameterSetPointerOut: nil, parameterSetSizeOut: nil, parameterSetCountOut: &count,
             nalUnitHeaderLengthOut: &length) == noErr, length == 4 else { return nil }
         let prefix: [UInt8] = [0, 0, 0, 1]
+        guard block.dataLength > 0 else { return nil }
         var data = Data()
         if sync {
             for index in 0..<count {
@@ -595,8 +609,11 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
             }
         }
         var offset = data.count
-        guard let payload = try? block.dataBytes(), !payload.isEmpty else { return nil }
-        data.append(payload)
+        let sei = timing?.sei
+        data.reserveCapacity(offset + block.dataLength + (sei?.count ?? 0))
+        do {
+            try block.withContiguousStorage { data.append(contentsOf: $0) }
+        } catch { return nil }
         while offset < data.count {
             guard data.count - offset >= 4 else { return nil }
             let size = data[offset..<offset+4].reduce(0) { ($0 << 8) | Int($1) }
@@ -604,11 +621,11 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
             data.replaceSubrange(offset..<offset+4, with: prefix)
             offset += 4 + size
         }
-        guard let timing else { return data }
+        guard let sei else { return data }
         // The same placement as Windows (`SessionCore.WithTiming`): VideoToolbox emits no access
         // unit delimiter, so core answers 0 and the SEIs lead the frame.
         guard let at = prefixOffset(data) else { return nil }
-        data.insert(contentsOf: timing.sei, at: at)
+        data.insert(contentsOf: sei, at: at)
         return data
     }
 

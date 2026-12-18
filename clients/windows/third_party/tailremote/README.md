@@ -1,10 +1,14 @@
-# TailRemote 编码器（AGPL-3.0）
+# TailRemote 采集与编码（AGPL-3.0）
 
-来源：[LewisOrton/tailremote](https://github.com/LewisOrton/tailremote) 提交 `1337acd67440b6a2463724e3be6c0294875066b2`，`windows/host/media/` 的 `Encoder.*`、`EncoderSelection.*`、`Desktop.h` 与 `windows/host/SmallContainers.h`。许可证见同目录 `LICENSE`（GNU AGPL v3）。含这部分代码的视频助手按 AGPL 分发，对外发布前须同时公开对应源码。
+来源：[LewisOrton/tailremote](https://github.com/LewisOrton/tailremote) 提交 `1337acd67440b6a2463724e3be6c0294875066b2`，`windows/host/media/` 的 `GraphicsCapture.h`、`Encoder.*`、`EncoderSelection.*`、`Desktop.h` 与 `windows/host/SmallContainers.h`。许可证见同目录 `LICENSE`（GNU AGPL v3）。含这部分代码的视频助手按 AGPL 分发，对外发布前须同时公开对应源码。
+
+`GraphicsCapture.h` 是从上游 `GraphicsCapture` 的会话清理和 `read` 最新帧回调改写的 C++/WinRT 适配版，不是原文件。主屏和缩略图共用 `tv::CapturePool`，按各自池深有界取帧，回调内借用原帧，返回或抛错都关闭帧。主屏先读 `SystemRelativeTime`，仅在新帧复制成功后更新待编码时间。重建失败时不再轮询已关闭的池。保留本地显示器校验、QPC 换算、R 刷新与节拍，不引入上游的事件等待、边框设置或 `DesktopCapture` 的缓存重绘路径。
 
 用途：`NativeVideo.exe` 由 `tv::selectEncoder` 选编码器。它在采集所用显卡上试开每个 Media Foundation 编码器并实测 16 帧，均摊耗时不足一个帧周期且积压不超过一帧才算可用。采集显卡上没有可用编码器时再试其他显卡，最后用微软软件编码器。适配层见 `../../Capture/TailEncoder.h`。
 
-本地改动（均标有 `OpenSkydive patch`）：
+WARP 没有 D3D11 视频处理器时不能要求 `D3D11_CREATE_DEVICE_VIDEO_SUPPORT`。这个路径由 Direct2D 缩放和合成，`CapturePolicy.h` 沿用上游 `windows/host/media/CapturePolicy.h` 的 BGRA 分块转换方式，采用本项目原软件路径的 BT.601 有限范围系数，按映射行距读取。复用上游 `selectNv12Encoder` 和 `encodeNv12`，仍先试可用硬编，最后才是系统软件 MFT。没有引入另一套编码器。软件 MFT 的合成验证不能证明官方完整会话接受其位流。
+
+编码器的本地改动（均标有 `OpenSkydive patch`）：
 
 - `Encoder::poll`：异步 MFT 在两次提交之间完成的输出由调用方轮询取走，静止画面不会把最后一帧留在编码器里。
 - `pendingNeedInput_` 由布尔改为计数，连续两次 `METransformNeedInput` 不再丢一次。
