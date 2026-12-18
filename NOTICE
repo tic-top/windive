@@ -4,11 +4,23 @@ Windive's own code is licensed under the Apache License, Version 2.0,
 except where specified below or in the source tree. Third-party components
 retain their respective licenses.
 
+Unified RTC helper (windive-rtc or windive-rtc.exe)
+
+Windive distributes this helper under the GNU Affero General Public License,
+version 3 (AGPL-3.0-only). It uses TailRemote's H.264 packetizer and TailOpus
+encoder by LewisOrton and contributors, with Windive's Rust transport and
+shared core. See clients/tailrtc/README.md for build instructions and the
+corresponding source archive for this release at:
+https://github.com/tic-top/windive/releases
+
+Windive removes debug file writes from opus-decoder 0.1.1 in the build
+copies of src/celt/mod.rs, src/celt/bands.rs and src/celt/mdct.rs.
+
 Windows video helper (NativeVideo.exe)
 
 Windive distributes the complete helper under the GNU Affero General Public
 License, version 3 (AGPL-3.0). It incorporates a modified encoder from
-TailRemote by LewisOrton and contributors.
+TailRemote by LewisOrton and contributors, and a modified capture pool.
 
 Upstream: https://github.com/LewisOrton/tailremote/tree/1337acd67440b6a2463724e3be6c0294875066b2
 Windive changes on 2026-12-17 include asynchronous output polling, encoder

@@ -8,6 +8,37 @@ pub struct Session {
 }
 
 impl Session {
+    pub fn linux_offer(sdp: &str) -> Result<Value, &'static str> {
+        let request = json!({"op":"offer", "platform":"linux", "minimal":true, "sdp":sdp});
+        SkydiveCore::session_api::session_call(None, &request)
+            .get_mut("ok")
+            .map(Value::take)
+            .ok_or("invalid Linux offer")
+    }
+
+    pub fn outbound(&mut self, id: String, request: Value) -> Result<String, &'static str> {
+        if !matches!(
+            request["op"].as_str(),
+            Some("text" | "result" | "closeMessage")
+        ) {
+            return Err("unsupported outbound event");
+        }
+        let mut response = call(None, &request);
+        let message = response.get_mut("ok").ok_or("invalid outbound event")?;
+        if request["op"] == "text" {
+            let state = call(
+                Some(&mut self.application),
+                &json!({"version":1,"op":"submit",
+                "generation":self.generation,"id":id}),
+            );
+            if state["ok"]["task"] != "submitting" || state["ok"]["ignored"] == true {
+                return Err("cannot submit before session confirmation");
+            }
+        }
+        message["event_id"] = id.into();
+        Ok(message.to_string())
+    }
+
     pub fn start(id: String, voice: bool) -> Result<Self, &'static str> {
         if id.is_empty() {
             return Err("missing session ID");

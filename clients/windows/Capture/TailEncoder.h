@@ -2,6 +2,7 @@
 // Included by GpuVideo.cpp after GpuProbe.cpp (Slot, nowMs, HR).
 #pragma once
 #include "../third_party/tailremote/Encoder.h"
+#include "../third_party/tailremote/CapturePolicy.h"
 #include <cstring>
 #include <map>
 #include <memory>
@@ -33,6 +34,9 @@ bool containsIdr(const uint8_t* data, size_t length) {
 struct TailEncoder {
     void (*deliver)(const BYTE*, DWORD, const Slot&) = nullptr;
     std::unique_ptr<tv::Encoder> encoder;
+    ComPtr<ID3D11Texture2D> readback;
+    ComPtr<ID3D11DeviceContext> context;
+    std::vector<uint8_t> nv12;
     std::string implementation;
     std::map<int64_t, Slot> pending;
     int credits = 1, submitted = 0, matched = 0, skipped = 0, unmatched = 0;
@@ -51,7 +55,21 @@ struct TailEncoder {
         QueryPerformanceFrequency(&rate);
         frequency = rate.QuadPart;
         std::string error;
-        encoder = tv::selectEncoder(sample, 0, tv::VideoCodec::H264, 60, 4000000, implementation, {}, &error);
+        D3D11_TEXTURE2D_DESC desc{};
+        sample->GetDesc(&desc);
+        if (desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM) {
+            ComPtr<ID3D11Device> device;
+            sample->GetDevice(&device);
+            device->GetImmediateContext(&context);
+            desc.Usage = D3D11_USAGE_STAGING;
+            desc.BindFlags = desc.MiscFlags = 0;
+            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            HR(device->CreateTexture2D(&desc, nullptr, &readback));
+            nv12.resize(size_t(desc.Width) * desc.Height * 3 / 2);
+            encoder = tv::selectNv12Encoder(desc.Width, desc.Height, tv::VideoCodec::H264, 60, 4000000, implementation, {}, &error);
+        } else {
+            encoder = tv::selectEncoder(sample, 0, tv::VideoCodec::H264, 60, 4000000, implementation, {}, &error);
+        }
         if (!encoder) {
             std::fprintf(stderr, "No H264 encoder: %s\n", error.c_str());
             videoFailure(E_FAIL, "encoderSelect", __LINE__);
@@ -118,7 +136,24 @@ struct TailEncoder {
         std::memcpy(frame.viewPayload, slot.viewPayload, sizeof frame.viewPayload);
         ++submitted;
         std::string error;
-        if (!encoder->encode(slot.texture.Get(), pts, key, [this](const tv::EncodedPacket& packet) { output(packet); }, &error)) {
+        auto deliverPacket = [this](const tv::EncodedPacket& packet) { output(packet); };
+        if (readback) {
+            D3D11_TEXTURE2D_DESC expected{}, actual{};
+            readback->GetDesc(&expected);
+            slot.texture->GetDesc(&actual);
+            if (actual.Width != expected.Width || actual.Height != expected.Height || actual.Format != expected.Format)
+                fail("warpSize", __LINE__, E_INVALIDARG);
+            context->CopyResource(readback.Get(), slot.texture.Get());
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            HR(context->Map(readback.Get(), 0, D3D11_MAP_READ, 0, &mapped));
+            const bool converted = tv::bgraToNv12Bt601(static_cast<const uint8_t*>(mapped.pData), mapped.RowPitch,
+                                                       expected.Width, expected.Height, nv12.data());
+            context->Unmap(readback.Get(), 0);
+            if (!converted) fail("warpConvert", __LINE__, E_INVALIDARG);
+        }
+        const bool accepted = readback ? encoder->encodeNv12(nv12.data(), pts, key, deliverPacket, &error)
+                                       : encoder->encode(slot.texture.Get(), pts, key, deliverPacket, &error);
+        if (!accepted) {
             std::fprintf(stderr, "H264 encode: %s\n", error.c_str());
             fail("encoderSubmit", __LINE__, E_FAIL);
         }

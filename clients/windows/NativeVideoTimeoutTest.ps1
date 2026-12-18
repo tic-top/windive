@@ -5,6 +5,7 @@ $coreRoot = Join-Path $PSScriptRoot '..\..\core'
 $capture = New-Item -ItemType Directory -Path (Join-Path $folder 'Capture')
 $probes = New-Item -ItemType Directory -Path (Join-Path $folder 'Probes')
 Copy-Item (Join-Path $PSScriptRoot 'Probes\GpuProbe.cpp') $probes.FullName
+Copy-Item (Join-Path $PSScriptRoot 'Probes\WindowCard.h') $probes.FullName
 Copy-Item (Join-Path $PSScriptRoot 'Capture\TailEncoder.h') $capture.FullName
 Copy-Item (Join-Path $PSScriptRoot 'Capture\CaptureClock.h') $capture.FullName
 Copy-Item (Join-Path $coreRoot 'include\SkydiveCore.h') $capture.FullName
@@ -42,7 +43,7 @@ $flags = '/nologo','/c','/std:c++20','/EHsc','/O2','/fp:precise','/utf-8',"/Fo$f
 if ($LASTEXITCODE) { throw 'TailRemote encoder build failed' }
 & cl.exe @flags /DNOMINMAX (Join-Path $tail 'EncoderSelection.cpp')
 if ($LASTEXITCODE) { throw 'TailRemote selection build failed' }
-& cl.exe /nologo /std:c++20 /EHsc /O2 /fp:precise /utf-8 $file (Join-Path $folder 'Encoder.obj') (Join-Path $folder 'EncoderSelection.obj') "/Fo$folder/" "/Fe$exe" /link (Join-Path $core 'SkydiveCore.dll.lib')
+& cl.exe /nologo /std:c++20 /EHsc /O2 /fp:precise /utf-8 $file (Join-Path $folder 'Encoder.obj') (Join-Path $folder 'EncoderSelection.obj') "/Fo$folder/" "/Fe$exe" /link wtsapi32.lib (Join-Path $core 'SkydiveCore.dll.lib')
 if ($LASTEXITCODE) { throw 'SyntheticTimeout build failed' }
 foreach ($fault in @{ 2='noCredit'; 4='noSlot'; 6='emptyPolls'; 8='staleFrames' }.GetEnumerator()) {
     $info = [Diagnostics.ProcessStartInfo]::new($exe, '--pattern 640 480')

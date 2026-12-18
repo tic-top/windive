@@ -12,6 +12,16 @@ struct CaptureClock {
 
     enum class Result { fresh, stale, invalid, overflow, outOfRange };
 
+    template<class Frame, class Copy>
+    Result capture(const Frame& frame, std::int64_t frequency, std::int64_t acquired, std::int64_t& stamp, Copy copy) {
+        const auto result = sample(frame.SystemRelativeTime().count(), frequency, acquired);
+        if (result == Result::fresh) {
+            copy(frame);
+            stamp = latest;
+        }
+        return result;
+    }
+
     Result sample(std::int64_t units, std::int64_t frequency, std::int64_t acquired) {
         constexpr std::int64_t second = 10000000;
         if (units <= 0 || frequency <= 0 || frequency > 10000000000LL || acquired <= 0) return Result::invalid;

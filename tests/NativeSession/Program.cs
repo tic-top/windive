@@ -108,7 +108,12 @@ var completed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinua
 void Post(Action action) => events.Writer.TryWrite(action);
 void Fail(Exception error) => completed.TrySetException(error);
 using var test = new NativeTest(false, false, Post, Fail, message => completed.TrySetResult(message));
-using var peer = new NativePeer(loopback: true);
+using IRealtimePeer peer = args switch
+{
+    ["--tailrtc", var helper] when Path.IsPathFullyQualified(helper) => new TailRtcPeer(true, helper),
+    [] => new NativePeer(loopback: true),
+    _ => throw new ArgumentException("Expected --tailrtc <absolute path to windive-rtc>")
+};
 var pointer = Point.Empty;
 var size = new Size(640, 480);
 bool second = false;

@@ -121,7 +121,12 @@ enum RealtimeProbe {
         settings.maxFramerate = 60
         settings.startBitrate = 2000
         var frames = [LKRTCEncodedImage]()
+        var rejectNext = false
         encoder.setCallback { image, _ in
+            if rejectNext {
+                rejectNext = false
+                return false
+            }
             frames.append(image)
             return true
         }
@@ -148,6 +153,9 @@ enum RealtimeProbe {
                 offset = prefix.upperBound
                 guard offset < data.count else { throw failure }
                 units.append(data[offset] & 31)
+                if units.last == 7 {
+                    guard offset + 1 < data.count, data[offset + 1] == 0x42 else { throw failure }
+                }
             }
             guard key ? (image.frameType == .videoFrameKey && units.starts(with: [6, 7, 8]) && units.contains(5))
                       : (units.contains(1) || units.contains(5)) else { throw failure }
@@ -165,13 +173,21 @@ enum RealtimeProbe {
             try checkUnits(image, key: key)
         }
         guard frames.contains(where: { $0.frameType == .videoFrameDelta }) else { throw failure }
+        rejectNext = true
+        let rejected = ExternalScreenEncoder.captureFrame(pixels, timestampNS: 7 * 33_333_333)
+        let recovery = ExternalScreenEncoder.captureFrame(pixels, timestampNS: 8 * 33_333_333)
+        guard encoder.encode(rejected, codecSpecificInfo: nil, frameTypes: []) != 0, !rejectNext, frames.count == 6,
+              encoder.encode(recovery, codecSpecificInfo: nil, frameTypes: []) == 0, frames.count == 7,
+              let recovered = frames.last, recovered.ntpTimeMs == RealtimeInspection.captureNTP(timestampNS: recovery.timeStampNs)
+        else { throw failure }
+        try checkUnits(recovered, key: true)
         let alternate = ExternalScreenEncoderFactory()
         alternate.prepare(width: 320, height: 240, fps: 30, profile: profile)
         guard let resized = alternate.createEncoder(codec) as? ExternalScreenEncoder else { throw failure }
         defer { _ = resized.release() }
         guard resized.startEncode(with: settings, numberOfCores: 2) == 0,
               !resized.reused, resized.warmed, !resized.fallback else { throw failure }
-        print("H.264 encoder probe passed, \(frames.count) frames, reuse and resize")
+        print("H.264 encoder probe passed, \(frames.count) frames, Baseline, IDR recovery, reuse and resize")
         let inspection = RealtimeInspection()
         defer { inspection.reset() }
         let geometry = ScreenGeometry(width: 320, height: 240, displayBounds: CGRect(x: 0, y: 0, width: 800, height: 600))

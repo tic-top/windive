@@ -454,9 +454,33 @@
     "platform": "linux",
     "sdp": "v=0"
    },
+   "response": {"error": "linuxRequiresMinimal"}
+  },
+  {
+   "handle": null,
+   "request": {"op": "offer", "platform": "linux", "minimal": true, "sdp": "v=0"},
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "linux",
+       "reasoning_effort": "medium",
+       "command_extensions": [],
+       "keyboard": {"keys": [], "symbolic_hotkeys": []},
+       "timing": {"sleep_mode": "relative", "client_monotonic": true, "client_action_freshness": true}
+      }
+     },
+     "transport": {"type": "webrtc", "dcid": 0, "sdp": "v=0"}
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {"op": "offer", "platform": "unknown", "sdp": "v=0"},
    "response": {
     "error": "badRequest",
-    "message": "platform must be macos or windows"
+    "message": "platform must be macos, windows or linux"
    }
   },
   {

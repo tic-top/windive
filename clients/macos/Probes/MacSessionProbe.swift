@@ -19,6 +19,8 @@ extension RealtimeProbe {
         try checkDisplayPointer()
         try await MacDisplayProbe.probe()
         try SyntheticAudioDevice.probe()
+        try TailRtcInput.probe(SyntheticAudioDevice(samples: [Int16](repeating: 1024, count: 1920)))
+        print("PASS Windive RTC PCM conversion, pause, resume and release")
         print("PASS display selection, thumbnail isolation and composed video")
         try RealtimeInspection.probe()
         print("PASS inspect sizing, coordinate mapping, acknowledgements and timeout")

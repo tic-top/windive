@@ -9,10 +9,15 @@ set "desktop=false"
 if /i "%~2"=="--desktop" set "desktop=true"
 set "flavor=console"
 if "%desktop%"=="true" set "flavor=desktop"
-set "publishArgs=publish OpenSkydive.csproj -c Release -r win-x64 --self-contained true -p:DesktopApp=%desktop% -p:IntermediateOutputPath=obj/Release/%flavor%-x64/ -p:OutputPath=bin/Release/%flavor%-x64/"
+call .\BuildTarget.cmd || exit /b 1
+set "publishArgs=publish OpenSkydive.csproj -c Release -r win-%arch% --self-contained true -p:DesktopApp=%desktop% -p:IntermediateOutputPath=obj/Release/%flavor%-%arch%/ -p:OutputPath=bin/Release/%flavor%-%arch%/"
 if /i "%~1"=="--dev" (
     node BuildDev.mjs %publishArgs% || exit /b 1
     exit /b 0
+)
+if not "%arch%"=="x64" (
+    echo ARM64 is only supported for --dev builds.
+    exit /b 2
 )
 if exist "%~1\" (
     echo Choose a new output directory.

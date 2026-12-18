@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -42,10 +42,11 @@ test('Windows development builds reuse only successful, intact outputs', async c
       for (const name of ['OpenSkydive.exe', 'OpenSkydive.dll', 'dependency.dll']) write(join(out, name))
     } else {
       assert.equal(command, 'cmd.exe')
-      calls.push(args[2] === '.\\BuildCore.cmd' ? 'core' : args[3])
+      assert.equal(args[2], 'call')
+      calls.push(args[3] === '.\\BuildCore.cmd' ? 'core' : args[4])
       assert.equal(args.at(-1), '--dev')
-      if (args[2] === '.\\BuildCore.cmd') write(join(args.at(-2), 'SkydiveCore.dll'))
-      if (args[3] === 'NativeVideo') {
+      if (args[3] === '.\\BuildCore.cmd') write(join(args.at(-2), 'SkydiveCore.dll'))
+      if (args[4] === 'NativeVideo') {
         write(join(args.at(-2), 'NativeVideo.exe'))
       }
     }
@@ -54,8 +55,8 @@ test('Windows development builds reuse only successful, intact outputs', async c
   })
   syncBuiltinESMExports()
   let iteration = 0
-  const build = async (desktop = true) => {
-    process.argv = [process.execPath, 'BuildDev.mjs', 'publish', `-p:DesktopApp=${desktop}`]
+  const build = async (desktop = true, runtime = 'win-x64') => {
+    process.argv = [process.execPath, 'BuildDev.mjs', 'publish', '-r', runtime, `-p:DesktopApp=${desktop}`]
     calls = []
     await import(`../clients/windows/BuildDev.mjs?test=${++iteration}`)
     return calls
@@ -63,6 +64,12 @@ test('Windows development builds reuse only successful, intact outputs', async c
   const full = ['core', 'VideoObjects', 'restore+publish', 'NativeVideo']
   assert.deepEqual(await build(), full)
   assert.deepEqual(await build(), [])
+  assert.deepEqual(await build(true, 'win-arm64'), full)
+  assert.deepEqual(await build(true, 'win-arm64'), [])
+  rmSync('bin/dev-desktop-arm64/NativeVideo.exe')
+  assert.deepEqual(await build(), [])
+  assert.deepEqual(await build(true, 'win-arm64'), ['core', 'VideoObjects', 'publish', 'NativeVideo'])
+  await assert.rejects(build(true, 'win-x86'), /Expected win-x64 or win-arm64/)
   for (const path of licenses) {
     write(path, 'updated terms')
     assert.deepEqual(await build(), ['publish'])
@@ -90,6 +97,8 @@ test('Windows development builds reuse only successful, intact outputs', async c
   write('UI/App.cs', 'bad edit')
   fail = true
   await assert.rejects(build(), /exited with 1/)
+  assert.equal(existsSync('obj/dev-desktop-x64.json'), false)
+  assert.equal(existsSync('obj/dev-desktop-arm64.json'), true)
   fail = false
   assert.deepEqual(await build(), full)
 })
