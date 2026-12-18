@@ -424,18 +424,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tool_limit_closes_the_session() {
+    fn tool_calls_never_close_the_session() {
         let mut app = Application::default();
         app.dispatch("start", &json!({"voice":false})).unwrap();
         let created = json!({"type":"session.created","session":{"id":"test"}});
         app.dispatch("server", &json!({"generation":1,"expectedSessionId":"test","event":created})).unwrap();
-        let tool = |index: usize| json!({"generation":1,"event":{"type":"tool.call","call_id":index.to_string()}});
-        for index in 0..crate::session_info::TOOL_CALL_LIMIT {
-            app.dispatch("server", &tool(index)).unwrap();
+        let tool = |id: String| json!({"generation":1,"event":{"type":"tool.call","call_id":id}});
+        let unusual = ["", " a ", "bom\u{FEFF}"].map(str::to_owned).into_iter().chain(["a".repeat(600)]);
+        for id in (0..=1024).chain([0, 0]).map(|index| index.to_string()).chain(unusual) {
+            let state = app.dispatch("server", &tool(id.clone())).unwrap();
+            assert_eq!(state["reply"]["call_id"], id);
+            assert_eq!(state["reply"]["output"], "Tool not declared by Skydive.");
+            assert_eq!(state["connection"], "ready");
         }
-        assert_eq!(app.dispatch("server", &tool(crate::session_info::TOOL_CALL_LIMIT)), Err("tooManyTools"));
         let state = app.dispatch("submit", &json!({"generation":1})).unwrap();
-        assert_eq!(state["connection"], "closing");
-        assert_eq!(state["ignored"], true);
+        assert_eq!(state["connection"], "ready");
+        assert_eq!(state["ignored"], false);
     }
 }

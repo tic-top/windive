@@ -9,15 +9,11 @@
 //! Behaviour follows the original where documented
 //! and the Swift client otherwise; see SESSION-DIVERGENCES.md.
 
-use std::collections::HashSet;
-
 use serde_json::{Map, Value, json};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::history::json::{base64url_decode, identifier};
+use crate::history::json::{base64url_decode, identifier, string};
 
-/// Distinct `tool.call` ids answered per connection.
-pub const TOOL_CALL_LIMIT: usize = 1024;
 /// Label length in extended grapheme clusters (Swift `Character`s).
 pub const LABEL_LIMIT: usize = 120;
 
@@ -29,18 +25,13 @@ pub struct Totals {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
-    /// `call_id` / `label_id` missing, not a string, empty, over 512 UTF-8
-    /// bytes, or containing whitespace, control or format characters.
     InvalidIdentifier,
-    /// More than [`TOOL_CALL_LIMIT`] distinct tool calls.
-    TooManyTools,
 }
 
 impl Failure {
     pub fn name(self) -> &'static str {
         match self {
             Self::InvalidIdentifier => "invalidIdentifier",
-            Self::TooManyTools => "tooManyTools",
         }
     }
 }
@@ -92,7 +83,6 @@ fn exact_u64(value: Option<&Value>) -> Option<u64> {
 
 #[derive(Debug, Default)]
 pub struct SessionInfo {
-    tool_ids: HashSet<String>,
     last_label_id: Option<String>,
     frame: Option<u64>,
     window_index: Option<i64>,
@@ -138,17 +128,9 @@ impl SessionInfo {
                 }
             }
             Some("tool.call") => {
-                let id = id("call_id")?;
-                if self.tool_ids.contains(&id) {
-                    return Ok(None);
-                }
-                if self.tool_ids.len() >= TOOL_CALL_LIMIT {
-                    return Err(Failure::TooManyTools);
-                }
-                self.tool_ids.insert(id.clone());
                 return Ok(Some(json!({
                     "type": "tool.result.submit",
-                    "call_id": id,
+                    "call_id": string(event.get("call_id")).ok_or(Failure::InvalidIdentifier)?,
                     "status": "failed",
                     "output": "Tool not declared by Skydive.",
                 })));
@@ -309,8 +291,9 @@ mod tests {
         assert_eq!(reply["type"], "tool.result.submit");
         assert_eq!(reply["call_id"], "example");
         assert_eq!(reply["status"], "failed");
-        assert_eq!(state.observe(&call), Ok(None));
+        assert_eq!(state.observe(&call), Ok(Some(reply)));
         assert_eq!(state.observe(&event(json!({"type": "tool.call"}))), Err(Failure::InvalidIdentifier));
+        assert_eq!(state.observe(&event(json!({"type": "tool.call", "call_id": 5}))), Err(Failure::InvalidIdentifier));
         state.observe(&event(json!({"type": "session.created", "session": {"window_index": 4}}))).unwrap();
         state.observe(&event(json!({"type": "computer.label.updated", "label_id": "now", "title": " Test "}))).unwrap();
         state.observe(&event(json!({"type": "computer.label.updated", "label_id": "old", "title": ""}))).unwrap();
@@ -333,15 +316,20 @@ mod tests {
     }
 
     #[test]
-    fn tool_call_limit() {
+    fn every_tool_call_fails_like_the_original() {
         let mut state = SessionInfo::new();
-        for index in 0..TOOL_CALL_LIMIT {
-            assert!(
-                state.observe(&event(json!({"type": "tool.call", "call_id": format!("c{index}")}))).unwrap().is_some()
-            );
+        let reply = |id: &str| {
+            json!({"type": "tool.result.submit", "call_id": id, "status": "failed",
+                "output": "Tool not declared by Skydive."})
+        };
+        for index in 0..=1024 {
+            let id = format!("c{index}");
+            assert_eq!(state.observe(&event(json!({"type": "tool.call", "call_id": id}))), Ok(Some(reply(&id))));
         }
-        assert_eq!(state.observe(&event(json!({"type": "tool.call", "call_id": "c0"}))), Ok(None));
-        assert_eq!(state.observe(&event(json!({"type": "tool.call", "call_id": "extra"}))), Err(Failure::TooManyTools));
+        for id in ["c0", "c0", "c1024", "", " a ", "zero\u{200B}width", &"a".repeat(600)] {
+            let call = event(json!({"type": "tool.call", "call_id": id, "name": "shell", "arguments": "{}"}));
+            assert_eq!(state.observe(&call), Ok(Some(reply(id))));
+        }
     }
 
     #[test]

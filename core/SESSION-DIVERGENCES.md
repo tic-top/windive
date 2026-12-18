@@ -12,13 +12,13 @@ macOS (Swift) behaviour, the Windows (C#) behaviour, and what the core does.
 |---|---|---|---|
 | Label length | 120 grapheme clusters, `String.prefix(120)` (`RealtimeSessionInfo.swift:54`) | 120 Unicode scalars, `EnumerateRunes().Take(120)` (`RealtimeSessionInfo.cs:88`) | Graphemes. macOS baseline says "限 120 字符", and the original is Swift, where a character is a grapheme |
 | Missing or non-string `title` | ignored, `label_id` is still validated (`:49-55`) | same (`:84-85`) | Same. macOS baseline says a missing title is not the empty string |
-| Event ids | rejects Cc, Cf (U+200B, U+FEFF, …) and whitespace (`:31`) | rejects only Cc and whitespace, so U+200B and U+FEFF get through (`:56`) | Swift (`history::json::identifier`) |
+| Event ids | rejects Cc, Cf (U+200B, U+FEFF, …) and whitespace (`:31`) | rejects only Cc and whitespace, so U+200B and U+FEFF get through (`:56`) | Swift (`history::json::identifier`) for `label_id`. `tool.call` `call_id` follows the original, which decodes it as any `String` and echoes it (macOS baseline ): empty, padded, format-character and long ids all get the failed reply. A missing or non-string `call_id` fails the original's event decode and ends the session, so the core answers `invalidIdentifier` there (macOS baseline `tool.call` row; `tool-calls.json`, `application/failure.json`) |
 | Event without `type` | ignored (`:35`) | throws (`:70`) | Ignored |
 | `session.created` without `session` | ignored (`:38`) | throws (`:73`) | Ignored |
 | `window_index` | any non-boolean integer ≥ 0 up to `Int.max`, including exact floats such as `2.0` (`:39-40`) | integers only, up to `int.MaxValue` (`:73`) | Swift |
 | `telemetry.frame` `frame_id` | non-boolean, exact floats such as `3.0` accepted (`:58`) | integers only (`:91`) | Swift |
 | Token counts | integers ≥ 0, floats and booleans rejected (`:9-12`) | same (`:65`) | Same |
-| `tool.call` limit | 1024 distinct ids; the 1025th throws (`:46`) | same, checked after insert (`:79`) | Same |
+| Repeated `tool.call` ids and limit | 1024 distinct ids; a repeat gets no reply, the 1025th throws (`:46`) | same, checked after insert (`:79`) | Original: every `tool.call` gets the failed reply, repeats included, with no limit, since `SkydiveAppSession` () keeps no `call_id` (macOS baseline `tool.result.submit` row, ). Fixtures `tool-calls.json`, `tool-calls-unbounded.json` |
 
 ## Offer
 

@@ -9,7 +9,7 @@
 //!
 //! | op | fields | ok |
 //! |---|---|---|
-//! | `observe` | `event` | the reply event to send, or `null`; errors `invalidIdentifier`, `tooManyTools` |
+//! | `observe` | `event` | the reply event to send, or `null`; errors `invalidIdentifier` |
 //! | `state` | | `null` |
 //!
 //! Without a handle: `offer` (`platform`: `macos` \| `windows`, `sdp`,

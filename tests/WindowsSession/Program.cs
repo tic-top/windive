@@ -288,10 +288,13 @@ using (var info = new RealtimeSessionInfo())
 {
     var reply = JsonSerializer.SerializeToElement(info.Observe(Json(new { type = "tool.call", call_id = "one" })));
     Check(reply.GetProperty("type").GetString() == "tool.result.submit" && reply.GetProperty("call_id").GetString() == "one");
-    Check(info.Observe(Json(new { type = "tool.call", call_id = "one" })) == null);
+    var repeated = JsonSerializer.SerializeToElement(info.Observe(Json(new { type = "tool.call", call_id = "one" })));
+    Check(repeated.GetProperty("call_id").GetString() == "one" && repeated.GetProperty("status").GetString() == "failed");
+    var unusual = JsonSerializer.SerializeToElement(info.Observe(Json(new { type = "tool.call", call_id = " zero​width " })));
+    Check(unusual.GetProperty("call_id").GetString() == " zero​width ");
     try
     {
-        info.Observe(Json(new { type = "tool.call", call_id = "zero​width" }));
+        info.Observe(Json(new { type = "tool.call" }));
         Check(false);
     }
     catch (InvalidDataException) { }
