@@ -1,5 +1,7 @@
 #include "SkydiveCore.h"
 #include "../Probes/GpuProbe.cpp"
+#include "../Probes/WindowCard.h"
+#include <wtsapi32.h>
 #undef HR
 #define HR(call) check((call), __LINE__, "videoHr")
 #include "TailEncoder.h"
@@ -59,32 +61,7 @@ struct VideoTarget {
 
 VideoTarget target;
 
-void sendBytes(const void* data, DWORD length) {
-    DWORD sent = 0;
-    if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), data, length, &sent, nullptr) || sent != length)
-        videoFailure(E_ABORT, "pipeWrite", __LINE__);
-}
-
-// Header: length, QPC capture time, and with thumbnails the frame's 10-byte SVIEW payload.
-void deliverFrame(const BYTE* data, DWORD length, const Slot* slot) {
-    target.verify();
-    LONGLONG stamp = slot ? slot->captured.QuadPart : 0;
-    // Only the opt-in diagnostics reader requests this extension. Old helpers still
-    // produce the normal length, and idle markers keep their original layout.
-    static const bool measure = GetEnvironmentVariableW(L"SKYDIVE_PIPE_TIMING", nullptr, 0) != 0;
-    DWORD wireLength = measure && slot ? length | 0x80000000u : length;
-    const double encodeMs = measure && slot ? nowMs() - slot->submitted : 0;
-    sendBytes(&wireLength, sizeof(wireLength));
-    sendBytes(&stamp, sizeof(stamp));
-    if (target.strip) {
-        static const BYTE none[10]{};
-        sendBytes(slot ? slot->viewPayload : none, 10);
-    }
-    if (measure && slot) sendBytes(&encodeMs, sizeof(encodeMs));
-    if (length) sendBytes(data, length);
-}
-
-void deliverEncoded(const BYTE* data, DWORD length, const Slot& slot) { deliverFrame(data, length, &slot); }
+#include "VideoLoop.h"
 
 SkydiveRect coreRect(const RECT& rect) {
     return {double(rect.left), double(rect.top), double(rect.right - rect.left), double(rect.bottom - rect.top)};
@@ -99,7 +76,11 @@ HMONITOR monitorAt(const RECT& rect) {
     return monitor;
 }
 
+ComPtr<ID2D1Bitmap> shared(ID2D1RenderTarget* target, ID3D11Texture2D* texture);
+
 struct Scaler {
+    ComPtr<ID2D1RenderTarget> surface;
+    ComPtr<ID2D1Bitmap> bitmap;
     ComPtr<ID3D11VideoContext> video;
     ComPtr<ID3D11VideoDevice> hardware;
     ComPtr<ID3D11VideoProcessorEnumerator> enumerator;
@@ -109,7 +90,13 @@ struct Scaler {
     UINT frame = 0;
 
     void setup(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* input,
-               UINT inputWidth, UINT inputHeight, UINT outputWidth, UINT outputHeight) {
+               UINT inputWidth, UINT inputHeight, UINT outputWidth, UINT outputHeight,
+               ID2D1RenderTarget* softwareTarget = nullptr) {
+        if (softwareTarget) {
+            surface = softwareTarget;
+            bitmap = shared(softwareTarget, input);
+            return;
+        }
         HR(device->QueryInterface(IID_PPV_ARGS(&hardware)));
         HR(context->QueryInterface(IID_PPV_ARGS(&video)));
         D3D11_VIDEO_PROCESSOR_CONTENT_DESC content{};
@@ -132,6 +119,13 @@ struct Scaler {
     }
 
     void blit(ID3D11Texture2D* output) {
+        if (surface) {
+            auto size = surface->GetSize();
+            surface->BeginDraw();
+            surface->DrawBitmap(bitmap.Get(), D2D1::RectF(0, 0, size.width, size.height));
+            HR(surface->EndDraw());
+            return;
+        }
         auto& view = outputs[output];
         if (!view) {
             D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC desc{};
@@ -182,18 +176,12 @@ ComPtr<ID2D1Bitmap> shared(ID2D1RenderTarget* target, ID3D11Texture2D* texture) 
 struct Thumbnail {
     RECT bounds{};
     capture::GraphicsCaptureItem item{nullptr};
-    capture::Direct3D11CaptureFramePool pool{nullptr};
-    capture::GraphicsCaptureSession session{nullptr};
+    WgcCapture frames{2};
     ComPtr<ID3D11Texture2D> native, tile;
     Scaler scale;
     ComPtr<ID2D1Bitmap> bitmap;
     UINT nativeWidth = 0, nativeHeight = 0;
     bool ready = false;
-
-    ~Thumbnail() {
-        if (session) session.Close();
-        if (pool) pool.Close();
-    }
 };
 
 // The composed frame: active display scaled to its video size, the composited arrow, the strip of
@@ -203,7 +191,7 @@ struct Composer {
     SkydiveDisplayLayout layout{};
     std::vector<SkydiveRect> tiles, displays;
     int active = -1;
-    bool arrowEnabled = false;
+    bool arrowEnabled = false, software = false;
     UINT activeWidth = 0, activeHeight = 0, frameWidth = 0, frameHeight = 0;
     SkydiveRect activeBounds{};
     ComPtr<ID2D1Factory> factory;
@@ -296,22 +284,30 @@ struct Composer {
     void setup(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* input, UINT nativeWidth,
                UINT nativeHeight, UINT dpi, bool drawArrow) {
         arrowEnabled = drawArrow;
+        software = !usesVideoProcessor(device);
         HR(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf()));
         constexpr UINT drawable = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
         activeTexture = bgra(device, activeWidth, activeHeight, drawable);
         activeTarget = drawOn(factory.Get(), activeTexture.Get());
-        scale.setup(device, context, input, nativeWidth, nativeHeight, activeWidth, activeHeight);
+        scale.setup(device, context, input, nativeWidth, nativeHeight, activeWidth, activeHeight,
+                    software ? activeTarget.Get() : nullptr);
         if (composed()) {
             canvas = bgra(device, frameWidth, frameHeight, drawable);
             canvasTarget = drawOn(factory.Get(), canvas.Get());
             activeBitmap = shared(canvasTarget.Get(), activeTexture.Get());
             HR(canvasTarget->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), &brush));
-            convert.setup(device, context, canvas.Get(), frameWidth, frameHeight, frameWidth, frameHeight);
             thumbnails.resize(displays.size());
-        } else {
-            convert.setup(device, context, activeTexture.Get(), activeWidth, activeHeight, activeWidth, activeHeight);
         }
+        if (!software) convert.setup(device, context, output(), frameWidth, frameHeight, frameWidth, frameHeight);
         if (drawArrow) loadArrow(dpi);
+    }
+
+    ID3D11Texture2D* output() const { return composed() ? canvas.Get() : activeTexture.Get(); }
+
+    void finish(ID3D11DeviceContext* context, Slot& slot) {
+        if (software) slot.texture = output();
+        else convert.blit(slot.texture.Get());
+        context->Flush();
     }
 
     Thumbnail& thumbnail(ID3D11Device* device, size_t index) {
@@ -338,19 +334,12 @@ struct Composer {
         if (LONG(entry.nativeWidth) != bounds.right - bounds.left || LONG(entry.nativeHeight) != bounds.bottom - bounds.top)
             videoSizeFailure("thumbnailSize", __LINE__, bounds.right - bounds.left, bounds.bottom - bounds.top,
                              entry.nativeWidth, entry.nativeHeight);
-        entry.native = bgra(device, entry.nativeWidth, entry.nativeHeight, 0);
+        entry.native = bgra(device, entry.nativeWidth, entry.nativeHeight,
+                            software ? D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE : 0);
+        auto surface = software ? drawOn(factory.Get(), entry.tile.Get()) : ComPtr<ID2D1RenderTarget>{};
         entry.scale.setup(device, context, entry.native.Get(), entry.nativeWidth, entry.nativeHeight,
-                          UINT(tiles[index].width), UINT(tiles[index].height));
-        ComPtr<IDXGIDevice> dxgi;
-        HR(device->QueryInterface(IID_PPV_ARGS(&dxgi)));
-        winrt::com_ptr<IInspectable> wrapped;
-        HR(CreateDirect3D11DeviceFromDXGIDevice(dxgi.Get(), wrapped.put()));
-        entry.pool = capture::Direct3D11CaptureFramePool::CreateFreeThreaded(
-            wrapped.as<direct::Direct3D11::IDirect3DDevice>(), direct::DirectXPixelFormat::B8G8R8A8UIntNormalized,
-            2, entry.item.Size());
-        entry.session = entry.pool.CreateCaptureSession(entry.item);
-        entry.session.IsCursorCaptureEnabled(cursorCaptured());
-        entry.session.StartCapture();
+                          UINT(tiles[index].width), UINT(tiles[index].height), surface.Get());
+        startCapture(entry.frames, wrapCaptureDevice(device), entry.item, cursorCaptured());
     }
 
     // Offline probes: a solid-colour thumbnail instead of a capture.
@@ -365,7 +354,7 @@ struct Composer {
 
     void captureCursorIn(bool on) {
         for (auto& entry : thumbnails)
-            if (entry && entry->session) entry->session.IsCursorCaptureEnabled(on);
+            if (entry) entry->frames.setCursor(on);
     }
 
     bool thumbnailsReady() const {
@@ -378,24 +367,15 @@ struct Composer {
         if (!composed() || (now - refreshed < 1000 && thumbnailsReady())) return;
         bool all = true;
         for (auto& entry : thumbnails) {
-            if (!entry || !entry->pool) continue;
+            if (!entry || !entry->item) continue;
             if (monitorAt(entry->bounds) == nullptr) videoFailure(E_INVALIDARG, "thumbnailMissing", __LINE__);
-            capture::Direct3D11CaptureFrame frame{nullptr};
-            for (int index = 0; index < 2; ++index) {
-                auto candidate = entry->pool.TryGetNextFrame();
-                if (!candidate) break;
-                if (frame) frame.Close();
-                frame = candidate;
-            }
-            if (!frame) { all = all && entry->ready; continue; }
-            const auto size = frame.ContentSize();
-            if (size.Width != LONG(entry->nativeWidth) || size.Height != LONG(entry->nativeHeight))
-                videoSizeFailure("thumbnailFrame", __LINE__, entry->nativeWidth, entry->nativeHeight, size.Width, size.Height);
-            auto access = frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
-            ComPtr<ID3D11Texture2D> image;
-            HR(access->GetInterface(IID_PPV_ARGS(&image)));
-            context->CopyResource(entry->native.Get(), image.Get());
-            frame.Close();
+            const bool received = entry->frames.read([&](const auto& frame) {
+                const auto size = frame.ContentSize();
+                if (size.Width != LONG(entry->nativeWidth) || size.Height != LONG(entry->nativeHeight))
+                    videoSizeFailure("thumbnailFrame", __LINE__, entry->nativeWidth, entry->nativeHeight, size.Width, size.Height);
+                copyCapture(frame, context, entry->native.Get(), entry->nativeWidth, entry->nativeHeight);
+            });
+            if (!received) { all = all && entry->ready; continue; }
             entry->scale.blit(entry->tile.Get());
             entry->ready = true;
         }
@@ -416,11 +396,7 @@ struct Composer {
             }
         }
         std::memset(slot.viewPayload, 0, sizeof(slot.viewPayload));
-        if (!composed()) {
-            convert.blit(slot.texture.Get());
-            context->Flush();
-            return;
-        }
+        if (!composed()) return finish(context, slot);
         SkydiveDisplayView view{};
         int pointerTile = -1;
         if (skydive_display_view(displays.data(), int32_t(displays.size()), active, hasPointer, pointer.x, pointer.y, &view)) {
@@ -447,8 +423,7 @@ struct Composer {
         }
         canvasTarget->PopAxisAlignedClip();
         HR(canvasTarget->EndDraw());
-        convert.blit(slot.texture.Get());
-        context->Flush();
+        finish(context, slot);
     }
 };
 
@@ -494,7 +469,7 @@ void captureDevice(HMONITOR monitor, ComPtr<ID3D11Device>& device, ComPtr<ID3D11
     }
     if (FAILED(created)) {
         std::fprintf(stderr, "adapter=WARP\n");
-        HR(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, nullptr, 0,
+        HR(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
                              D3D11_SDK_VERSION, &device, nullptr, &context));
     }
     ComPtr<ID3D11Multithread> threads;
@@ -508,7 +483,7 @@ void streamVideo(bool pattern) {
     ComPtr<ID3D11DeviceContext> context;
     captureDevice(target.monitor, device, context);
     Composer composer;
-    bool composing = !pattern && (target.strip > 0 || target.composite);
+    const bool composing = !usesVideoProcessor(device.Get()) || (!pattern && (target.strip > 0 || target.composite));
     if (composing) {
         composer.arrange(width, height, target.displays, target.activeIndex, target.strip, target.bounds);
         // Slots and the encoder take the composed frame.
@@ -531,7 +506,6 @@ void streamVideo(bool pattern) {
     }
     source.setup(device.Get(), context.Get(), false, target.monitor);
     std::fprintf(stderr, "videoContext=1 sourceWidth=%u sourceHeight=%u refreshHz=%.0f\n", sourceWidth, sourceHeight, refresh);
-    encoder.setup(source.slots[0].texture.Get());
     auto closed = std::make_shared<std::atomic_bool>(false);
     if (source.item) source.item.Closed([closed](auto&&, auto&&) { closed->store(true); });
     if (!pattern && (sourceWidth != UINT(target.bounds.right - target.bounds.left) ||
@@ -551,139 +525,10 @@ void streamVideo(bool pattern) {
             composer.render(context, slot, known, pointer);
         };
     }
-    auto cadence = skydive_video_cadence_init(60, refresh);
+    encoder.setup(composer.software ? composer.output() : source.slots[0].texture.Get());
     winrt::handle timer(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS));
     if (!timer) videoFailure(E_FAIL, "timerCreate", __LINE__);
-    auto control = GetStdHandle(STD_INPUT_HANDLE);
-    double start = nowMs(), lastFrame = start, retry = start;
-    int next = 0, pendingTick = 0;
-    unsigned noCredit = 0, noSlot = 0;
-    Slot* pending = nullptr;
-    bool force = target.single;
-    double heartbeat = start, refreshAt = 0;
-    LARGE_INTEGER requested{};
-    int refreshFailures = 0;
-    for (;;) {
-        if (closed->load()) videoFailure(E_ABORT, "captureClosed", __LINE__);
-        encoder.pump();
-        if (encoder.keyFrameLost) {
-            // Like 'R': the next submission is an IDR of a capture newer than now, which a refreshed
-            // capture session provides when the screen is still.
-            encoder.keyFrameLost = false;
-            pending = nullptr;
-            force = true;
-            if (!pattern) {
-                QueryPerformanceCounter(&requested);
-                refreshAt = nowMs() + 50;
-            }
-        }
-        if (target.single && encoder.matched) return;
-        DWORD available = 0;
-        if (!PeekNamedPipe(control, nullptr, 0, nullptr, &available, nullptr)) break;
-        while (available--) {
-            BYTE command;
-            DWORD received;
-            if (!ReadFile(control, &command, 1, &received, nullptr) || !received) return;
-            if (command == 'K' || command == 'R') {
-                pending = nullptr;
-                force = true;
-                if (!pattern && (command == 'R' || !refreshAt)) {
-                    QueryPerformanceCounter(&requested);
-                    refreshAt = nowMs() + 50;
-                }
-            }
-            if ((command == 'H' || command == 'S') && !pattern && cursorHidden != (command == 'H')) {
-                cursorHidden = command == 'H';
-                // A refused change waits for the next refresh, which applies the current setting.
-                if (source.session) try { source.session.IsCursorCaptureEnabled(cursorCaptured()); }
-                catch (const winrt::hresult_error& error) { std::fprintf(stderr, "Cursor capture hr=%08lx\n", long(error.code())); }
-                if (composing) composer.captureCursorIn(cursorCaptured());
-                pending = nullptr;
-                force = true;
-            }
-            if (command == 'B' || command == 'G') {
-                source.blue = command == 'B';
-                pending = nullptr;
-                force = true;
-            }
-        }
-        double now = nowMs();
-        if (composing) composer.refresh(context.Get(), now);
-        if (refreshAt && now >= refreshAt) {
-            refreshAt = 0;
-            if (source.clock.latest <= requested.QuadPart) {
-                target.verify();
-                // A failed restart is tried again shortly and ends the stream only if it persists.
-                try {
-                    source.restart(cursorCaptured());
-                    refreshFailures = 0;
-                } catch (const winrt::hresult_error& error) {
-                    std::fprintf(stderr, "Capture refresh hr=%08lx\n", long(error.code()));
-                    if (++refreshFailures >= 5) {
-                        std::fprintf(stderr, "videoSite=captureRefresh line=%d refreshFailures=%d\n", __LINE__, refreshFailures);
-                        throw;
-                    }
-                    refreshAt = now + 100;
-                }
-            }
-        }
-        bool stalled = !encoder.pending.empty() && now - encoder.pending.begin()->second.submitted > CaptureClock::timeoutMs;
-        bool idle = !pattern && encoder.matched > 0 && encoder.credits > 0 && !pending &&
-                    encoder.pending.empty() && source.emptyPolls && !noSlot;
-        if (idle && now - heartbeat >= 200 && now - lastFrame >= 200) {
-            deliverFrame(nullptr, 0, nullptr);
-            heartbeat = now;
-        }
-        if (stalled || (!idle && now - lastFrame > CaptureClock::timeoutMs && !pending && encoder.pending.empty())) {
-            std::fprintf(stderr, "Video timeout 2s: emptyPolls=%u staleFrames=%u noCredit=%u noSlot=%u credits=%d submitted=%d matched=%d\n",
-                source.emptyPolls, source.staleFrames, noCredit, noSlot, encoder.credits, encoder.submitted, encoder.matched);
-            std::fprintf(stderr, "videoSite=%s line=%d emptyPolls=%u staleFrames=%u noCredit=%u noSlot=%u credits=%d submitted=%d matched=%d skipped=%d unmatched=%d\n",
-                stalled ? "encoderTimeout" : "captureTimeout", __LINE__, source.emptyPolls, source.staleFrames, noCredit, noSlot,
-                encoder.credits, encoder.submitted, encoder.matched, encoder.skipped, encoder.unmatched);
-            throw HRESULT_FROM_WIN32(ERROR_TIMEOUT);
-        }
-        bool fresh = false;
-        int tick = int((now-start)*0.06);
-        // Like macOS taking the first thumbnails before the stream or an inspect snapshot starts:
-        // wait up to a second for every display's first frame.
-        bool gated = composing && !composer.thumbnailsReady() && now - start < 1000;
-        if (!encoder.credits) ++noCredit;
-        else if (!gated && (!target.single || !encoder.submitted) && (!pattern || tick >= next)) {
-            auto slot = std::find_if(source.slots.begin(), source.slots.end(), [](const Slot& entry){ return !entry.busy; });
-            if (slot == source.slots.end()) ++noSlot;
-            else if (source.render(tick, context.Get(), *slot)) {
-                if (!pattern) {
-                    if (slot->captured.QuadPart <= requested.QuadPart) continue;
-                    refreshAt = 0;
-                }
-                source.emptyPolls = source.staleFrames = noCredit = noSlot = 0;
-                pending = &*slot;
-                pendingTick = std::max(next, tick);
-                fresh = true;
-                lastFrame = nowMs();
-            }
-        }
-        if (pending && (fresh || nowMs() >= retry)) {
-            double ready = nowMs();
-            double delay = skydive_video_cadence_delay(&cadence, ready/1000, fresh);
-            if (delay > 0) retry = ready + delay*1000;
-            else {
-                if (force) {
-                    encoder.requestKey();
-                    force = false;
-                }
-                encoder.submit(*pending, pendingTick);
-                if (target.single) encoder.finishSingle(*pending, pendingTick);
-                next = pendingTick + 1;
-                pending = nullptr;
-            }
-        }
-        LARGE_INTEGER wait{};
-        wait.QuadPart = pending ? -std::clamp<LONGLONG>(LONGLONG((retry-nowMs())*10000),1,5000) : -5000;
-        if (!SetWaitableTimer(timer.get(), &wait, 0, nullptr, nullptr, FALSE)) videoFailure(E_FAIL, "timerSet", __LINE__);
-        WaitForSingleObject(timer.get(), 10);
-    }
-    skydive_video_cadence_reset(&cadence);
+    runVideoLoop(source, composer, encoder, context.Get(), pattern, composing, refresh, *closed, timer.get());
 }
 
 // ---- --compose-probe: composition without a second monitor ----
@@ -741,6 +586,28 @@ struct ProbeCase {
     POINT pointer;
 };
 
+void requireProbeDesktop() {
+    using Desktop = WindowCard::Desktop;
+    LPWSTR buffer = nullptr;
+    DWORD bytes = 0;
+    if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfoEx, &buffer, &bytes))
+        return;
+    auto* info = reinterpret_cast<const WTSINFOEXW*>(buffer);
+    Desktop desktop = Desktop::unknown;
+    if (info && bytes >= sizeof(*info) && info->Level == 1) {
+        const auto& session = info->Data.WTSInfoExLevel1;
+        if (session.SessionState == WTSDisconnected) desktop = Desktop::disconnected;
+        else if (session.SessionFlags == WTS_SESSIONSTATE_LOCK) desktop = Desktop::locked;
+        else if (session.SessionState == WTSActive) desktop = Desktop::available;
+    }
+    WTSFreeMemory(buffer);
+    if (WindowCard::unavailable(desktop)) {
+        std::fprintf(stderr, "windowProbe=%s reconnect and unlock the desktop, then rerun --compose-probe\n",
+                     desktop == Desktop::disconnected ? "disconnected" : "locked");
+        throw HRESULT_FROM_WIN32(ERROR_NOT_READY);
+    }
+}
+
 int composeProbe(const std::wstring& directory) {
     HMONITOR primary = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
     ComPtr<ID3D11Device> device;
@@ -777,6 +644,7 @@ int composeProbe(const std::wstring& directory) {
         Source source;
         ComPtr<ID3D11Texture2D> input;
         if (entry.window) {
+            requireProbeDesktop();
             captureCursor = false;
             sourceWidth = nativeWidth;
             sourceHeight = nativeHeight;
@@ -801,7 +669,7 @@ int composeProbe(const std::wstring& directory) {
             slotDesc.Format = DXGI_FORMAT_NV12;
             slotDesc.MipLevels = slotDesc.ArraySize = slotDesc.SampleDesc.Count = 1;
             slotDesc.BindFlags = D3D11_BIND_RENDER_TARGET;
-            HR(device->CreateTexture2D(&slotDesc, nullptr, &source.slots[0].texture));
+            if (usesVideoProcessor(device.Get())) HR(device->CreateTexture2D(&slotDesc, nullptr, &source.slots[0].texture));
         }
         composer.setup(device.Get(), context.Get(), input.Get(), nativeWidth, nativeHeight, monitorDpi(primary), true);
         for (size_t index = 0; index < entry.displays.size(); ++index)
@@ -811,6 +679,8 @@ int composeProbe(const std::wstring& directory) {
         UINT w = 0, h = 0;
         if (entry.window) {
             source.compose = [&](ID3D11DeviceContext* ctx, Slot& target, int) { composer.render(ctx, target, true, entry.pointer); };
+            WindowCard card;
+            using Step = WindowCard::Step;
             double begin = nowMs();
             for (;;) {
                 MSG message{};
@@ -818,13 +688,20 @@ int composeProbe(const std::wstring& directory) {
                     TranslateMessage(&message);
                     DispatchMessageW(&message);
                 }
+                const BYTE* center = nullptr;
                 if (source.render(0, context.Get(), slot)) {
                     readPixels(device.Get(), context.Get(), input.Get(), pixels, w, h);
-                    const BYTE* center = pixels.data() + (size_t(h * 7 / 10) * w + w * 3 / 4) * 4;
-                    if (center[0] < 24 && std::abs(int(center[1]) - 128) < 24 && center[2] < 24) break;
+                    center = pixels.data() + (size_t(h * 7 / 10) * w + w * 3 / 4) * 4;
                 }
-                if (nowMs() - begin > 3000) {
-                    std::fprintf(stderr, "Timed out waiting for the synthetic window source card\n");
+                const auto step = card.observe(nowMs() - begin, center, source.staleFrames);
+                if (step == Step::ready) break;
+                if (step != Step::wait) requireProbeDesktop();
+                if (step == Step::restart) {
+                    source.restart(false);
+                } else if (step != Step::wait) {
+                    std::fprintf(stderr, "windowProbe=%s emptyPolls=%u staleFrames=%u mismatches=%u restarted=%d\n",
+                        step == Step::wrongColor ? "wrongColor" : step == Step::stale ? "stale" : "noFrame",
+                        source.emptyPolls, source.staleFrames, card.mismatches, int(card.restarted));
                     throw HRESULT_FROM_WIN32(ERROR_TIMEOUT);
                 }
                 Sleep(10);

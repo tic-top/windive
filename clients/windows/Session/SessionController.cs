@@ -12,14 +12,10 @@ sealed partial class SessionController : IDisposable
     internal readonly RunSettings Settings;
     internal static bool MeasureLatency { get; set; }
     LatencyRecorder? latency;
-    readonly SessionDiagnostics diagnostics;
-    static readonly HttpClient diagnosticsClient = new() { Timeout = TimeSpan.FromSeconds(20) };
-    bool diagnosticsReady, diagnosticsSending;
-    readonly List<string> sessionPrompts = [];
     readonly CancellationTokenSource shutdown = new();
     readonly TaskCompletionSource verified = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly Stopwatch clock = new();
-    readonly bool pattern, loopback, stats, steady;
+    readonly bool pattern, loopback, stats, steady, tailRtc;
     Size frame;
     readonly DisplaySelection display;
     bool editorFocused, exitOnStop, audioReady;
@@ -63,7 +59,7 @@ sealed partial class SessionController : IDisposable
     internal static Task<string> LoginApplication() => Task.Run(() => CodexCLIExecutableLocator.Locate().Application);
     ChatGPTSession? credentials;
     NativeCommands? commands;
-    NativePeer? peer;
+    IRealtimePeer? peer;
     string? session;
     volatile bool blue;
     bool ready, taskSent, running;
@@ -88,6 +84,15 @@ sealed partial class SessionController : IDisposable
     internal bool VoicePaused => voicePaused;
     internal bool Voice => voice;
     internal bool Live => running && !stopping;
+    internal (bool Enabled, double Level) Microphone
+    {
+        get
+        {
+            if (!Live || !audioReady || submission.Control.Microphone == 0 || peer is not { } current) return default;
+            double level = current.MicrophoneLevel;
+            return current.MicrophoneEnabled ? (true, level) : default;
+        }
+    }
     internal bool CanSubmit => Live && ready && taskSent;
     internal bool Checking => commands?.Checking == true;
     internal bool ExitOnStop => exitOnStop;
@@ -123,6 +128,13 @@ sealed partial class SessionController : IDisposable
         annotations.CanvasesChanged += host.RefreshComposer;
         effects = new EffectExecutor(this, host);
         Runner = new CommandRunner(this, host);
+#if WINDIVE_UNIFIED
+        tailRtc = true;
+#else
+        tailRtc = Environment.GetCommandLineArgs().Contains("--tailrtc") || args.Contains("--tailrtc") ||
+            File.Exists(Path.Combine(AppContext.BaseDirectory, "Windive-RTC.cmd"));
+#endif
+        if (tailRtc) args = args.Where(arg => arg != "--tailrtc").ToArray();
         stats = args.Length >= 2 && args[0] == "--rtc-loopback" && args.Contains("--stats") &&
             !args.Except(["--rtc-loopback", "--stats", "--steady"]).Any();
         steady = stats && args.Contains("--steady");
@@ -148,7 +160,6 @@ sealed partial class SessionController : IDisposable
         account = official ? null : configuredAccount;
         scope = endpoint?.OriginalString ?? "local";
         nack = new(origin);
-        diagnostics = new(origin);
         resuming = official ? previous : null;
         history = OpenHistory(official ? null : previous);
         frame = stats ? new Size(1600, 1000) : new Size(640, 480);
@@ -186,11 +197,7 @@ sealed partial class SessionController : IDisposable
                     _ => throw new InvalidDataException("Unknown NACK activity")
                 };
                 nack.Record(activity, stamp, TimeSpan.FromMilliseconds(input.QuietMs));
-                if (activity == RealtimeNack.Activity.Pointer)
-                {
-                    latency?.PointerInterruption();
-                    diagnostics.Record("pointerInterruption");
-                }
+                if (activity == RealtimeNack.Activity.Pointer) latency?.PointerInterruption();
             }
             if (control.Takeover == 0) return "ignored:core";
             TakeoverInput();
@@ -213,11 +220,7 @@ sealed partial class SessionController : IDisposable
         host.RefreshSharing();
     }
 
-    void TraceVideoGate()
-    {
-        latency?.Gate(voicePaused, submission.Control.Focused != 0);
-        diagnostics.Record("gate", new { voicePaused, composerFocused = submission.Control.Focused != 0 });
-    }
+    void TraceVideoGate() => latency?.Gate(voicePaused, submission.Control.Focused != 0);
 
     internal void CheckState()
     {
@@ -253,17 +256,13 @@ sealed partial class SessionController : IDisposable
         stopping = true;
         submission = new(default, 0);
         latency ??= LatencyRecorder.ForVideoFailure(failure, pattern, origin);
-        var stopData = LatencyRecorder.StopData(source, success, interrupted, voice, reason, failure, serverFailure);
-        latency?.Stopping(stopData);
-        diagnostics.Record("stop", stopData);
-        string? abnormal = diagnostics.Outcome(notice);
-        diagnosticsReady = abnormal != null;
+        latency?.Stopping(source, success, interrupted, voice, reason, failure, serverFailure);
         watch.Stop();
         result = success ? 0 : 1;
         Console.Error.WriteLine(serverFailure == null ? notice ?? (success ? "Completed" : "Stopped")
             : $"ServerFailure: {serverFailure.LogCode} ({serverFailure.LogType})");
-        host.SetStatus(abnormal ?? notice ?? "", isError: !success, reconnectVoice: serverFailure?.ReconnectVoice == true,
-            copy: failure != null || serverFailure != null, diagnostics: diagnosticsReady);
+        host.SetStatus(notice ?? "", isError: !success, reconnectVoice: serverFailure?.ReconnectVoice == true,
+            copy: failure != null || serverFailure != null);
         try { peer?.SetMicrophoneEnabled(false); }
         catch (Exception error) { Console.Error.WriteLine(error.Message); }
         try { Runner.ReleaseInput(); }
@@ -352,7 +351,6 @@ sealed partial class SessionController : IDisposable
     {
         var message = ApplicationCore.Text(text);
         var json = Tagged(message);
-        sessionPrompts.Add(text);
         latency?.Metrics.Submitted(message["event_id"]!.GetValue<string>(), Stopwatch.GetTimestamp());
         PeerSend(json);
         _ = effects.Apply(application.Dispatch("submit", new() { ["id"] = message["event_id"]!.GetValue<string>() }));
@@ -524,7 +522,9 @@ sealed partial class SessionController : IDisposable
         try
         {
             var control = application.UpdateControl(new(0, 0, focused ? Kind.Focus : Kind.Blur, 0));
+            bool microphoneChanged = submission.Control.Microphone != control.Microphone;
             UpdateGate(control);
+            if (microphoneChanged && audioReady && CanSubmit) host.RefreshSharing();
             if (control.Takeover != 0)
             {
                 Runner.ResetDisplay();
@@ -619,7 +619,6 @@ sealed partial class SessionController : IDisposable
                 catch (InvalidDataException) { throw new IOException(UICore.Text("notice.resumeInvalid")); }
             }
             var generation = application.Dispatch("start", new() { ["voice"] = voice }).Generation;
-            diagnostics.Record("start", new { synthetic = pattern, voice });
             history.Started(generation);
             if (!pattern)
             {
@@ -633,10 +632,10 @@ sealed partial class SessionController : IDisposable
             clock.Start();
             watch.Start();
             using var audio = new NativeAudio();
-            using var connection = new NativePeer(loopback, !pattern && voice);
+            await using IRealtimePeer connection = OpenPeer();
             if (MeasureLatency)
             {
-                latency = new LatencyRecorder(connection, pattern, host, diagnostics);
+                latency = new LatencyRecorder(connection, pattern, host);
                 TraceVideoGate();
             }
             connection.KeyFrameRequested += NativeVideo.RequestKeyFrame;
@@ -650,11 +649,7 @@ sealed partial class SessionController : IDisposable
                 if (!loopback) Post(() => Stop(StopCause.ProbeComplete, true, null));
             })
             {
-                TimingSample = (action, queueMs, executeMs, frameWaitMs) =>
-                {
-                    diagnostics.Performed(action, queueMs, executeMs, frameWaitMs);
-                    latency?.Performed(action, queueMs, executeMs, frameWaitMs);
-                },
+                TimingSample = latency == null ? null : latency.Performed,
                 ExecutionStarted = host.RefreshComposer,
                 FinishTask = pattern ? null : FinishTask,
                 StrictFrames = true,
@@ -680,13 +675,13 @@ sealed partial class SessionController : IDisposable
             var token = shutdown.Token;
             await connection.StartAsync(test == null ? Signal : test.AnswerAsync, token).WaitAsync(token);
             token.ThrowIfCancellationRequested();
+            await verified.Task.WaitAsync(TimeSpan.FromSeconds(12), token);
+            token.ThrowIfCancellationRequested();
             if (voice && !pattern)
             {
                 audioReady = true;
                 connection.SetMicrophoneEnabled(Control.Microphone != 0);
             }
-            await verified.Task.WaitAsync(TimeSpan.FromSeconds(12), token);
-            token.ThrowIfCancellationRequested();
             videoStarted = Stopwatch.GetTimestamp();
             try
             {
@@ -716,7 +711,15 @@ sealed partial class SessionController : IDisposable
         }
     }
 
-    async Task Stream(NativePeer connection, CancellationToken token)
+    IRealtimePeer OpenPeer()
+    {
+#if !WINDIVE_UNIFIED
+        if (!tailRtc) return new NativePeer(loopback, !pattern && voice);
+#endif
+        return new TailRtcPeer(loopback || endpoint?.IsLoopback == true, sendAudio: !pattern && voice);
+    }
+
+    async Task Stream(IRealtimePeer connection, CancellationToken token)
     {
         while (!token.IsCancellationRequested)
         {
@@ -793,36 +796,9 @@ sealed partial class SessionController : IDisposable
         }
     }
 
-    internal bool CanSendDiagnostics => diagnosticsReady && !diagnosticsSending;
-    internal Uri DiagnosticsEndpoint { get; set; } = SessionDiagnostics.Endpoint;
-
-    internal async void SendDiagnostics()
-    {
-        if (!CanSendDiagnostics) return;
-        diagnosticsSending = true;
-        host.SetStatus(UICore.Text("diagnostics.sending"), isError: true);
-        SessionDiagnostics.Result result;
-        try
-        {
-            string?[] prompts = [task, .. recentPrompts, .. sessionPrompts];
-            var body = await Task.Run(() => diagnostics.Report(DeviceProfile.Collect(), DeviceProfile.App(),
-                [.. DeviceProfile.PrivateTerms(account), .. prompts], DateTimeOffset.UtcNow));
-            result = await SessionDiagnostics.Upload(diagnosticsClient, DiagnosticsEndpoint, body, CancellationToken.None);
-        }
-        catch (Exception error)
-        {
-            Console.Error.WriteLine($"Diagnostics unavailable: {error.Message}");
-            result = new(null, UICore.Text("diagnostics.failed.network"), true);
-        }
-        diagnosticsSending = false;
-        diagnosticsReady = result.Retry;
-        host.SetStatus(result.Notice, isError: true, diagnostics: diagnosticsReady);
-    }
-
     public void Dispose()
     {
         latency?.Dispose();
-        diagnostics.Dispose();
         watch.Dispose();
         Runner.Dispose();
         annotations.Dispose();

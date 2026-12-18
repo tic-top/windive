@@ -3,6 +3,16 @@ using System.Drawing;
 using System.Text.Json;
 using System.Threading.Channels;
 
+if (args is ["--tailrtc-audio-helper"])
+{
+    Console.WriteLine("""{"type":"offer","sdp":"v=0"}""");
+    var answer = JsonSerializer.Deserialize<JsonElement>((await Console.In.ReadLineAsync())!);
+    if (!answer.GetProperty("type").ValueEquals("answer")) throw new InvalidDataException("Expected an RTC answer.");
+    Console.WriteLine("""{"type":"ready"}""");
+    while (await Console.In.ReadLineAsync() != null) { }
+    return;
+}
+
 if (args is ["--pattern", var width, "682"])
 {
     Console.Error.WriteLine("adapter=private-name vendor=8086");
@@ -26,6 +36,9 @@ if (args is ["--pattern", var width, "682"])
     return;
 }
 
+if (args is [] or ["--tailrtc-audio"]) await TailRtcAudioChecks.Run();
+if (args is ["--tailrtc-audio"]) return;
+
 static async Task CheckVideoLogs(int width)
 {
     var root = Directory.CreateTempSubdirectory();
@@ -44,7 +57,7 @@ static async Task CheckVideoLogs(int width)
         {
             using var recorder = LatencyRecorder.ForVideoFailure(error, true, start, root.FullName)
                 ?? throw new Exception("Missing failure log without latency monitor");
-            recorder.Stopping(LatencyRecorder.StopData(StopCause.SessionError, false, false, true, "private-name", error, null));
+            recorder.Stopping(StopCause.SessionError, false, false, true, "private-name", error, null);
         }
         var path = Directory.GetFiles(root.FullName, "*.jsonl").Single();
         string[] lines;
@@ -108,7 +121,12 @@ var completed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinua
 void Post(Action action) => events.Writer.TryWrite(action);
 void Fail(Exception error) => completed.TrySetException(error);
 using var test = new NativeTest(false, false, Post, Fail, message => completed.TrySetResult(message));
-using var peer = new NativePeer(loopback: true);
+using IRealtimePeer peer = args switch
+{
+    ["--tailrtc", var helper] when Path.IsPathFullyQualified(helper) => new TailRtcPeer(true, helper),
+    [] => new NativePeer(loopback: true),
+    _ => throw new ArgumentException("Expected --tailrtc <absolute path to windive-rtc>")
+};
 var pointer = Point.Empty;
 var size = new Size(640, 480);
 bool second = false;

@@ -33,8 +33,19 @@ int skydive_abi_check(void) {
     reply = skydive_history_call(NULL, "not json", 0.0);
     ok = ok && reply && strstr(reply, "badRequest") != NULL;
     skydive_string_free(reply);
+    reply = skydive_history_call(NULL, "{\"op\":\"ledgerQuery\",\"account\":\"a\",\"target\":\"t\",\"query\":{\"type\":\"list\"}}", 0.0);
+    ok = ok && reply && strstr(reply, "\"revision\":0") && strstr(reply, "\"status\":\"ok\"");
+    skydive_string_free(reply);
     skydive_history_free(history);
     if (!ok) return 13;
+    SkydiveReservation *reservation = skydive_reservation_new();
+    if (!reservation) return 106;
+    reply = skydive_reservation_call(reservation,
+        "{\"version\":1,\"generation\":0,\"now\":0,\"event\":{\"type\":\"tick\"}}");
+    ok = reply && strcmp(reply, "{\"action\":null,\"generation\":0,\"phase\":\"empty\",\"version\":1}") == 0;
+    skydive_string_free(reply);
+    skydive_reservation_free(reservation);
+    if (!ok) return 107;
     SkydiveApplication *app = skydive_application_new();
     if (!app) return 80;
     reply = skydive_application_call(app, "{\"version\":1,\"op\":\"start\",\"voice\":true}");
@@ -208,27 +219,6 @@ int skydive_abi_check(void) {
         skydive_string_free(reply);
         skydive_ui_free(ui);
         if (!ok) return 36;
-    }
-    {
-        SkydiveDiagnostics *diagnostics = skydive_diagnostics_new();
-        if (!diagnostics) return 37;
-        char *reply = skydive_diagnostics_call(diagnostics, "{\"op\":\"record\",\"line\":\"{\\\"kind\\\":\\\"stop\\\",\\\"data\\\":{\\\"source\\\":\\\"PeerFailure\\\",\\\"success\\\":false}}\"}");
-        int ok = reply && strcmp(reply, "{\"ok\":null}") == 0;
-        skydive_string_free(reply);
-        reply = skydive_diagnostics_call(diagnostics, "{\"op\":\"outcome\",\"message\":null}");
-        ok = ok && reply && strstr(reply, "\"abnormal\":true") != NULL;
-        skydive_string_free(reply);
-        reply = skydive_diagnostics_call(diagnostics, "{\"op\":\"report\",\"createdMs\":1}");
-        ok = ok && reply && strstr(reply, "\\\"schema\\\":1") != NULL;
-        skydive_string_free(reply);
-        reply = skydive_diagnostics_call(NULL, "{\"op\":\"endpoint\"}");
-        ok = ok && reply && strstr(reply, "/v1/reports") != NULL;
-        skydive_string_free(reply);
-        reply = skydive_diagnostics_call(NULL, "{\"op\":\"outcome\"}");
-        ok = ok && reply && strstr(reply, "badRequest") != NULL;
-        skydive_string_free(reply);
-        skydive_diagnostics_free(diagnostics);
-        if (!ok) return 38;
     }
     return 0;
 }

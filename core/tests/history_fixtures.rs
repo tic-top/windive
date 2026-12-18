@@ -71,6 +71,35 @@ fn history_fixtures_through_the_abi() {
 }
 
 #[test]
+fn ledger_storage_format_known_answer() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/history/ledger-format/known-answer.json")).unwrap();
+    let format = call(std::ptr::null_mut(), &json!({"op":"ledgerFormat"}), 0.0);
+    for (field, expected) in fixture["format"].as_object().unwrap() {
+        assert_eq!(&format["ok"][field], expected, "{field}");
+    }
+    assert_eq!(format["ok"]["initializeSQL"], fixture["legacySchema"]);
+    assert_eq!(format["ok"]["markerSlot"], fixture["marker"]["slot"]);
+    assert_eq!(format["ok"]["markerAAD"], fixture["marker"]["aad"]);
+    assert_eq!(
+        call(std::ptr::null_mut(), &json!({"op":"ledgerFormat","initializeSQL":"DROP TABLE state"}), 0.0),
+        format,
+    );
+    let scope = call(
+        std::ptr::null_mut(),
+        &json!({"op":"ledgerScope", "account":fixture["account"], "target":fixture["target"]}),
+        0.0,
+    );
+    assert_eq!(scope["ok"], fixture["scope"]);
+    let aad = call(std::ptr::null_mut(), &json!({"op":"ledgerRowAAD", "slot":fixture["row"]["slot"]}), 0.0);
+    assert_eq!(aad["ok"]["aad"], fixture["row"]["aad"]);
+    for invalid in ["AA==", "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"] {
+        let bad_slot = call(std::ptr::null_mut(), &json!({"op":"ledgerRowAAD", "slot":invalid}), 0.0);
+        assert_eq!(bad_slot["error"], "badRequest");
+    }
+}
+
+#[test]
 fn malformed_requests_are_errors_not_crashes() {
     let handle = skydive_history_new();
     for request in [json!({}), json!({"op": "nope"}), json!({"op": "receive"}), json!({"op": "open", "mode": "resume"})]

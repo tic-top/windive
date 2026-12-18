@@ -11,18 +11,97 @@ interface INativeAudioInput : IDisposable
     bool TryRead(short[] samples);
 }
 
+sealed class NativeMicrophone(Func<INativeAudioInput>? openInput, Func<bool> connected,
+    Action<NativeAudioSender> send, Action<Exception> failed) : IDisposable
+{
+    readonly object gate = new();
+    NativeAudioSender? active;
+    long? lastPacketAt;
+    CancellationToken token;
+    CancellationTokenRegistration cancellation;
+    bool ready, disposed;
+
+    public bool Enabled { get { lock (gate) return active != null; } }
+    public double Level { get { lock (gate) return active?.Level ?? 0; } }
+
+    public void Ready(CancellationToken lifetime)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            token = lifetime;
+            cancellation = lifetime.Register(() => SetEnabled(false));
+            token.ThrowIfCancellationRequested();
+            ready = true;
+        }
+    }
+
+    public void SetEnabled(bool enabled)
+    {
+        lock (gate)
+        {
+            if (!enabled)
+            {
+                Stop();
+                return;
+            }
+            ObjectDisposedException.ThrowIf(disposed, this);
+            token.ThrowIfCancellationRequested();
+            if (!ready || !connected())
+                throw new InvalidOperationException("Microphone requires a connected, bidirectional Opus session.");
+            active ??= new NativeAudioSender(openInput ?? (() => new NativeAudioInput()), Pump, lastPacketAt);
+        }
+    }
+
+    void Stop()
+    {
+        if (active is not { } previous) return;
+        active = null;
+        lastPacketAt = previous.LastPacketAt ?? lastPacketAt;
+        previous.Dispose();
+    }
+
+    void Pump(NativeAudioSender sender)
+    {
+        try
+        {
+            lock (gate)
+            {
+                if (active != sender) return;
+                if (token.IsCancellationRequested || !connected()) Stop();
+                else send(sender);
+            }
+        }
+        catch (Exception error) { failed(error); }
+    }
+
+    public void Dispose()
+    {
+        lock (gate)
+        {
+            if (disposed) return;
+            disposed = true;
+            cancellation.Unregister();
+            Stop();
+        }
+    }
+}
+
 sealed class NativeAudioSender : IDisposable
 {
     internal const int Rate = 48000, FrameSamples = Rate / 50;
+    const int MeterExpiryMs = 240;
     readonly INativeAudioInput input;
     readonly System.Threading.Timer timer;
     readonly short[] samples = new short[FrameSamples];
     readonly byte[] packet = new byte[1000];
 #pragma warning disable CS0618
-    readonly OpusEncoder encoder = new(Rate, 1, OpusApplication.OPUS_APPLICATION_VOIP) { Bitrate = 32000 };
+    readonly Lazy<OpusEncoder> encoder = new(() => new(Rate, 1, OpusApplication.OPUS_APPLICATION_VOIP) { Bitrate = 32000 });
 #pragma warning restore CS0618
     readonly long? previousPacketAt;
     readonly long openedAt;
+    volatile bool stopped;
+    public bool Stopped => stopped;
     public long? LastPacketAt { get; private set; }
     public double Level { get; private set; }
 
@@ -40,44 +119,47 @@ sealed class NativeAudioSender : IDisposable
         {
             timer.Dispose();
             input?.Dispose();
-            encoder.Dispose();
             throw;
         }
     }
 
-    public void Pump(RTCPeerConnection peer)
+    public void Pump(RTCPeerConnection peer) => Pump((samples, gap) =>
+    {
+        int length = encoder.Value.Encode(samples, FrameSamples, packet, packet.Length);
+        if (length <= 0) throw new IOException("Microphone Opus encoding failed.");
+        uint timestamp = unchecked(peer.AudioLocalTrack.Timestamp + gap);
+        peer.AudioStream.SendAudioAt(timestamp, FrameSamples, new ArraySegment<byte>(packet, 0, length));
+    });
+
+    public void Pump(Action<short[], uint> send)
     {
         if (input.TryRead(samples))
         {
             double energy = 0;
             foreach (short sample in samples) energy += sample * sample;
             Level = Math.Sqrt(energy / FrameSamples) / 32768;
-            int length = encoder.Encode(samples, FrameSamples, packet, packet.Length);
-            if (length <= 0) throw new IOException("Microphone Opus encoding failed.");
             long now = Environment.TickCount64;
-            uint timestamp = peer.AudioLocalTrack.Timestamp;
-            if (LastPacketAt == null && previousPacketAt is long previous)
-            {
-                long gap = Math.Max(0, (now - previous) * (Rate / 1000) - FrameSamples);
-                timestamp = unchecked(timestamp + (uint)gap);
-            }
-            peer.AudioStream.SendAudioAt(timestamp, FrameSamples, new ArraySegment<byte>(packet, 0, length));
+            long gap = LastPacketAt == null && previousPacketAt is long previous
+                ? Math.Max(0, (now - previous) * (Rate / 1000) - FrameSamples) : 0;
+            send(samples, unchecked((uint)gap));
             LastPacketAt = now;
             timer.Change(0, Timeout.Infinite);
         }
         else
         {
-            if (Environment.TickCount64 - (LastPacketAt ?? openedAt) > 3000)
-                throw new IOException("The microphone stopped delivering audio.");
+            long elapsed = Environment.TickCount64 - (LastPacketAt ?? openedAt);
+            if (elapsed > 3000) throw new IOException("The microphone stopped delivering audio.");
+            if (elapsed > MeterExpiryMs) Level = 0;
             timer.Change(5, Timeout.Infinite);
         }
     }
 
     public void Dispose()
     {
+        stopped = true;
         timer.Dispose();
         input.Dispose();
-        encoder.Dispose();
+        if (encoder.IsValueCreated) encoder.Value.Dispose();
         Array.Clear(samples);
         Array.Clear(packet);
     }

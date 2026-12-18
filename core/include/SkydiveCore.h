@@ -54,6 +54,11 @@ void skydive_history_free(SkydiveHistory *handle);
 char *skydive_history_call(SkydiveHistory *handle, const char *request, double now);
 void skydive_string_free(char *text);
 
+typedef struct SkydiveReservation SkydiveReservation;
+SkydiveReservation *skydive_reservation_new(void);
+char *skydive_reservation_call(const SkydiveReservation *handle, const char *request);
+void skydive_reservation_free(SkydiveReservation *handle);
+
 /* ---- SD application lifecycle and ordered effects (core/APPLICATION.md) ----
  * One versioned JSON request per call. Free replies with skydive_string_free.
  * Use one handle per session, on one thread at a time; free it once after
@@ -255,11 +260,6 @@ SkydiveUI *skydive_ui_new(void);
 void skydive_ui_free(SkydiveUI *handle);
 char *skydive_ui_call(SkydiveUI *handle, const char *request);
 /* ---- end user-facing flow and copy ---- */
-
-typedef struct SkydiveDiagnostics SkydiveDiagnostics;
-SkydiveDiagnostics *skydive_diagnostics_new(void);
-void skydive_diagnostics_free(SkydiveDiagnostics *handle);
-char *skydive_diagnostics_call(SkydiveDiagnostics *handle, const char *request);
 
 #ifdef __cplusplus
 }

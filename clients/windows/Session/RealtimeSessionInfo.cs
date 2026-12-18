@@ -64,6 +64,7 @@ sealed class RealtimeSessionInfo : IDisposable
         {
             null => response["ok"]?.DeepClone(),
             "invalidIdentifier" => throw new InvalidDataException("Invalid session event ID"),
+            "tooManyTools" => throw new InvalidDataException("Too many tool requests"),
             var error => throw new InvalidDataException($"Session event failed: {error} {response["message"]}")
         };
     }

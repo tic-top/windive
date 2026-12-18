@@ -36,5 +36,6 @@ extension RealtimeHistory {
             calls += transcript.count
         }
         print("PASS \(files.count) shared history fixtures, \(calls) calls replayed through Swift JSON and the C ABI")
+        try HistoryLedgerProbe.run(fixtures: directory)
     }
 }

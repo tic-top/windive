@@ -120,7 +120,6 @@ final class CommandRunner {
         if let scope = RealtimeNack.Activity(rawValue: control.record) {
             let time = CMTime(value: Int64(clamping: timeNS), timescale: 1_000_000_000)
             capture?.recordInput(scope, at: time, quietMS: quiet)
-            if scope == .pointer { session?.diagnostics.record("pointerInterruption") }
         }
         if control.takeover != 0 { takeoverFromInput() }
     }
@@ -135,7 +134,7 @@ final class CommandRunner {
     func composerFocusChanged(_ focused: Bool) {
         let control = application.updateControl(focused ? .focus : .blur)
         capture?.updateSubmission(control)
-        peer?.setMicrophoneEnabled(control.microphone != 0)
+        session?.setMicrophoneEnabled(control.microphone != 0)
         if control.takeover != 0 { takeoverFromInput() }
     }
 
@@ -172,7 +171,7 @@ final class CommandRunner {
             try? sendResult(command, status: "skipped", code: "user_input")
         }
         if reviewedTarget != nil || commands.reviewInterrupted {
-            session.finish(UICore.text("notice.confirmationInterrupted"), cause: .reviewCancelled)
+            session.finish(UICore.text("notice.confirmationInterrupted"))
         }
     }
 
@@ -196,7 +195,7 @@ final class CommandRunner {
             overlays.cancelReview()
         }
         if result.invalidateReview {
-            session.finish(UICore.text("notice.cancelledAfterConfirmation"), cause: .reviewCancelled)
+            session.finish(UICore.text("notice.cancelledAfterConfirmation"))
             return
         }
         if result.cancelInspection {
@@ -349,8 +348,6 @@ final class CommandRunner {
                             try await capture.waitForActionFrame(after: cutoff)
                         }
                     }
-                    session.diagnostics.performed(action, executeMs: RealtimeTrace.milliseconds(started.duration(to: performed)),
-                                                  frameWaitMs: RealtimeTrace.milliseconds(performed.duration(to: .now)))
                     if CommandLine.arguments.contains("--latency-metrics") {
                         let frameWait = RealtimeTrace.milliseconds(performed.duration(to: .now))
                         print("metric \(command.type).perform \(RealtimeTrace.milliseconds(started.duration(to: performed)))")
@@ -373,7 +370,7 @@ final class CommandRunner {
                     displayPointer = DisplayPointer()
                     if action == .review || reviewedTarget != nil {
                         try? sendResult(command, status: "interrupted", code: "review_cancelled")
-                        session.finish(UICore.text("notice.confirmationInvalid"), cause: .reviewCancelled)
+                        session.finish(UICore.text("notice.confirmationInvalid"))
                         return
                     }
                     if case CanvasError.tooManyCanvases = error {
@@ -388,7 +385,7 @@ final class CommandRunner {
                         let pending = commands.drain()
                         for skipped in pending { try? sendResult(skipped, status: "skipped", code: "unsupported") }
                         if commands.reviewInterrupted {
-                            session.finish(UICore.text("notice.confirmationInvalid"), cause: .reviewCancelled)
+                            session.finish(UICore.text("notice.confirmationInvalid"))
                             return
                         }
                     }
@@ -443,7 +440,7 @@ final class CommandRunner {
         try sendResult(command, status: result.status, code: result.code)
         guard result == .approved else {
             for pending in commands.drain() { try sendResult(pending, status: "skipped", code: "review_cancelled") }
-            session.finish(UICore.text(result == .timedOut ? "notice.confirmationTimedOut" : "notice.notApproved"), cause: .reviewCancelled)
+            session.finish(UICore.text(result == .timedOut ? "notice.confirmationTimedOut" : "notice.notApproved"))
             return
         }
     }
@@ -455,7 +452,7 @@ final class CommandRunner {
         let pending = commands.drain()
         for skipped in pending { try sendResult(skipped, status: "skipped", code: "stale_context") }
         if commands.reviewInterrupted {
-            session.finish(UICore.text("notice.screenChangedBeforeConfirmation"), cause: .reviewCancelled)
+            session.finish(UICore.text("notice.screenChangedBeforeConfirmation"))
             throw CancellationError()
         }
         commands.interrupt()

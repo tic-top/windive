@@ -15,13 +15,20 @@ final class SetupState: ObservableObject {
     @Published private(set) var checkingAccount = false
     @Published private(set) var accountNotice: String?
     @Published private(set) var microphoneDenied = false
+    private let microphoneStatus: @MainActor () -> AVAuthorizationStatus
+    private let checkMicrophone: @MainActor () async -> Bool
+    private var requestingMicrophone = false
     var onStepChanged: ((Step) -> Void)?
     /// Keeps the step across launches; nil keeps it in memory only (`--ui-snapshots`).
     private let store: UserDefaults?
 
     /// `step` opens at that step instead of the saved one (`--ui-snapshots`), like C# `SetupState`.
-    init(store: UserDefaults? = .standard, step: Step? = nil) {
+    init(store: UserDefaults? = .standard, step: Step? = nil,
+         microphoneStatus: @escaping @MainActor () -> AVAuthorizationStatus = { SessionController.microphoneStatus },
+         requestMicrophone: @escaping @MainActor () async -> Bool = { await SessionController.requestMicrophone() }) {
         self.store = store
+        self.microphoneStatus = microphoneStatus
+        checkMicrophone = requestMicrophone
         let saved = step?.rawValue ?? store?.string(forKey: Self.stepKey)
         self.step = Step(rawValue: core.open(platform: "macos", step: saved,
                                              requiresAccount: SessionController.requiresAccount).step) ?? .welcome
@@ -64,13 +71,25 @@ final class SetupState: ObservableObject {
     }
 
     func requestMicrophone() async -> Bool {
-        microphone(allowed: await SessionController.requestMicrophone())
+        guard step == .microphone, !requestingMicrophone else { return false }
+        requestingMicrophone = true
+        defer { requestingMicrophone = false }
+        let allowed = await checkMicrophone()
+        guard step == .microphone else { return false }
+        return microphone(allowed: allowed)
+    }
+
+    func refreshMicrophonePermission() {
+        guard step == .microphone, !requestingMicrophone else { return }
+        let status = microphoneStatus()
+        microphone(allowed: status != .denied && status != .restricted)
     }
 
     /// Shows the answer to the microphone request (C# `Microphone`).
     @discardableResult
     func microphone(allowed: Bool) -> Bool {
-        microphoneDenied = !allowed
+        let denied = !allowed
+        if microphoneDenied != denied { microphoneDenied = denied }
         return allowed
     }
 }

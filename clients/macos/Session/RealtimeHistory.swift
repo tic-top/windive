@@ -179,6 +179,23 @@ final class RealtimeHistory {
         ((try? call(["op": "takeAttachment", "id": id])) as? String).flatMap { Data(base64Encoded: $0) }
     }
 
+    static func ledgerMutation(_ continuation: Continuation) -> [String: Any] {
+        ["type": "saveHistory", "continuation": continuation.blob]
+    }
+
+    static func ledgerContinuation(_ snapshot: [String: Any]) -> Continuation? {
+        guard snapshot["status"] as? String == "ok", let result = snapshot["result"] as? [String: Any],
+              let blob = result["continuation"] as? String, let resume = result["canResumeRemotely"] as? Bool,
+              let notes = result["hasTaskNotes"] as? Bool, let items = result["historyItemCount"] as? Int
+        else { return nil }
+        return Continuation(blob: blob, canResumeRemotely: resume, hasTaskNotes: notes, historyItemCount: items)
+    }
+
+    nonisolated static func ledgerCall(_ request: [String: Any]) throws -> [String: Any] {
+        guard let result = try ok(call(nil, request, now: 0)) as? [String: Any] else { throw Failure.invalidRequest }
+        return result
+    }
+
     func close() { _ = try? call(["op": "close"]) }
     func clearSelectedText() { _ = try? call(["op": "clearSelectedText"]) }
     func invalidateContinuation() { _ = try? call(["op": "invalidateContinuation"]) }

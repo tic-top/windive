@@ -113,6 +113,16 @@ Check(menu.CanResume && menu.Items.Count == 8 && menu.Items[2]!["title"]!.GetVal
 Check(UICore.Text("windows.display", new() { ["number"] = 2, ["width"] = 1920, ["height"] = 1080 }) == "Display 2 · 1920×1080" &&
     UICore.Text("no.such.id") == "no.such.id" && UICore.Failure("unsupported", "computer.zoom") == "暂不支持官方动作 computer.zoom。" &&
     UICore.Closed("client_closed") == null, "Copy wrappers");
+var silent = VoiceMeter.Sample(true, 0, animationsEnabled: true);
+var quiet = VoiceMeter.Sample(true, 0.01, animationsEnabled: true);
+var loud = VoiceMeter.Sample(true, 0.16, animationsEnabled: true);
+Check(silent == new VoiceMeter(true, 0) && quiet.Level > silent.Level && loud.Level > quiet.Level && loud.Level <= 1,
+    "The meter distinguishes silent PCM from different live recording levels.");
+Check(VoiceMeter.Sample(false, 1, animationsEnabled: true) == default &&
+    VoiceMeter.Sample(false, 1, animationsEnabled: false) == default, "Disabled capture ignores the last level.");
+Check(VoiceMeter.Sample(true, 0, animationsEnabled: false) is { Capturing: true, Level: > 0 } steady &&
+    steady == VoiceMeter.Sample(true, 1, animationsEnabled: false), "Reduced motion keeps a static recording indicator.");
+Console.WriteLine("PASS Windows voice meter: silence, live level, capture off and reduced motion");
 Console.WriteLine($"PASS {files.Length} UI fixture files, {calls} calls replayed through .NET JSON and the C ABI; " +
     "setup actions, composer controls, menu entries and setting kinds handled; wrappers");
 

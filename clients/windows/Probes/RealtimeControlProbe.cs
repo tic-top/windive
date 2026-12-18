@@ -5,6 +5,7 @@ sealed partial class Realtime
     static void RunControlProbe()
     {
         ProbeComposerWindow();
+        ProbeVoiceMeterControls();
         ProbeVoiceRecovery();
         ProbeOutsideClick();
         using var controls = new Realtime(["--realtime", "--execute", "Synthetic window probe"], null, true);
@@ -117,8 +118,27 @@ sealed partial class Realtime
                 throw new InvalidDataException($"{state}: {action.Text} at {action.Bounds} after {previous.Text} at {previous.Bounds}");
             previous = action;
         }
-        foreach (var other in new Control[] { window.reconnect, window.sendDiagnostics, window.copyError, window.dismissNotice })
+        foreach (var other in new Control[] { window.reconnect, window.copyError, window.dismissNotice })
             if (!actions.Contains(other) && other.Visible) throw new InvalidDataException($"{state}: stray {other.Text}");
+    }
+
+    static void ProbeVoiceMeterControls()
+    {
+        var settings = new Windows.UI.ViewManagement.UISettings();
+        using var button = new ComposerButton("wave");
+        using var compact = new CompactComposer(offscreen: true);
+        var live = VoiceMeter.Sample(true, 0.25, settings.AnimationsEnabled);
+        button.Meter = compact.Meter = live;
+        if (button.Meter != live || compact.Meter != live || button.AccessibleDescription != UICore.Text("windows.microphone.on") ||
+            compact.Orb.AccessibleDescription != button.AccessibleDescription)
+            throw new InvalidDataException("Both composer controls should indicate active capture.");
+        button.Meter = compact.Meter = VoiceMeter.Sample(false, 1, settings.AnimationsEnabled);
+        if (button.Meter != default(VoiceMeter) || compact.Meter != default(VoiceMeter) ||
+            button.AccessibleDescription != UICore.Text("windows.microphone.off") || compact.Orb.AccessibleDescription != button.AccessibleDescription)
+            throw new InvalidDataException("Both composer controls should clear the level when capture is off.");
+        button.Meter = compact.Meter = null;
+        if (button.AccessibleDescription != null || compact.Orb.AccessibleDescription != null)
+            throw new InvalidDataException("Idle composer controls should clear their microphone description.");
     }
 
     static void ProbeComposerWindow()
@@ -236,29 +256,11 @@ sealed partial class Realtime
         if (window.reconnect.Visible || window.prompt.Text != "Synthetic draft")
             throw new InvalidDataException("Reconnect would discard the draft");
         window.prompt.Clear();
-        if (window.status.Text != "会话异常结束：SD · service_unavailable · Try later" || window.retry || window.controller.Running)
+        if (window.status.Text != "SD · service_unavailable · Try later" || window.retry || window.controller.Running)
             throw new InvalidDataException("Expected an explicit voice reconnect next to copy, not an automatic retry");
-        CheckNotice(window, "voice failure", window.reconnect, window.sendDiagnostics, window.copyError, window.dismissNotice);
-        var profile = DeviceProfile.Collect();
-        if (profile["platform"]?.GetValue<string>() != "windows" || profile["os"]?["build"] == null ||
-            profile["gpus"]!.AsArray().Count == 0 || profile["displays"]!.AsArray().Count == 0 || DeviceProfile.App()["install"] == null)
-            throw new InvalidDataException("Incomplete device profile");
-        window.controller.DiagnosticsEndpoint = new Uri("http://127.0.0.1:9/v1/reports");
-        window.sendDiagnostics.PerformClick();
-        if (window.status.Text != UICore.Text("diagnostics.sending") || window.sendDiagnostics.Visible)
-            throw new InvalidDataException("Diagnostics did not start sending");
-        var waiting = System.Diagnostics.Stopwatch.StartNew();
-        while (window.status.Text == UICore.Text("diagnostics.sending") && waiting.Elapsed < TimeSpan.FromSeconds(40))
-        {
-            Application.DoEvents();
-            Thread.Sleep(10);
-        }
-        if (window.status.Text != UICore.Text("diagnostics.failed.network")) throw new InvalidDataException($"Diagnostics: {window.status.Text}");
-        CheckNotice(window, "diagnostics retry", window.sendDiagnostics, window.dismissNotice);
-        Console.WriteLine($"PASS device profile ({profile["gpus"]!.AsArray().Count} GPU, {profile["displays"]!.AsArray().Count} display) and diagnostics retry offline");
+        CheckNotice(window, "voice failure", window.reconnect, window.copyError, window.dismissNotice);
         ((ISessionHost)window).SetStatus("Ready");
-        if (window.copyError.Visible || window.reconnect.Visible || window.sendDiagnostics.Visible)
-            throw new InvalidDataException("Stale error actions");
+        if (window.copyError.Visible || window.reconnect.Visible) throw new InvalidDataException("Stale error actions");
         window.displays.SelectedIndex = window.displays.Items.Count - 1;
         window.Restart(true);
         if (!window.retry || window.resumeHistory || !window.nextArgs.SequenceEqual(["--realtime", "--voice"]))
@@ -415,6 +417,20 @@ sealed partial class Realtime
             Check(setup.Send("continueWithoutVoice") && setup.View.Step == "ready", "Setup without voice");
             Check(setup.View.Actions.Single().Title == "Open Skydive" && setup.Send("openSkydive") && setup.Complete,
                 "Setup completes");
+        }
+        bool microphoneAllowed = false;
+        using (var setup = new SetupState(null, "microphone", microphoneAllowed: () => microphoneAllowed))
+        {
+            int changes = 0;
+            setup.ViewChanged += () => changes++;
+            setup.RefreshMicrophonePermission();
+            Check(!setup.RequestMicrophone() && changes == 1 && setup.MicrophoneDenied && setup.View.Note != null &&
+                setup.View.Actions.Any(action => action.Id == "microphoneSettings"), "Microphone denial appears once");
+            microphoneAllowed = true;
+            setup.RefreshMicrophonePermission();
+            Check(setup.RequestMicrophone() && changes == 2 && !setup.MicrophoneDenied && setup.View.Note == null &&
+                setup.View.Actions.All(action => action.Id != "microphoneSettings"), "Microphone approval clears the denial");
+            Check(setup.Send("microphoneAllowed") && setup.Complete, "Voice setup completes after approval");
         }
         controls.prompt.Enabled = true;
         controls.prompt.Text = "";

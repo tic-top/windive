@@ -87,6 +87,52 @@ static void RunApplicationFixtures()
 }
 
 RunApplicationFixtures();
+RunReservationFixtures();
+
+static void RunReservationFixtures()
+{
+    var root = Environment.GetEnvironmentVariable("SKYDIVE_CORE_FIXTURES") ??
+        Path.GetFullPath(Path.Combine(SourceDirectory(), "../../core/tests/fixtures"));
+    int calls = 0;
+    var actions = new HashSet<ReservationCore.ActionType>();
+    foreach (var file in Directory.GetFiles(Path.Combine(root, "reservation"), "*.json").Order(StringComparer.Ordinal))
+    {
+        using var core = new ReservationCore();
+        var steps = JsonNode.Parse(File.ReadAllText(file))!.AsArray();
+        for (int index = 0; index < steps.Count; index++)
+        {
+            var step = steps[index]!;
+            var request = step["request"]!.ToJsonString();
+            var expected = step["response"]!.AsObject();
+            var replies = new string[step["count"]?.GetValue<int>() ?? 1];
+            if (replies.Length == 1) replies[0] = core.Call(request);
+            else Parallel.For(0, replies.Length, i => replies[i] = core.Call(request));
+            var decoded = replies.Select(reply => JsonNode.Parse(reply)).ToArray();
+            if (decoded.Count(reply => Same(reply, expected)) != 1 ||
+                decoded.Count(reply => Same(reply, step["others"])) != replies.Length - 1)
+                throw new InvalidDataException($"{Path.GetFileName(file)} reservation step {index}: {string.Join(", ", replies)}");
+            if (!expected.ContainsKey("error"))
+            {
+                foreach (var reply in replies)
+                {
+                    if (ReservationCore.DecodeAction(reply) is not { } action) continue;
+                    Check(action.Type switch
+                    {
+                        ReservationCore.ActionType.Prepare or ReservationCore.ActionType.ConnectOrdinary => true,
+                        ReservationCore.ActionType.Invalidate => action.Reason.HasValue,
+                        ReservationCore.ActionType.ConnectReserved => action.Handle is > 0,
+                        ReservationCore.ActionType.ConnectionReady => action.Path.HasValue,
+                        _ => throw new InvalidDataException("Unknown reservation action")
+                    });
+                    actions.Add(action.Type);
+                }
+            }
+            calls += replies.Length;
+        }
+    }
+    Check(actions.SetEquals(Enum.GetValues<ReservationCore.ActionType>()));
+    Console.WriteLine($"PASS {calls} reservation fixture calls");
+}
 
 static void TestLatencyLogs()
 {
@@ -193,77 +239,6 @@ int sessionCalls = Replay("session", RealtimeSessionInfo.NewHandle, RealtimeSess
 int nackCalls = Replay("nack", RealtimeNack.NewHandle, RealtimeNack.Invoke, RealtimeNack.FreeHandle);
 Check(sessionCalls > 50 && nackCalls > 40);
 Console.WriteLine($"PASS session fixtures ({sessionCalls} calls) and NACK fixtures ({nackCalls} calls) through .NET JSON and the C ABI");
-int diagnosticsCalls = Replay("diagnostics", SessionDiagnostics.NewHandle, SessionDiagnostics.Invoke, SessionDiagnostics.FreeHandle);
-Check(diagnosticsCalls > 50);
-Console.WriteLine($"PASS diagnostics fixtures ({diagnosticsCalls} calls) through .NET JSON and the C ABI");
-TestDiagnostics();
-
-static void TestDiagnostics()
-{
-    using (var normal = new SessionDiagnostics(Stopwatch.GetTimestamp()))
-    {
-        normal.Record("stop", new { source = "StopButton", success = false, interrupted = true });
-        Check(normal.Outcome(null) == null);
-    }
-    using var diagnostics = new SessionDiagnostics(Stopwatch.GetTimestamp());
-    diagnostics.Record("start", new { synthetic = true, voice = false, task = "synthetic secret task" });
-    diagnostics.Performed(ApplicationCore.Action.Input, 1.5, 2, 3);
-    diagnostics.Record("stop", new { source = "PeerFailure", success = false, interrupted = false, errorType = "IOException" });
-    Check(diagnostics.Outcome("Peer failed for synthetic-user") == "会话异常结束：Peer failed for synthetic-user");
-    var device = new JsonObject { ["platform"] = "windows", ["name"] = "SYNTHETIC-PC", ["os"] = new JsonObject { ["version"] = "10.0.26100", ["build"] = "26100.1" } };
-    string body = diagnostics.Report(device, new JsonObject { ["version"] = "Dev build 0000000", ["install"] = "development" },
-        ["synthetic-user", null], DateTimeOffset.FromUnixTimeMilliseconds(5));
-    var report = JsonNode.Parse(body)!.AsObject();
-    var kinds = report["records"]!.AsArray().Select(record => record!["kind"]!.GetValue<string>()).ToArray();
-    Check(report["schema"]!.GetValue<int>() == 1 && report["createdMs"]!.GetValue<long>() == 5 &&
-          report["error"]!.GetValue<string>() == "Peer failed for <redacted>" && report["device"]!["name"] == null &&
-          kinds.SequenceEqual(["start", "action", "stop"]) && report["records"]![1]!["data"]!["action"]!.GetValue<string>() == "input" &&
-          !body.Contains("secret", StringComparison.Ordinal));
-    Check(SessionDiagnostics.Endpoint == new Uri("https://openskydive-diagnostics.openskydive.workers.dev/v1/reports"));
-
-    int port;
-    using (var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
-    {
-        probe.Start();
-        port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
-    }
-    var endpoint = new Uri($"http://127.0.0.1:{port}/v1/reports");
-    var replies = new Queue<(int Status, string Body)>([(503, "{}"), (429, "{}"), (422, "{}"), (201, "{\"id\":\"rpt_synthetic1\"}")]);
-    var received = new List<(string Method, string Path, string? Type, string Body)>();
-    using var listener = new System.Net.HttpListener();
-    listener.Prefixes.Add($"http://127.0.0.1:{port}/v1/");
-    listener.Start();
-    var serving = Task.Run(async () =>
-    {
-        while (replies.Count > 0)
-        {
-            var context = await listener.GetContextAsync();
-            using (var reader = new StreamReader(context.Request.InputStream, System.Text.Encoding.UTF8))
-                received.Add((context.Request.HttpMethod, context.Request.Url!.AbsolutePath, context.Request.ContentType, await reader.ReadToEndAsync()));
-            var (status, text) = replies.Dequeue();
-            context.Response.StatusCode = status;
-            var bytes = System.Text.Encoding.UTF8.GetBytes(text);
-            await context.Response.OutputStream.WriteAsync(bytes);
-            context.Response.Close();
-        }
-    });
-    using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-    var quota = SessionDiagnostics.Upload(client, endpoint, body, CancellationToken.None).GetAwaiter().GetResult();
-    Check(quota == new SessionDiagnostics.Result(null, "诊断发送失败：今天的接收额度已用完，请稍后重试。", true));
-    var limited = SessionDiagnostics.Upload(client, endpoint, body, CancellationToken.None).GetAwaiter().GetResult();
-    Check(limited == new SessionDiagnostics.Result(null, "诊断发送失败：发送过于频繁，请一分钟后重试。", true));
-    var rejected = SessionDiagnostics.Upload(client, endpoint, body, CancellationToken.None).GetAwaiter().GetResult();
-    Check(rejected == new SessionDiagnostics.Result(null, "诊断发送失败：服务器不接受这个版本的报告，请更新应用。", false));
-    var sent = SessionDiagnostics.Upload(client, endpoint, body, CancellationToken.None).GetAwaiter().GetResult();
-    Check(sent == new SessionDiagnostics.Result("rpt_synthetic1", "已发送，编号 rpt_synthetic1", false));
-    Check(serving.Wait(TimeSpan.FromSeconds(5)) && received.Count == 4 &&
-          received.All(request => request.Method == "POST" && request.Path == "/v1/reports" &&
-                                  request.Type == "application/json" && request.Body == body));
-    listener.Stop();
-    var offline = SessionDiagnostics.Upload(client, endpoint, body, CancellationToken.None).GetAwaiter().GetResult();
-    Check(offline == new SessionDiagnostics.Result(null, "诊断发送失败：无法连接服务器，可重试。", true));
-    Console.WriteLine("PASS diagnostics ring, redaction, upload success, quota, rate limit, rejected schema, retry and offline");
-}
 
 // tests/SessionEvents.json, the row format both clients replayed before the core.
 using (var info = new RealtimeSessionInfo())
@@ -288,13 +263,10 @@ using (var info = new RealtimeSessionInfo())
 {
     var reply = JsonSerializer.SerializeToElement(info.Observe(Json(new { type = "tool.call", call_id = "one" })));
     Check(reply.GetProperty("type").GetString() == "tool.result.submit" && reply.GetProperty("call_id").GetString() == "one");
-    var repeated = JsonSerializer.SerializeToElement(info.Observe(Json(new { type = "tool.call", call_id = "one" })));
-    Check(repeated.GetProperty("call_id").GetString() == "one" && repeated.GetProperty("status").GetString() == "failed");
-    var unusual = JsonSerializer.SerializeToElement(info.Observe(Json(new { type = "tool.call", call_id = " zero​width " })));
-    Check(unusual.GetProperty("call_id").GetString() == " zero​width ");
+    Check(info.Observe(Json(new { type = "tool.call", call_id = "one" })) == null);
     try
     {
-        info.Observe(Json(new { type = "tool.call" }));
+        info.Observe(Json(new { type = "tool.call", call_id = "zero​width" }));
         Check(false);
     }
     catch (InvalidDataException) { }

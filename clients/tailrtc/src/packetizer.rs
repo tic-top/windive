@@ -23,13 +23,7 @@ unsafe extern "C" fn collect(context: *mut c_void, payload: *const u8, length: u
     0
 }
 
-pub fn packetize(
-    annex_b: &[u8],
-    capture: u64,
-    submitted_us: i64,
-    display_us: i64,
-    view: Option<&[u8]>,
-) -> Result<Vec<Vec<u8>>, String> {
+fn validate(annex_b: &[u8]) -> Result<(), String> {
     if annex_b.len() > MAX_FRAME_BYTES {
         return Err("H.264 access unit exceeds 8 MiB".into());
     }
@@ -37,14 +31,37 @@ pub fn packetize(
     if zeros < 2 || annex_b.get(zeros) != Some(&1) || annex_b.len() <= zeros + 1 {
         return Err("expected an Annex B access unit".into());
     }
+    Ok(())
+}
+
+pub fn encoded(annex_b: &[u8]) -> Result<Vec<Vec<u8>>, String> {
+    validate(annex_b)?;
+    split(&[annex_b], annex_b.len())
+}
+
+pub fn packetize(
+    annex_b: &[u8],
+    capture: u64,
+    submitted_us: i64,
+    display_us: i64,
+    view: Option<&[u8]>,
+) -> Result<Vec<Vec<u8>>, String> {
+    validate(annex_b)?;
     if view.is_some_and(|bytes| bytes.len() != 10) {
         return Err("SVIEW must have 10 bytes".into());
     }
     let offset = prefix_offset(annex_b).ok_or("missing NAL after AUD")?;
     let mut prefix = [0; PREFIX_CAPACITY];
     let size = frame_prefix(&mut prefix, capture, submitted_us, display_us, view);
-    let mut packets = Vec::<Vec<u8>>::with_capacity(3 + annex_b.len() / 1178);
-    for part in [&annex_b[..offset], &prefix[..size], &annex_b[offset..]] {
+    split(
+        &[&annex_b[..offset], &prefix[..size], &annex_b[offset..]],
+        annex_b.len(),
+    )
+}
+
+fn split(parts: &[&[u8]], frame_size: usize) -> Result<Vec<Vec<u8>>, String> {
+    let mut packets = Vec::<Vec<u8>>::with_capacity(3 + frame_size / 1178);
+    for part in parts {
         if part.is_empty() {
             continue;
         }
@@ -76,6 +93,12 @@ mod tests {
         assert_eq!(&packets[1][13..19], b"STIME\x03");
         assert_eq!(&packets[2][13..19], b"SVIEW\x01");
         assert_eq!(packets[3], [0x65, 42]);
+        let mut timed = Vec::new();
+        for packet in &packets {
+            timed.extend_from_slice(&[0, 0, 0, 1]);
+            timed.extend_from_slice(packet);
+        }
+        assert_eq!(encoded(&timed).unwrap(), packets);
     }
 
     #[test]

@@ -26,12 +26,25 @@ enum ProbeLauncher {
             }
             return true
         }
+        if CommandLine.arguments.contains("--tailrtc-audio-probe") {
+            Task {
+                do {
+                    try await MacSpeechProbe.checkTailRtc(video: CommandLine.arguments.contains("--test-pattern"))
+                    exit(EXIT_SUCCESS)
+                } catch {
+                    print("Windive RTC voice probe failed: \(error.localizedDescription)")
+                    exit(EXIT_FAILURE)
+                }
+            }
+            return true
+        }
         if CommandLine.arguments.contains("--voice-probe") {
             do {
                 try SyntheticAudioDevice.probe()
                 let speech = try MacSpeechProbe()
                 try SkydiveRealtimePeer.checkSyntheticDevice(speech.device)
-                print("PASS synthetic PCM, input device and WebRTC factory")
+                print(SkydiveRealtimePeer.unified ? "PASS synthetic PCM, resampling, mute and resume" :
+                    "PASS synthetic PCM, input device and WebRTC factory")
                 exit(EXIT_SUCCESS)
             } catch {
                 print("Voice probe failed: \(error.localizedDescription)")
@@ -105,9 +118,22 @@ enum ProbeLauncher {
                 exit(EXIT_FAILURE)
             }
         }
+        if CommandLine.arguments.contains("--permissions-probe") {
+            Task {
+                do {
+                    try await SetupPermissionProbe.run()
+                    exit(EXIT_SUCCESS)
+                } catch {
+                    print("Permissions probe failed: \(error)")
+                    exit(EXIT_FAILURE)
+                }
+            }
+            return true
+        }
         if CommandLine.arguments.contains("--mac-probe") {
             Task {
                 do {
+                    try await SetupPermissionProbe.run()
                     try await RealtimeProbe.checkMac()
                     exit(EXIT_SUCCESS)
                 } catch {
@@ -125,6 +151,18 @@ enum ProbeLauncher {
                 } catch {
                     print(error.localizedDescription)
                     exit(1)
+                }
+            }
+            return true
+        }
+        if CommandLine.arguments.contains("--input-protection-probe") {
+            Task {
+                do {
+                    try await RealtimeInputProbe.checkKeyboardProtection()
+                    exit(EXIT_SUCCESS)
+                } catch {
+                    print(error.localizedDescription)
+                    exit(EXIT_FAILURE)
                 }
             }
             return true

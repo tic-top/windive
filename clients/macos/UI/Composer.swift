@@ -100,8 +100,8 @@ struct Composer: View {
         .onChange(of: state.focusRequest) { _, _ in focused = true }
         .onChange(of: focused) { _, value in controller.composerFocusChanged(value) }
         .onAppear { focused = !state.compact }
-        .task(id: state.voiceOn) {
-            if state.voiceOn { await controller.watchVoiceMeter() }
+        .task(id: state.voiceOn && state.microphoneEnabled && !reduceMotion) {
+            if state.voiceOn && state.microphoneEnabled && !reduceMotion { await controller.watchVoiceMeter() }
         }
         .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.81), value: state.compact)
         .contextMenu {
@@ -164,10 +164,6 @@ struct Composer: View {
             Text(notice).font(.system(size: 12, weight: .medium)).lineLimit(3).textSelection(.enabled)
             if state.canReconnectVoice && state.task.isEmpty {
                 Button(UICore.text("composer.reconnectVoice"), action: startVoice)
-                    .controlSize(.small).fixedSize()
-            }
-            if state.canSendDiagnostics {
-                Button(UICore.text("diagnostics.send"), action: controller.sendDiagnostics)
                     .controlSize(.small).fixedSize()
             }
             Button { state.notice = nil } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
@@ -281,11 +277,14 @@ struct Composer: View {
 
             HStack(spacing: 3) {
                 Button(action: openLogo) {
-                    Text(view.compactLabel)
-                        .lineLimit(1)
-                        .font(.system(size: 11, weight: .medium))
-                        .frame(maxWidth: .infinity, alignment: view.compactLeading ? .leading : .center)
-                        .contentShape(Rectangle())
+                    HStack(spacing: 4) {
+                        if state.voiceOn && !state.suppressCommands { voiceMeter }
+                        Text(view.compactLabel)
+                            .lineLimit(1)
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .frame(maxWidth: .infinity, alignment: view.compactLeading ? .leading : .center)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 if view.compactStop { stopButton(diameter: 16, view) }
@@ -309,17 +308,23 @@ struct Composer: View {
 
     private func waveform(label: String) -> some View {
         Button(action: controller.toggleVoice) {
-            HStack(spacing: 1.6) {
-                ForEach(Array([5.0, 9.0, 7.0, 4.0].enumerated()), id: \.offset) { _, range in
-                    Capsule().frame(width: 1.25, height: 2.5 + range * state.voiceLevel)
-                }
-            }
-            .foregroundStyle(composerInk)
-            .frame(width: 28, height: 26)
-            .contentShape(Circle())
-            .animation(reduceMotion ? nil : .linear(duration: 0.12), value: state.voiceLevel)
+            voiceMeter
+                .foregroundStyle(composerInk)
+                .frame(width: 28, height: 26)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain).accessibilityLabel(label).help(label)
+    }
+
+    private var voiceMeter: some View {
+        let level = reduceMotion && state.microphoneEnabled ? 0.6 : state.voiceLevel
+        return HStack(spacing: 1.6) {
+            ForEach(Array([5.0, 9.0, 7.0, 4.0].enumerated()), id: \.offset) { _, range in
+                Capsule().frame(width: 1.25, height: 2.5 + range * level)
+            }
+        }
+        .accessibilityHidden(true)
+        .animation(reduceMotion || !state.microphoneEnabled ? nil : .linear(duration: 0.12), value: level)
     }
 
     private func stopButton(diameter: CGFloat, _ view: UICore.ComposerView) -> some View {

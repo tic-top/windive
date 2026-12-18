@@ -31,16 +31,11 @@
     "op": "observe",
     "event": {
      "type": "tool.call",
-     "call_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     "call_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
    },
    "response": {
-    "ok": {
-     "type": "tool.result.submit",
-     "call_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "status": "failed",
-     "output": "Tool not declared by Skydive."
-    },
+    "error": "invalidIdentifier",
     "state": {
      "label": null,
      "windowIndex": null,
@@ -58,104 +53,7 @@
     }
    },
    "response": {
-    "ok": {
-     "type": "tool.result.submit",
-     "call_id": "",
-     "status": "failed",
-     "output": "Tool not declared by Skydive."
-    },
-    "state": {
-     "label": null,
-     "windowIndex": null,
-     "totals": null
-    }
-   }
-  },
-  {
-   "handle": "s",
-   "request": {
-    "op": "observe",
-    "event": {
-     "type": "tool.call",
-     "call_id": " a "
-    }
-   },
-   "response": {
-    "ok": {
-     "type": "tool.result.submit",
-     "call_id": " a ",
-     "status": "failed",
-     "output": "Tool not declared by Skydive."
-    },
-    "state": {
-     "label": null,
-     "windowIndex": null,
-     "totals": null
-    }
-   }
-  },
-  {
-   "handle": "s",
-   "request": {
-    "op": "observe",
-    "event": {
-     "type": "tool.call",
-     "call_id": "bom﻿"
-    }
-   },
-   "response": {
-    "ok": {
-     "type": "tool.result.submit",
-     "call_id": "bom﻿",
-     "status": "failed",
-     "output": "Tool not declared by Skydive."
-    },
-    "state": {
-     "label": null,
-     "windowIndex": null,
-     "totals": null
-    }
-   }
-  },
-  {
-   "handle": "s",
-   "request": {
-    "op": "observe",
-    "event": {
-     "type": "tool.call",
-     "call_id": "tab\t"
-    }
-   },
-   "response": {
-    "ok": {
-     "type": "tool.result.submit",
-     "call_id": "tab\t",
-     "status": "failed",
-     "output": "Tool not declared by Skydive."
-    },
-    "state": {
-     "label": null,
-     "windowIndex": null,
-     "totals": null
-    }
-   }
-  },
-  {
-   "handle": "s",
-   "request": {
-    "op": "observe",
-    "event": {
-     "type": "tool.call",
-     "call_id": "line\nbreak"
-    }
-   },
-   "response": {
-    "ok": {
-     "type": "tool.result.submit",
-     "call_id": "line\nbreak",
-     "status": "failed",
-     "output": "Tool not declared by Skydive."
-    },
+    "error": "invalidIdentifier",
     "state": {
      "label": null,
      "windowIndex": null,
@@ -187,7 +85,7 @@
     "op": "observe",
     "event": {
      "type": "tool.call",
-     "call_id": null
+     "call_id": "bom﻿"
     }
    },
    "response": {
@@ -204,7 +102,8 @@
    "request": {
     "op": "observe",
     "event": {
-     "type": "tool.call"
+     "type": "tool.call",
+     "call_id": "tab\t"
     }
    },
    "response": {
@@ -249,12 +148,7 @@
     }
    },
    "response": {
-    "ok": {
-     "type": "tool.result.submit",
-     "call_id": "café",
-     "status": "failed",
-     "output": "Tool not declared by Skydive."
-    },
+    "ok": null,
     "state": {
      "label": null,
      "windowIndex": null,

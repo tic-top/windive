@@ -34,17 +34,6 @@ app=dist/OpenSkydive.app/Contents/MacOS/OpenSkydive
 
 在相同终端运行 `"$app"` 可启动连接本机网关的 Mac 客户端，双击 Esc 停止任务。网关以 Ctrl+C 停止。`SD_CHAT_URL` 默认是 `http://127.0.0.1:3425/v1/chat/completions`，`SD_MODEL` 可以改成其他视觉模型。截图、任务、转写文字及最近动作会由 Magpie 转发到模型服务，上游可能收费。
 
-## SGLang Streaming Session 后端
-
-将 `SD_BACKEND=sglang` 与 `SD_SGLANG_URL`（默认 `http://127.0.0.1:30000`）一起设置，可切换为常驻增量 KV-Cache 模式（`sglang_session.py`）：
-
-```bash
-SD_BACKEND=sglang SD_SGLANG_URL=http://127.0.0.1:30000 uv run --directory gateway --frozen python server.py
-```
-
-- 每个 WebRTC 会话通过 `/open_session`（`streaming=True`）建立独立的 SGLang 流式会话，后续每轮仅向 `/generate` 发送增量块（显式时钟块、动作回执或 `NACK`、用户文字/语音以及最新 1 帧画面），不再重复发送 System Prompt 与历史上下文；断开时调用 `/close_session` 释放显存。
-- 支持 `SVIEW v1` 多屏元数据解析、`<SILENT>` 静默等待、`computer.inspect` 高清帧请求与 `computer.inspect.started` 精确时间戳回显，以及按 `SD_CONTEXT_LIMIT`（默认 `131072`）与 `SD_CONTEXT_RESET_PERCENT`（默认 `0.8`）触发的自动会话滚动重置。
-
 ## 语音
 
 默认用 SenseVoice 本地识别。原始音频留在本机，转写文字随截图发给 Magpie。更换模式前先停掉当前网关。

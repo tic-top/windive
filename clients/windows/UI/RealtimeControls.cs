@@ -12,7 +12,7 @@ sealed partial class Realtime
     readonly Button share = new ComposerButton("send") { Text = UICore.Text("composer.send"), Visible = false };
     readonly Button speak = new ComposerButton("mic") { Text = UICore.Text("composer.speak") };
     readonly Button cancelVoice = new ComposerButton("close") { Text = UICore.Text("composer.cancelVoice"), Visible = false };
-    readonly Button disconnectVoice = new ComposerButton("wave") { Text = UICore.Text("composer.disconnectVoice"), Visible = false };
+    readonly ComposerButton disconnectVoice = new("wave") { Text = UICore.Text("composer.disconnectVoice"), Visible = false };
     readonly Spinner progress = new() { Visible = false };
     readonly Button resumeVoice = new ComposerButton("resume") { Text = UICore.Text("composer.resumeVoice"), Visible = false };
     readonly Control spacer = new() { Visible = false };
@@ -65,8 +65,11 @@ sealed partial class Realtime
         resumeVoice.Click += (_, _) => controller.Resume();
         // The submission fence tests composerFocused.
         // Composer.swift binds this to the editor, not activation of its host window.
-        void FocusChanged(object? sender, EventArgs e) =>
+        void FocusChanged(object? sender, EventArgs e)
+        {
             SetComposerFocus(prompt.Focused, Visible, WindowState);
+            UpdateVoiceMeter();
+        }
         prompt.GotFocus += FocusChanged;
         prompt.LostFocus += FocusChanged;
         VisibleChanged += FocusChanged;
@@ -184,13 +187,13 @@ sealed partial class Realtime
     void Speak()
     {
         if (controller.SignalError is { } signalError) { SetComposerStatus(signalError, true, copy: true); return; }
+        if (controller.Running) return;
         if (setup is { View.Step: "microphone" })
         {
             if (!setup.RequestMicrophone()) return;
             setup.Send("microphoneAllowed");
         }
-        if (controller.Running) return;
-        if (!SetupState.MicrophoneAllowed())
+        else if (!SetupState.MicrophoneAllowed())
         {
             SetComposerStatus(UICore.Text("windows.microphone.denied"), true);
             return;
@@ -251,6 +254,7 @@ sealed partial class Realtime
     void ShowSetup()
     {
         if (setup == null) return;
+        setup.RefreshMicrophonePermission();
         if (setupWindow is not { IsDisposed: false })
         {
             var window = setupWindow = new SkydiveSetup(setup);
@@ -479,6 +483,7 @@ sealed partial class Realtime
         if (view.Dismiss == null) hovering = false;
         LayoutComposer();
         UpdatePill(view);
+        UpdateVoiceMeter();
         Text = Working || Live ? $"{UICore.Text("app.name")} · {view.CompactLabel}" : UICore.Text("app.name");
     }
 

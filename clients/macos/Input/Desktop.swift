@@ -181,38 +181,34 @@ enum Desktop {
         }
     }
 
-    static func tap(_ key: Key, unicode: [UInt16] = [], send: (CGEvent) -> Void) throws {
+    static func tap(_ key: Key, unicode: [UInt16] = [], validate: () throws -> Void, send: (CGEvent) -> Void) throws {
         let down = try key.event(down: true)
         let up = try key.event(down: false)
-        try Task.checkCancellation()
-        for event in [down, up] {
-            if !unicode.isEmpty {
-                unicode.withUnsafeBufferPointer {
-                    event.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress)
-                }
+        if !unicode.isEmpty {
+            unicode.withUnsafeBufferPointer {
+                down.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress)
             }
-            send(event)
+            var empty: UInt16 = 0
+            up.keyboardSetUnicodeString(stringLength: 0, unicodeString: &empty)
         }
-    }
-
-    static func typeText(_ text: String, send: (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }) async throws {
-        try await typeText(text, validate: {}, send: send)
+        try validate()
+        try Task.checkCancellation()
+        send(down)
+        send(up)
     }
 
     static func typeText(_ text: String, validate: () throws -> Void, send: (CGEvent) -> Void) async throws {
         var buffer: [UInt16] = []
         for scalar in text.unicodeScalars {
             if buffer.count + scalar.utf16.count > 16 {
-                try validate()
-                try tap(Key(code: 0), unicode: buffer, send: send)
+                try tap(Key(code: 0), unicode: buffer, validate: validate, send: send)
                 buffer.removeAll(keepingCapacity: true)
                 try await Task.sleep(for: .milliseconds(12))
             }
             buffer.append(contentsOf: scalar.utf16)
         }
         if !buffer.isEmpty {
-            try validate()
-            try tap(Key(code: 0), unicode: buffer, send: send)
+            try tap(Key(code: 0), unicode: buffer, validate: validate, send: send)
         }
     }
 

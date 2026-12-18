@@ -1,9 +1,10 @@
 # History fixtures
 
-Language-neutral replays of the Swift `RealtimeHistory` probes. Any client can replay these files:
-the Rust core does it today (`tests/history_fixtures.rs`), and Swift and C# can later. Each file is
+Language-neutral replays of history and the offline ledger. Rust, Swift and C# replay these files. Each file is
 one scenario: `{"name", "source", "let"?, "steps": [...]}`. Steps run in order and share named
 histories, continuations and snapshots.
+
+`ledger-format/known-answer.json` pins the v4 SQL schema, account tag, scope token, slot, AAD and sealed rows. Rust checks the ABI contract. Swift and C# read the same fixture rows and authenticate rows written by their storage adapters against the fixture key and AAD. The fixture ciphertext uses fixed nonces and a synthetic key.
 
 ## Values
 
@@ -12,6 +13,7 @@ Values are expanded before use. A single-key object whose key starts with `$` is
 | Macro | Value |
 |---|---|
 | `{"$let": "name"}` | the file's `let.name`, expanded |
+| `{"$continuation": "name"}` | the opaque blob from a named continuation |
 | `{"$repeat": [text, n]}` | `text` repeated `n` times |
 | `{"$concat": [s, …]}` | the strings joined |
 | `{"$base64": {"utf8": s}}` / `{"$base64": {"byte": b, "count": n}}` | standard base64 of those bytes |
@@ -55,6 +57,7 @@ Numbers compare by value, so `10` equals `10.0`.
 | `apply_task` | `on`, `type`, `task_id` (may be absent), `result` | a `computer.task.*` command |
 | `close`, `clear_selected_text`, `invalidate` | `on` | lifecycle calls |
 | `take_attachment` | `on`, `id`, `expect` (base64 or `null`) | takes a received attachment |
+| `ledger` | `request`, optional `from`/`as`, `expect` | calls a ledger operation, selects and saves opaque snapshots by name, and checks the result without the candidate snapshot |
 | `check` | `on`, then any of `tasks` (`[[id, title, state]]`), `task_ids`, `task_states`, `previous_task_ids`, `texts` (`null` = no snapshot), `session_id`, `issue`, `attachments` | compares state |
 
 `pages` decodes `memory.history.page` replies. Every chunk must have:

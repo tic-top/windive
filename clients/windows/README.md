@@ -2,6 +2,8 @@
 
 ## 安装与更新
 
+统一 RTC 预览版用便携 ZIP，不覆盖稳定安装。请在 Windows 的「设置 → 系统 → 系统信息」确认系统类型：Intel 和 AMD 的 x64 系统用 `Windive-RTC-win-x64.zip`，骁龙等 ARM64 系统优先用 `Windive-RTC-win-arm64.zip`（若该版本提供）。解压到空目录，运行 `Windive-RTC.cmd`，不要在不同架构的包之间混用 DLL 或程序。
+
 要使用自动更新，请从 [Windive Releases](https://github.com/tic-top/windive/releases) 选择提供 `Windive-win-Setup.exe` 的稳定版。安装版不需要另装 .NET。便携 ZIP 和未安装的本地构建没有后台检查，通知区的 **Download Updates…** 打开发行页。迁移时先退出旧版，再安装并使用新的快捷方式。
 
 安装版在启动时及之后约每 6 小时检查更新，也可以右键通知区图标选择 **Check for Updates…**。如果正在运行会话，先结束会话。客户端校验更新清单签名及完整包的 SHA-256，下载完成后选择 **Restart and Update** 重新启动；不会因为发现新版而自动中断任务。更新只从 Windive 的最新稳定 Release 获取，仓库未公开或未提供签名清单时无法自动更新。
@@ -16,6 +18,8 @@
 |---|---|
 | `.\BuildNative.cmd --dev --desktop` | `bin\dev-desktop-x64\OpenSkydive.exe` |
 | `.\BuildNative.cmd --dev` | `bin\dev-console-x64\OpenSkydive.exe` |
+
+Windows ARM64 统一实验版：安装 VS 2022 MSVC ARM64 工具、Windows SDK 和 `clang-cl`，执行 `rustup target add aarch64-pc-windows-msvc`。在 x64 主机的 **x64_arm64 Cross Tools** 命令行（`vcvarsamd64_arm64.bat`）确认 `VSCMD_ARG_TGT_ARCH=arm64`，从仓库根目录运行 `node clients/tailrtc/desktop.mjs`。该命令用 VS 目标架构而不是 Node 进程架构选择 .NET 自包含运行时、Rust 目标和视频组件，并检查五个原生文件的 PE 架构。运行 `dist\unified\win-arm64\Windive-RTC.cmd`。x64 使用独立输出和缓存，正式安装包仍只构建 x64。
 
 首次构建并行编译 .NET 主程序、C++ 视频组件和 Rust 核心。随后按源码内容、构建配置和输出文件检查变化。只改 C# 时复用原生组件，项目依赖和还原结果未变时跳过 NuGet 还原。只改原生代码时复用主程序。无改动时直接显示 `Up to date`。
 
@@ -117,6 +121,8 @@ Rust 决定 `computer.input.nack` 的范围（`pointer/keyboard/all`）和接管
 两块以上显示器时可在设置中勾选 “Share all displays with Skydive for this app run”。显示器按左、上、设备名排序，活动屏另加 112 像素缩略栏，竖屏用底栏，其余用右栏。helper 为每块屏各开一个 WGC 会话，约每秒刷新一次缩略图，GPU 上用 VideoProcessor 缩放、D2D 绘边框，再转 NV12 编码。鼠标所在屏为红框，其余灰框。每帧附带 helper 按当时指针位置算出的 SVIEW，单屏不发 SVIEW。模型移到缩略图上只预看，左键点击后切到该屏，等新屏首帧送出后才回执。高清帧同样带栏，栏宽按比例放大，坐标经 `skydive_display_remap` 映射回普通帧。布局、命中、路由和 SVIEW 载荷都调用与 Mac 相同的 C ABI，差异见 `core/DISPLAY-DIVERGENCES.md`。
 
 `NativeVideo.exe --compose-probe <目录>` 不需要第二块屏。它在主屏旁虚构横屏和竖屏显示器，用纯色纹理检查红灰边框、缩略图、活动区、栏底、箭头和编码，再用 WGC 仅采集探针自己创建的测试卡窗口，检查绿色目标。每组写出画布 `.bmp` 与编码后的 `.h264`，标准输出逐组打印 `PASS/FAIL`、布局、SVIEW 和缩略图矩形。
+
+最后一组必须有可绘制的交互桌面。`windowProbe=disconnected` 或 `locked` 表示未完成窗口验证，须重连并解锁远程桌面，保持窗口可见再运行；前三组成功不代表 WGC 通过。探针先画测试卡，再开始采集。若 1 秒内未看到绿色目标，重建一次帧池和会话，总等待仍为 3 秒。`noFrame`、`stale`、`wrongColor` 分别表示未取得帧、只收到旧帧、取得新帧但未看到预期色块。所有未通过情况均返回非零，不用离屏图替代窗口帧。
 
 2026-12-16 测试机 接了第二块屏，两块屏都是 144 dpi（150%）、横屏：`\\.\DISPLAY1` 2560×1600 接 AMD 610M，`\\.\DISPLAY6` 3840×2160 接 RTX 4070 Laptop，测过两种排列（DISPLAY1 主屏在左，以及 DISPLAY6 主屏、DISPLAY1 在 (-2560,550)）。合成探针 `--compose-probe` 在两块 GPU 上均通过：横屏 1056×590（活动区 944×590，右栏，缩略图 `(950,28,100,56)`、`(950,137,100,63)`），竖屏 532×1056（活动区 532×944，底栏），鼠标在活动屏时 SVIEW 为 `02 02 00 00 05 00 00 00 03 20`，在虚构左屏时为 `02 01 ff ff f9 ac 00 00 00 50`。实时两屏测试先用不透明的全屏测试卡盖住两块屏，管道读写，每块屏轮流作活动屏（两种顺序），指针在两屏间移动（SetCursorPos），两块 GPU、system 和 composite 两种光标模式都测了。DISPLAY1 活动时解码帧为 1056×590，缩略图 `(950,25,100,63)`、`(950,140,100,56)`；DISPLAY6 活动时为 1184×604（点 2560×1440 → 1072×604），缩略图 `(1078,25,100,63)`、`(1078,140,100,56)`。两者都与 C# `VideoSize`/`DisplayLayout` 和 core `skydive_display_layout` 一致。第二种排列下 8 组共 598 帧，SVIEW 零错误，例如 DISPLAY1 活动、指针在 DISPLAY6 (1920,1080) 时为 `01 02 00 00 07 80 00 00 04 38`。红框跟着指针所在的屏走，箭头只在指针位于活动屏时出现在活动区（composite 模式为 helper 画的箭头）。另一屏测试卡变色后，最慢 1.054 秒进入缩略图。用真实的 `RealtimeInspection` 和 GPU helper 做带缩略栏的 inspect，两块屏都成功：DISPLAY1 解码 IDR 1490×832（活动区 1332×832，栏 158），DISPLAY6 为 2010×1024（活动区 1820×1024，栏 190），等于 `DetailLayout`；栏内点经 `Remap` 落回普通帧的同一缩略图。仿照 `SwitchDisplay` 停掉旧屏、启动新屏，到新屏第一帧分别用了 788 ms 和 775 ms，首帧就是新布局，在 10 秒等待之内。实测还发现 WGC 时间戳系统性超前（见 [NativeVideo.md](NativeVideo.md)），`captureCounter` 会把它截到取帧时刻。仍未验证的有三项：OEM 箭头热点为 `(0,0)`，非零热点的缩放没测；完整客户端由模型驱动切屏、inspect 没经回放网关跑（测试机 的 `replay/node_modules` 缺 `werift`）；没有物理竖屏。
 

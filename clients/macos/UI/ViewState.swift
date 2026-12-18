@@ -35,12 +35,8 @@ final class ViewState: ObservableObject {
     @Published private(set) var recentPrompts: [String] = []
     @Published private(set) var tasks: [RealtimeHistory.TaskSummary] = []
     @Published var canReconnectVoice = false
-    @Published var canSendDiagnostics = false
     @Published var notice: String? {
-        didSet {
-            canReconnectVoice = false
-            canSendDiagnostics = false
-        }
+        didSet { canReconnectVoice = false }
     }
     @Published var voiceCoach = false
     @Published private(set) var needsPermissions = false
@@ -49,6 +45,7 @@ final class ViewState: ObservableObject {
     @Published private(set) var working = false
     @Published private(set) var voiceOn = false
     @Published private(set) var voiceStarting = false
+    @Published private(set) var microphoneEnabled = false
     @Published private(set) var voiceLevel = 0.0
     @Published private(set) var compact = false
     @Published private(set) var focusRequest = 0
@@ -111,7 +108,15 @@ final class ViewState: ObservableObject {
     func save(_ continuation: RealtimeHistory.Continuation?) { savedSession = continuation }
     func setActivity(_ label: String?) { activityLabel = label }
     func setPreview(_ label: String?) { previewLabel = label }
-    func setVoiceLevel(_ level: Double) { voiceLevel = level }
+    func setMicrophoneEnabled(_ enabled: Bool) {
+        if microphoneEnabled != enabled { microphoneEnabled = enabled }
+        if !enabled { setVoiceLevel(0) }
+    }
+
+    func setVoiceLevel(_ level: Double) {
+        let visibleLevel = microphoneEnabled ? level : 0
+        if voiceLevel != visibleLevel { voiceLevel = visibleLevel }
+    }
 
     func setConnected(_ value: Bool) { connected = value }
     func setCanvases(_ items: [CanvasItem]) { canvases = items }

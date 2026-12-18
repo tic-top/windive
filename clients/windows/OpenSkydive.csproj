@@ -8,6 +8,7 @@
     <ApplicationIcon>../../Brand/SkydiveAppIcon.ico</ApplicationIcon>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <DefineConstants Condition="'$(WindiveUnified)' == 'true'">$(DefineConstants);WINDIVE_UNIFIED</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Velopack" Version="[1.2.161]" />

@@ -5,8 +5,11 @@ import { join } from 'node:path';
 
 const publish = process.argv.slice(2);
 const mode = publish.includes('-p:DesktopApp=true') ? 'desktop' : 'console';
-const output = join('bin', `dev-${mode}-x64`);
-const stamp = join('obj', `dev-${mode}-x64.json`);
+const runtime = publish.includes('-r') ? publish[publish.indexOf('-r') + 1] : 'win-x64';
+if (!['win-x64', 'win-arm64'].includes(runtime)) throw new Error('Expected win-x64 or win-arm64');
+const name = `dev-${mode}-${runtime.slice(4)}`;
+const output = join('bin', name);
+const stamp = join('obj', `${name}.json`);
 const assets = 'obj/project.assets.json';
 const core = '../../core';
 const nativeFiles = ['SkydiveCore.dll', 'NativeVideo.exe'];
@@ -52,7 +55,7 @@ async function inputs() {
         'RUSTFLAGS', 'RUSTUP_TOOLCHAIN', 'NUGET_PACKAGES', 'DOTNET_ROOT'].map(name => process.env[name]);
     const tools = createHash('sha256').update(JSON.stringify([publish, environment])).digest('hex');
     const [projectHash, managedHash, nativeHash] = await Promise.all([project, managed, native]);
-    return { project: projectHash, managed: managedHash, native: nativeHash, tools };
+    return { project: projectHash, managed: managedHash, native: nativeHash, tools, unified: process.env.WindiveUnified?.toLowerCase() === 'true' };
 }
 
 async function run(command, args) {
@@ -70,7 +73,7 @@ async function parallel(jobs) {
 }
 
 async function buildNative() {
-    const batch = (...args) => run('cmd.exe', ['/d', '/c', ...args, output, '--dev']);
+    const batch = (...args) => run('cmd.exe', ['/d', '/c', 'call', ...args, output, '--dev']);
     await parallel([batch('.\\BuildCore.cmd'), batch('.\\BuildGpu.cmd', 'VideoObjects')]);
     await batch('.\\BuildGpu.cmd', 'NativeVideo');
 }
@@ -87,7 +90,7 @@ const jobs = [];
 if (!intact || previous.native !== current.native) {
     jobs.push(buildNative);
 }
-if (!intact || restore || previous.managed !== current.managed) {
+if (!intact || restore || previous.managed !== current.managed || previous.unified !== current.unified) {
     jobs.push(() => run('dotnet', [...publish, '-o', output, ...(restore ? [] : ['--no-restore'])]));
 }
 if (jobs.length) {

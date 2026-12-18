@@ -9,7 +9,7 @@
 //!
 //! | op | fields | ok |
 //! |---|---|---|
-//! | `observe` | `event` | the reply event to send, or `null`; errors `invalidIdentifier` |
+//! | `observe` | `event` | the reply event to send, or `null`; errors `invalidIdentifier`, `tooManyTools` |
 //! | `state` | | `null` |
 //!
 //! Without a handle: `offer` (`platform`: `macos` \| `windows`, `sdp`,
@@ -34,7 +34,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::nack::{Activity, Nack, Observation};
-use crate::session_info::{OfferOptions, Platform, SessionInfo, Totals, account_id, offer};
+use crate::session_info::{OfferOptions, OfferPlatform, Platform, SessionInfo, Totals, account_id, offer};
 
 fn bad(message: impl Into<String>) -> Value {
     json!({"error": "badRequest", "message": message.into()})
@@ -57,11 +57,11 @@ fn object(request: &Value, key: &str) -> Result<Option<Map<String, Value>>, Valu
 }
 
 fn offer_request(request: &Value) -> Result<Value, Value> {
-    let platform = request
-        .get("platform")
-        .and_then(Value::as_str)
-        .and_then(Platform::parse)
-        .ok_or_else(|| bad("platform must be macos or windows"))?;
+    let platform = match request["platform"].as_str() {
+        Some("linux") => OfferPlatform::LinuxView,
+        name => name.and_then(Platform::parse).map(OfferPlatform::Desktop)
+            .ok_or_else(|| bad("platform must be macos, windows or linux"))?,
+    };
     let sdp = request.get("sdp").and_then(Value::as_str).ok_or_else(|| bad("sdp must be a string"))?;
     let reasoning = match request.get("reasoning") {
         None | Some(Value::Null) => "medium",

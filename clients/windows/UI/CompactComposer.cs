@@ -24,6 +24,7 @@ sealed partial class Realtime
         internal Button Orb => orb;
         /// The compact label inside the pill; clicking it expands the composer.
         internal Button Expand => label;
+        internal VoiceMeter? Meter { get => orb.Meter; set => orb.Meter = value; }
         internal readonly Button Stop = new PillButton("stop"), Resume = new PillButton("resume");
         readonly ToolTip tips = new();
         (UICore.ComposerView View, bool VoiceOn)? shown;
@@ -213,6 +214,8 @@ sealed partial class Realtime
         internal sealed class PillButton : Button
         {
             readonly string kind;
+            VoiceMeter? voiceMeter;
+            internal VoiceMeter? Meter { get => voiceMeter; set => SetVoiceMeter(this, ref voiceMeter, value); }
             /// `compactLeading`: the label starts at the pill's padding instead of centring.
             internal bool Leading { get; set; }
 
@@ -280,8 +283,10 @@ sealed partial class Realtime
                     g.FillPath(fill, shape);
                 using (var rim = new Pen(Color.FromArgb(166, Color.White), 0.5f))
                     g.DrawPath(rim, shape);
+                if (voiceMeter is { } meter) PaintVoiceMeter(g, meter, Color.FromArgb(51, 62, 80), OrbSize / 2f, 40);
                 const float glyph = 18;
-                g.TranslateTransform((OrbSize - glyph) / 2, (OrbSize - glyph) / 2);
+                float inset = (OrbSize - glyph) / 2;
+                g.TranslateTransform(inset, voiceMeter == null ? inset : inset - 4);
                 using var pointer = Pointer(glyph);
                 using var ink = new LinearGradientBrush(new RectangleF(0, 0, glyph, glyph),
                     Color.FromArgb(64, 85, 105), Color.FromArgb(51, 62, 80), LinearGradientMode.Vertical);

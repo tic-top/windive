@@ -182,7 +182,8 @@ const scripted = { layout: null, phase: null, batches: {}, nacks: 0, nackMs: [],
 
 function startSession(offer) {
   const id = `replay_${randomUUID().replaceAll("-", "").slice(0, 24)}`;
-  const pc = new RTCPeerConnection({ iceServers: [], codecs: {
+  const local = args.loopback ? { iceInterfaceAddresses: { udp4: '127.0.0.1' }, iceUseIpv6: false } : {}
+  const pc = new RTCPeerConnection({ ...local, iceServers: [], codecs: {
     // Same profile the official service negotiates, so the client's encoder runs as it does there.
     video: [useH264({ parameters: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e034" })],
     audio: [useOPUS()],
