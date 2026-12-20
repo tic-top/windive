@@ -1,0 +1,6 @@
+<Project>
+  <ItemGroup>
+    <PackageReference Include="SIPSorcery" Version="[10.0.22]" />
+    <Compile Include="$(MSBuildThisFileDirectory)NativeLoopback.cs" Condition="'$(MSBuildProjectName)' != 'NativePeer.Tests'" />
+  </ItemGroup>
+</Project>

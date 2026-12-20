@@ -11,7 +11,7 @@ from PIL import Image
 
 import sglang_session
 import terra
-from server import Frame, Session, ignore_empty_h264_packets, H264Decoder, capture_stamp, offer, HTTP, PEERS
+from server import Frame, ServerState, Session, difference, ignore_empty_h264_packets, H264Decoder, capture_stamp, offer, remote_audio_sendrecv, HTTP, PEERS
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,10 +74,91 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(answer["session"]["id"])
                 self.assertEqual(event, dict(created, session=dict(created["session"], id=answer["session"]["id"])))
 
+    @unittest.skipUnless((ROOT / "traces/official-pattern-1").is_dir(), "Optional local official traces not present")
+    @patch("terra.decide", new_callable=AsyncMock)
+    async def test_replay_official_traces_through_state_machine(self, decide):
+        trace_dirs = sorted(p for p in (ROOT / "traces").glob("official-pattern-*") if (p / "events.jsonl").is_file())
+        self.assertTrue(trace_dirs)
+        for folder in trace_dirs:
+            with self.subTest(trace=folder.name):
+                video_bytes = (folder / "video.h264").read_bytes()
+                rows = [json.loads(line) for line in (folder / "events.jsonl").read_text().splitlines()]
+                codec = CodecContext.create("h264", "r")
+                decoded = []
+                for row in rows:
+                    if row["kind"] == "frame":
+                        packet = Packet(video_bytes[row["offset"]:row["offset"] + row["bytes"]])
+                        for frame in codec.decode(packet):
+                            stamp = capture_stamp(frame)
+                            decoded.append((row["t"], frame, stamp))
 
-def screen(color, stamp):
-    image = Image.new("RGB", (640, 480), color)
-    return Frame(VideoFrame.from_image(image), time.monotonic(), stamp)
+                text_row = next(r for r in rows if r["kind"] == "out" and r["event"].get("type") == "input.text.append")
+                receipt_row = next(r for r in rows if r["kind"] == "out" and r["event"].get("type") == "computer.command.results")
+                close_row = next(r for r in rows if r["kind"] == "out" and r["event"].get("type") == "session.close")
+                official_cmds = [r["event"] for r in rows if r["kind"] == "in" and r["event"].get("type") == "computer.commands"]
+                official_stamps = [c["updates"][0]["input_video_capture_ntp_ms"] for c in official_cmds]
+
+                pre_receipt_frames = [item for item in decoded if item[0] <= receipt_row["t"]]
+                post_receipt_frames = [item for item in decoded if item[0] > receipt_row["t"]]
+                self.assertTrue(pre_receipt_frames)
+                self.assertTrue(post_receipt_frames)
+                last_pre_stamp = pre_receipt_frames[-1][2]
+
+                decide.reset_mock()
+                decide.side_effect = [
+                    {"type": "click", "x": 160, "y": 140},
+                    {"type": "click", "x": 480, "y": 340},
+                    {"type": "finish"},
+                ]
+                session = Session(None, "macos")
+                self.addAsyncCleanup(session.close)
+                session.channel = Mock(readyState="open")
+
+                def sent():
+                    return [json.loads(call.args[0]) for call in session.channel.send.call_args_list]
+
+                for _, vframe, stamp in pre_receipt_frames:
+                    if stamp:
+                        session.latest = Frame(vframe, time.monotonic(), stamp)
+
+                session.receive(json.dumps(text_row["event"]))
+                await asyncio.sleep(0.06)
+                accepted = next(e for e in sent() if e["type"] == "input.accepted")
+                self.assertEqual(accepted["client_event_id"], text_row["event"]["event_id"])
+                batches = [e for e in sent() if e["type"] == "computer.commands"]
+                self.assertEqual(len(batches), 1)
+                batch1_stamp = batches[0]["updates"][0]["input_video_capture_ntp_ms"]
+                self.assertLessEqual(batch1_stamp, last_pre_stamp)
+                self.assertEqual(session.state, ServerState.ACTING)
+
+                session.receive(json.dumps({
+                    "type": "computer.command.results",
+                    "results": [{"command_id": u["command_id"], "status": "succeeded"} for u in batches[0]["updates"]],
+                }))
+                await asyncio.sleep(0.04)
+                self.assertEqual(decide.await_count, 1)
+
+                for idx, (_, vframe, stamp) in enumerate(post_receipt_frames):
+                    if stamp:
+                        session.latest = Frame(vframe, time.monotonic(), stamp)
+                    if idx in (0, 3, 6):
+                        await asyncio.sleep(0.04)
+                await asyncio.sleep(0.12)
+
+                batches = [e for e in sent() if e["type"] == "computer.commands"]
+                self.assertGreaterEqual(len(batches), 2)
+                batch2_stamp = batches[1]["updates"][0]["input_video_capture_ntp_ms"]
+                self.assertGreater(batch2_stamp, last_pre_stamp)
+                self.assertGreater(official_stamps[1], last_pre_stamp)
+
+                session.receive(json.dumps(close_row["event"]))
+                self.assertEqual(session.state, ServerState.IDLE)
+                self.assertEqual(sent()[-1]["type"], "session.closed")
+
+
+def screen(color, stamp, size=(640, 480), received=None):
+    image = Image.new("RGB", size, color)
+    return Frame(VideoFrame.from_image(image), time.monotonic() if received is None else received, stamp)
 
 
 class GatewayTests(unittest.IsolatedAsyncioTestCase):
@@ -124,9 +205,52 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
     def test_reject_unknown_and_invalid_actions(self):
         for action in [{"type": "computer.click"}, {"type": "click", "x": 640, "y": 2},
-                       {"type": "move", "x": True, "y": 2}, {"type": "press", "key": ""}]:
+                       {"type": "move", "x": True, "y": 2}, {"type": "press", "key": ""},
+                       {"type": "drag", "x": 10, "y": 10, "to_x": 700, "to_y": 20},
+                       {"type": "confirm", "x": 10, "y": 10, "duration_ms": 20000}]:
             with self.assertRaises(ValueError):
                 terra.commands(action, (640, 480))
+
+    def test_extended_actions_and_rgb_difference(self):
+        drag_cmds = terra.commands({"type": "drag", "x": 10, "y": 20, "to_x": 100, "to_y": 200}, (640, 480))
+        self.assertEqual([c["type"] for c in drag_cmds], [
+            "computer.move", "computer.mouse_button_hold", "computer.move", "computer.mouse_button_release"
+        ])
+        self.assertEqual(terra.commands({"type": "hold", "key": "shift"}, (640, 480)), [
+            {"type": "computer.key_hold", "key": "shift"}
+        ])
+        self.assertEqual(terra.commands({"type": "release"}, (640, 480)), [{"type": "computer.release"}])
+        self.assertEqual(terra.commands({"type": "release", "key": "shift"}, (640, 480)), [
+            {"type": "computer.key_release", "key": "shift"}
+        ])
+        self.assertEqual(
+            terra.commands({"type": "confirm", "x": 50, "y": 60, "duration_ms": 3000}, (640, 480)),
+            [{"type": "computer.confirm", "x": {"absolute": 50}, "y": {"absolute": 60}, "duration_ms": 3000}],
+        )
+        self.assertGreater(difference(screen("green", 1), screen("red", 2)), 0.5)
+
+    async def test_native_audio_wakes_single_model_and_clears_on_audio_clear(self):
+        calls = []
+
+        def post(url, json=None, allow_redirects=False):
+            calls.append((url, json))
+            if url.endswith("/open_session"):
+                return FakeResponse({"session_id": "sg_audio", "success": True})
+            return FakeResponse({"text": '{"type":"finish"}', "meta_info": {"id": "ra1"}})
+
+        self.session.stream = sglang_session.SglangStreamSession(Mock(post=post), "macos")
+        loud_pcm = (b"\x00\x20" * 1600)
+        self.session.push_audio_pcm(loud_pcm)
+        await asyncio.wait_for(self.session.worker, 2)
+        gen_payload = calls[1][1]
+        self.assertIn("[AUDIO]\n<audio>", gen_payload["text"])
+        self.assertEqual(len(gen_payload["audio_data"]), 1)
+        self.assertTrue(gen_payload["audio_data"][0].startswith("data:audio/wav;base64,"))
+        self.assertEqual(self.session.state, ServerState.IDLE)
+
+        self.session.audio_buffer.extend(loud_pcm)
+        self.event("audio_clear")
+        self.assertEqual(len(self.session.audio_buffer), 0)
 
     @patch("terra.decide", new_callable=AsyncMock)
     async def test_ack_and_next_frame(self, decide):
@@ -175,6 +299,68 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.1)
         self.assertEqual(self.events(), [])
         self.session.interrupt()
+
+    @patch("terra.decide", new_callable=AsyncMock)
+    async def test_static_screen_reuses_old_frame(self, decide):
+        self.session.latest = screen("green", 10, received=time.monotonic() - 10.0)
+        decide.return_value = {"type": "finish"}
+        self.event("input.text.append", text="describe", event_id="static-1")
+        await asyncio.wait_for(self.session.worker, 2)
+        self.assertEqual(self.session.state, ServerState.IDLE)
+        self.assertEqual(self.events()[-1]["updates"][0]["input_video_capture_ntp_ms"], 10)
+
+    @patch("terra.decide", new_callable=AsyncMock)
+    async def test_watching_state_wakes_on_visual_change(self, decide):
+        self.session.watch_heartbeat_s = 10.0
+        decide.side_effect = [{"type": "wait"}, {"type": "finish"}]
+        self.event("input.text.append", text="play this game", event_id="game-1")
+        await asyncio.sleep(0.08)
+        self.assertEqual(self.session.state, ServerState.WATCHING)
+        self.assertEqual(decide.await_count, 1)
+        self.session.latest = screen("white", 2)
+        await asyncio.wait_for(self.session.worker, 2)
+        self.assertEqual(decide.await_count, 2)
+        self.assertEqual(self.session.state, ServerState.IDLE)
+        self.assertEqual(self.events()[-1]["updates"][0]["input_video_capture_ntp_ms"], 2)
+
+    @patch("terra.decide", new_callable=AsyncMock)
+    async def test_inspect_state_emits_started_and_passes_hd_frame(self, decide):
+        decide.side_effect = [{"type": "inspect"}, {"type": "finish"}]
+        self.event("input.text.append", text="read small text", event_id="insp-1")
+        await asyncio.sleep(0.06)
+        inspect_cmd = self.events()[-1]["updates"][0]
+        self.assertEqual(inspect_cmd["command"], {"type": "computer.inspect"})
+        self.event("computer.command.results", results=[
+            {"command_id": inspect_cmd["command_id"], "status": "succeeded"}
+        ])
+        await asyncio.sleep(0.06)
+        self.assertEqual(self.session.state, ServerState.INSPECTING)
+        self.session.latest = screen("blue", 99, size=(1280, 960))
+        await asyncio.wait_for(self.session.worker, 2)
+        kinds = [e["type"] for e in self.events()]
+        self.assertIn("computer.inspect.started", kinds)
+        started = next(e for e in self.events() if e["type"] == "computer.inspect.started")
+        self.assertEqual(started["input_video_capture_ntp_ms"], 99)
+        self.assertEqual(self.session.state, ServerState.IDLE)
+
+    async def test_nack_enters_interrupted_and_audio_clear_is_accepted(self):
+        self.session.speech = "partial"
+        self.session.pending_speech_text = "partial"
+        self.event("audio_clear")
+        self.assertIsNone(self.session.speech)
+        self.assertEqual(self.session.pending_speech_text, "")
+        self.assertEqual(self.events(), [])
+        before = self.session.nack_watermark
+        self.session.held_modifiers = ["shift"]
+        self.session.receive(json.dumps({
+            "type": "computer.input.nack",
+            "nack": "NACK user-input scope=all since=19.733800 latest=19.733800",
+            "held_modifiers": [],
+        }))
+        self.assertEqual(self.session.state, ServerState.INTERRUPTED)
+        self.assertGreater(self.session.nack_watermark, before)
+        self.assertEqual(self.session.held_modifiers, [])
+        self.assertEqual(self.session.pending_nack, "NACK user-input scope=all since=19.733800 latest=19.733800")
 
 
 class FakeResponse:
@@ -311,3 +497,145 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fork_reply, '{"type":"wait"}')
         self.assertEqual(calls[3][1]["session_params"]["offset"], -1)
         await stream.close()
+
+    async def test_async_catchup_compaction_hot_swap(self):
+        calls = []
+        open_count = 0
+
+        def post(url, json=None, allow_redirects=False):
+            nonlocal open_count
+            calls.append((url, json))
+            if url.endswith("/open_session"):
+                open_count += 1
+                return FakeResponse({"session_id": f"sg_{open_count}", "success": True})
+            if url.endswith("/generate"):
+                if "[COMPACT_REQUEST]" in json["text"]:
+                    return FakeResponse({"text": "1. Goal: beat level 1\n2. Completed: clicked start", "meta_info": {"id": "rfork"}})
+                if "[COMPACTED_SUMMARY]" in json["text"]:
+                    return FakeResponse({"text": "", "meta_info": {"id": "rseed", "prompt_tokens": 120, "completion_tokens": 1}})
+                if json["sampling_params"].get("max_new_tokens") == 1:
+                    return FakeResponse({"text": "", "meta_info": {"id": "rcatch", "prompt_tokens": 220, "completion_tokens": 1}})
+                return FakeResponse({"text": '{"type":"wait"}', "meta_info": {"id": f"r{len(calls)}", "prompt_tokens": 1250, "completion_tokens": 10}})
+            return FakeResponse({"success": True})
+
+        stream = sglang_session.SglangStreamSession(
+            Mock(post=post),
+            "macos",
+            context_limit=2000,
+            reset_percent=0.75,
+        )
+        img = Image.new("RGB", (640, 480), "green")
+        t1 = sglang_session.TurnInput(
+            monotonic_s=1.0, frame_time_s=0.95, rtt_s=0.05,
+            held_modifiers=[], confirmed_commands=[],
+            image=img, image_size=(640, 480), capture_ntp_ms=10, user_text="beat level 1",
+        )
+        await stream.step(t1, "beat level 1")
+        self.assertEqual(stream.session_id, "sg_1")
+
+        t2 = sglang_session.TurnInput(
+            monotonic_s=2.0, frame_time_s=1.95, rtt_s=0.05,
+            held_modifiers=[], confirmed_commands=[],
+            image=img, image_size=(640, 480), capture_ntp_ms=20,
+        )
+        await stream.step(t2, "beat level 1")
+        self.assertEqual(stream.session_id, "sg_1")
+        self.assertIsNotNone(stream.compaction_task)
+        await stream.compaction_task
+        self.assertIsNotNone(stream.ready_session)
+
+        t3 = sglang_session.TurnInput(
+            monotonic_s=3.0, frame_time_s=2.95, rtt_s=0.05,
+            held_modifiers=[], confirmed_commands=[],
+            image=img, image_size=(640, 480), capture_ntp_ms=30,
+        )
+        await stream.step(t3, "beat level 1")
+        self.assertEqual(stream.session_id, "sg_2")
+        self.assertEqual(stream.async_swaps, 1)
+        self.assertEqual(stream.rollovers, 1)
+        gen_texts = [c[1]["text"] for c in calls if c[0].endswith("/generate")]
+        self.assertTrue(any("[COMPACTED_SUMMARY]" in txt and "beat level 1" in txt for txt in gen_texts))
+        close_ids = [c[1]["session_id"] for c in calls if c[0].endswith("/close_session")]
+        self.assertIn("sg_1", close_ids)
+        await stream.close()
+
+    async def test_model_profiles_autodetect_and_norm1000_scaling(self):
+        calls = []
+
+        def get(url, allow_redirects=False):
+            return FakeResponse({"model_path": "openbmb/MiniCPM-o-4_5"})
+
+        def post(url, json=None, allow_redirects=False):
+            calls.append((url, json))
+            if url.endswith("/open_session"):
+                return FakeResponse({"session_id": "sg_auto", "success": True})
+            return FakeResponse({"text": '{"type":"click","x":500,"y":250}', "meta_info": {"id": f"ra{len(calls)}"}})
+
+        stream = sglang_session.SglangStreamSession(
+            Mock(get=get, post=post),
+            "macos",
+            profile="auto",
+            coord_mode="norm1000",
+        )
+        img = Image.new("RGB", (1000, 600), "green")
+        turn = sglang_session.TurnInput(
+            monotonic_s=1.0, frame_time_s=0.95, rtt_s=0.05,
+            held_modifiers=[], confirmed_commands=[],
+            image=img, image_size=(1000, 600), capture_ntp_ms=10,
+            audio_pcm=b"\x00\x10" * 160,
+        )
+        action, _ = await stream.step(turn, "click center")
+        self.assertEqual(stream.profile_name, "minicpm_o")
+        self.assertEqual(action, {"type": "click", "x": 500, "y": 150})
+        first_payload = calls[1][1]
+        self.assertIn("<|im_start|>system", first_payload["text"])
+        self.assertIn("(<image>./</image>)", first_payload["text"])
+        self.assertIn("(<audio>./</audio>)", first_payload["text"])
+        self.assertEqual(first_payload["sampling_params"]["stop"], ["<|im_end|>"])
+
+        await stream.step(turn, "click center")
+        second_payload = calls[2][1]
+        self.assertNotIn("<|im_start|>system", second_payload["text"])
+        self.assertTrue(second_payload["text"].startswith("<|im_end|>\n<|im_start|>user\n"))
+        self.assertEqual(sglang_session.detect_profile_name("Qwen/Qwen3-Omni-30B-A3B-Instruct"), "qwen_vl")
+        self.assertEqual(sglang_session.detect_profile_name("google/gemma-4-12b-it"), "gemma4")
+        self.assertEqual(sglang_session.detect_profile_name("microsoft/Phi-4-multimodal-instruct"), "phi4mm")
+        await stream.close()
+
+    async def test_offer_answers_bidirectional_opus_when_client_offers_sendrecv(self):
+        client = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        self.addAsyncCleanup(client.close)
+        client.createDataChannel("", negotiated=True, id=0)
+        client.addTransceiver("video", direction="sendonly")
+        client.addTransceiver("audio", direction="sendrecv")
+        await client.setLocalDescription(await client.createOffer())
+
+        body = {
+            "session": {"type": "skydive", "computer": {"platform": "windows"}},
+            "transport": {"type": "webrtc", "dcid": 0, "sdp": client.localDescription.sdp},
+        }
+        peers = set()
+        request = Mock(
+            headers={},
+            content_type="application/json",
+            host="127.0.0.1:8790",
+            app={HTTP: None, PEERS: peers},
+            json=AsyncMock(return_value=body),
+        )
+        response = await offer(request)
+        session, = peers
+        self.addAsyncCleanup(session.close)
+        sdp = json.loads(response.body)["transport"]["sdp"]
+
+        audio_lines = []
+        in_audio = False
+        for raw in sdp.splitlines():
+            line = raw.strip()
+            if line.startswith("m="):
+                in_audio = line.startswith("m=audio ")
+            if in_audio:
+                audio_lines.append(line)
+
+        self.assertIn("a=sendrecv", audio_lines)
+        self.assertTrue(any("opus/48000/2" in line.lower() for line in audio_lines))
+        self.assertFalse(remote_audio_sendrecv("v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendonly\r\n"))

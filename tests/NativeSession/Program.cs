@@ -3,6 +3,18 @@ using System.Drawing;
 using System.Text.Json;
 using System.Threading.Channels;
 
+if (args is ["--tailrtc-audio-helper"])
+{
+    using var stdin = Console.OpenStandardInput();
+    using var stdout = Console.OpenStandardOutput();
+    await TailRtcFrame.Control(new { type = "offer", sdp = "v=0" }).WriteAsync(stdout, default);
+    var answer = (await TailRtcFrame.ReadAsync(stdin, default)).ParseControl();
+    if (!answer.GetProperty("type").ValueEquals("answer")) throw new InvalidDataException("Expected an RTC answer.");
+    await TailRtcFrame.Control(new { type = "ready" }).WriteAsync(stdout, default);
+    await stdin.CopyToAsync(Stream.Null);
+    return;
+}
+
 if (args is ["--pattern", var width, "682"])
 {
     Console.Error.WriteLine("adapter=private-name vendor=8086");
@@ -25,6 +37,9 @@ if (args is ["--pattern", var width, "682"])
     Environment.ExitCode = 1;
     return;
 }
+
+if (args is [] or ["--tailrtc-audio"]) await TailRtcAudioChecks.Run();
+if (args is ["--tailrtc-audio"]) return;
 
 static async Task CheckVideoLogs(int width)
 {
@@ -72,8 +87,12 @@ static async Task CheckVideoLogs(int width)
     finally { root.Delete(true); }
 }
 
-await CheckVideoLogs(1024);
-await CheckVideoLogs(1026);
+bool native = args is ["--rtc-loopback", _] or ["--rtc-loopback", _, "--stats"] or ["--rtc-loopback", _, "--stats", "--steady"];
+if (!native)
+{
+    await CheckVideoLogs(1024);
+    await CheckVideoLogs(1026);
+}
 if (LatencyRecorder.ForVideoFailure(null, true, 0) != null ||
     LatencyRecorder.ForVideoFailure(new IOException("failed=80070057"), true, 0) != null)
     throw new Exception("Unexpected log for non-video stop");
@@ -99,18 +118,22 @@ static async Task<byte[]> Generate(bool blue, CancellationToken token)
     return output.ToArray();
 }
 
-using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+if (!native && args.Length != 0) throw new ArgumentException("Expected --rtc-loopback <desktop directory> [--stats [--steady]]");
+string? desktop = native ? Path.GetFullPath(args[1]) : null;
+bool stats = native && args.Length >= 3;
+bool steady = native && args.Length == 4;
+using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(native ? steady ? 80 : 55 : 25));
 var token = timeout.Token;
-var green = await Generate(false, token);
-var blue = await Generate(true, token);
+var green = native ? null : await Generate(false, token);
+var blue = native ? null : await Generate(true, token);
 var events = Channel.CreateUnbounded<Action>();
 var completed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
 void Post(Action action) => events.Writer.TryWrite(action);
 void Fail(Exception error) => completed.TrySetException(error);
-using var test = new NativeTest(false, false, Post, Fail, message => completed.TrySetResult(message));
-using var peer = new NativePeer(loopback: true);
+using var test = new NativeTest(stats, steady, Post, Fail, message => completed.TrySetResult(message));
+await using IRealtimePeer peer = new TailRtcPeer(true, desktop == null ? NativeLoopback.Executable : Path.Combine(desktop, "windive-rtc.exe"));
 var pointer = Point.Empty;
-var size = new Size(640, 480);
+var size = stats ? new Size(1600, 1000) : new Size(640, 480);
 bool second = false;
 using var application = new ApplicationCore();
 application.Dispatch("start", new() { ["voice"] = false });
@@ -126,11 +149,12 @@ var commands = new NativeCommands(application, value => peer.Send(JsonSerializer
         pointer != (second ? new Point(205, 175) : new Point(480, 335)))
         throw new InvalidDataException("Unexpected simulated action");
     if (second) return Task.FromResult(true);
-    second = true;
+    Volatile.Write(ref second, true);
     return Task.FromResult(false);
 }, () => Task.CompletedTask, () => { }) { StrictFrames = true };
 Task pending = Task.CompletedTask;
 peer.Failed += Fail;
+peer.KeyFrameRequested += NativeVideo.RequestKeyFrame;
 peer.Message += json => Post(() =>
 {
     var message = JsonSerializer.Deserialize<JsonElement>(json);
@@ -143,18 +167,46 @@ peer.Message += json => Post(() =>
     else if (state.Effects.Contains(ApplicationCore.Effect.Commands)) pending = commands.AcceptAsync(message, state);
 });
 await peer.StartAsync(test.AnswerAsync, token);
-while (!completed.Task.IsCompleted)
+void Push(byte[] data, long ticks)
 {
-    while (events.Reader.TryRead(out var action))
-    {
-        action();
-        await pending.WaitAsync(token);
-    }
-    await Task.Delay(40, token);
-    long ticks = Stopwatch.GetTimestamp();
     var stamp = RealtimeInspection.CaptureTime(ticks);
-    if (peer.TryPush(SessionCore.WithTiming(second ? blue : green, stamp.FixedPoint,
-        258, long.MinValue, [2, 1, 255, 255, 255, 255, 0, 0, 0, 0]), ticks))
+    if (peer.TryPush(SessionCore.WithTiming(data, stamp.FixedPoint,
+        258, long.MinValue, [2, 1, 255, 255, 255, 255, 0, 0, 0, 0]), ticks) && !stats)
         commands.RecordFrame(stamp.Milliseconds, size, commands.FrameGeneration);
 }
-Console.WriteLine(await completed.Task);
+async Task Capture()
+{
+    try
+    {
+        if (desktop != null)
+        {
+            await NativeVideo.StartAsync(Path.Combine(desktop, "NativeVideo.exe"), size, true, () => Volatile.Read(ref second),
+                (data, ticks, _, _) => Post(() => Push(data, ticks)), token, null, null, null);
+            throw new IOException("Synthetic capture stopped early.");
+        }
+        while (true)
+        {
+            await Task.Delay(40, token);
+            Post(() => Push(second ? blue! : green!, Stopwatch.GetTimestamp()));
+        }
+    }
+    catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    catch (Exception error) { Fail(error); }
+}
+var capture = Capture();
+try
+{
+    while (!completed.Task.IsCompleted)
+    {
+        var action = events.Reader.ReadAsync(token).AsTask();
+        if (await Task.WhenAny(completed.Task, action) == completed.Task) break;
+        (await action)();
+        await pending.WaitAsync(token);
+    }
+    Console.WriteLine(await completed.Task);
+}
+finally
+{
+    timeout.Cancel();
+    await capture;
+}

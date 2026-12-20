@@ -113,6 +113,7 @@ impl Runner {
                 let name = argument.as_str().ok_or_else(malformed)?;
                 self.expand(self.lets.get(name).ok_or_else(|| format!("unknown let {name}"))?)?
             }
+            "$continuation" => self.continuation(argument)?["continuation"].clone(),
             "$repeat" => {
                 let text = self.expand(&argument[0])?;
                 let count = argument[1].as_u64().ok_or_else(malformed)?;
@@ -375,6 +376,21 @@ impl Runner {
                     return Err(format!("attachment {}: unexpected bytes", step["id"]));
                 }
                 Ok(())
+            }
+            "ledger" => {
+                let mut request = self.expand(&step["request"])?;
+                if let Some(from) = step["from"].as_str() {
+                    request["snapshot"] = self.snapshots.get(from).cloned().ok_or("unknown ledger snapshot")?;
+                }
+                let response = self.call(None, request, DEFAULT_NOW)?;
+                let mut result = response["ok"].as_object().cloned().ok_or("no ledger result")?;
+                let snapshot = result.remove("snapshot");
+                if let Some(name) = step["as"].as_str() {
+                    self.snapshots.insert(name.to_owned(), snapshot.ok_or("no ledger snapshot")?);
+                } else if snapshot.is_some() {
+                    return Err("unexpected ledger snapshot".into());
+                }
+                self.expect_value(step, &json!({"ok":result}), "ledger")
             }
             "check" => self.check(step),
             _ => Err(format!("unknown op {op}")),

@@ -73,7 +73,7 @@ Look for `PASS local SD replay`. To start the app, open `dist/OpenSkydive.app` o
 
 ## Inside Windive
 
-The [Rust core](core/README.md) owns session state, command ordering and user takeover. The [Swift](clients/macos/) and [C# / C++](clients/windows/README.md) clients capture and encode video, handle WebRTC and execute native input. For a request’s path through the code, start with the [state machine](core/APPLICATION.md) and [development guide (中文)](DEVELOPMENT.zh-CN.md).
+The [Rust core](core/README.md) owns session state, command ordering and user takeover. The [Swift](clients/macos/) and [C# / C++](clients/windows/README.md) clients capture and encode video and execute native input. They share the [Rust WebRTC helper](clients/tailrtc/README.md) with Linux. For a request’s path through the code, start with the [state machine](core/APPLICATION.md) and [development guide (中文)](DEVELOPMENT.zh-CN.md).
 
 Read the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md) before opening a PR. [Report security issues privately](SECURITY.md). Never attach real session traces or desktop recordings.
 
@@ -83,4 +83,4 @@ Windive's own code defaults to [Apache-2.0](LICENSE). The Windows video helper `
 
 For the helper's corresponding source and build scripts, download **Source code** for the matching [release](https://github.com/tic-top/windive/releases). Redistributors must provide corresponding source under the AGPL. See [NOTICE](NOTICE) for attribution and changes.
 
-Other third-party components retain their own terms. Before redistributing Windows builds, review the additional restrictions in `licenses/SIPSorcery.md` in the build output.
+The `windive-rtc` helper also incorporates TailRemote code and is distributed under GNU AGPL v3. Other third-party components retain their own terms.

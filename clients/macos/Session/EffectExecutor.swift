@@ -24,7 +24,7 @@ enum EffectExecutor {
         case .history:
             for reply in try history.receive(event) { try session.peer?.send(reply) }
         case .ready:
-            session.peer?.setMicrophoneEnabled(session.application.control.microphone != 0)
+            session.setMicrophoneEnabled(session.application.control.microphone != 0)
             view.updateTasks(history.taskSummaries, previous: history.previousTaskSummaries)
         case .commands:
             guard let updates = event["updates"] as? [[String: Any]] else {
@@ -61,11 +61,11 @@ enum EffectExecutor {
                            serverFailure: state.serverFailure)
             view.canReconnectVoice = state.serverFailure?.reconnectVoice == true
         case .pause:
-            session.peer?.setMicrophoneEnabled(session.application.control.microphone != 0)
+            session.setMicrophoneEnabled(session.application.control.microphone != 0)
             runner.pause()
         case .resume:
             runner.interruptQueue()
-            session.peer?.setMicrophoneEnabled(session.application.control.microphone != 0)
+            session.setMicrophoneEnabled(session.application.control.microphone != 0)
             view.setActivity(nil)
             session.setCompact(true)
             session.capture?.updateSubmission(session.application.control)

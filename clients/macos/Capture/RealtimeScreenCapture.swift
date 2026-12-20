@@ -555,7 +555,6 @@ final class RealtimeScreenCapture: NSObject {
         let requestedFPS = replay ? 60 : UserDefaults.standard.double(forKey: "skydive.fps")
         let fps = matchDisplay ? maximumFPS :
             min(maximumFPS, requestedFPS.isFinite && requestedFPS >= 1 ? requestedFPS : 60)
-        peer?.configureVideoRate(fps)
         peer?.prepareScreen(width: multiDisplayLayout?.width ?? configuration.width,
                             height: multiDisplayLayout?.height ?? configuration.height, fps: fps)
         cadence = ModelVideoCadence(fps: fps, displayFPS: maximumFPS)

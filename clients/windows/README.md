@@ -2,6 +2,8 @@
 
 ## 安装与更新
 
+统一 RTC 预览版用便携 ZIP，不覆盖稳定安装。请在 Windows 的「设置 → 系统 → 系统信息」确认系统类型：Intel 和 AMD 的 x64 系统用 `Windive-RTC-win-x64.zip`，骁龙等 ARM64 系统优先用 `Windive-RTC-win-arm64.zip`（若该版本提供）。解压到空目录，运行 `OpenSkydive.exe`，不要在不同架构或版本的包之间混用 DLL 或程序。
+
 要使用自动更新，请从 [Windive Releases](https://github.com/tic-top/windive/releases) 选择提供 `Windive-win-Setup.exe` 的稳定版。安装版不需要另装 .NET。便携 ZIP 和未安装的本地构建没有后台检查，通知区的 **Download Updates…** 打开发行页。迁移时先退出旧版，再安装并使用新的快捷方式。
 
 安装版在启动时及之后约每 6 小时检查更新，也可以右键通知区图标选择 **Check for Updates…**。如果正在运行会话，先结束会话。客户端校验更新清单签名及完整包的 SHA-256，下载完成后选择 **Restart and Update** 重新启动；不会因为发现新版而自动中断任务。更新只从 Windive 的最新稳定 Release 获取，仓库未公开或未提供签名清单时无法自动更新。
@@ -17,7 +19,9 @@
 | `.\BuildNative.cmd --dev --desktop` | `bin\dev-desktop-x64\OpenSkydive.exe` |
 | `.\BuildNative.cmd --dev` | `bin\dev-console-x64\OpenSkydive.exe` |
 
-首次构建并行编译 .NET 主程序、C++ 视频组件和 Rust 核心。随后按源码内容、构建配置和输出文件检查变化。只改 C# 时复用原生组件，项目依赖和还原结果未变时跳过 NuGet 还原。只改原生代码时复用主程序。无改动时直接显示 `Up to date`。
+Windows ARM64 统一实验版：安装 VS 2022 MSVC ARM64 工具、Windows SDK 和 `clang-cl`，执行 `rustup target add aarch64-pc-windows-msvc`。在 x64 主机的 **x64_arm64 Cross Tools** 命令行（`vcvarsamd64_arm64.bat`）确认 `VSCMD_ARG_TGT_ARCH=arm64`，从仓库根目录运行 `node clients/tailrtc/desktop.mjs`。该命令用 VS 目标架构而不是 Node 进程架构选择 .NET 自包含运行时、Rust 目标和视频组件，并检查五个原生文件的 PE 架构。运行 `dist\unified\win-arm64\OpenSkydive.exe`。x64 使用独立输出和缓存，正式安装包仍只构建 x64。
+
+首次构建并行编译 .NET 主程序、C++ 视频组件、Rust 核心和 [RTC 进程](../tailrtc/README.md)。随后按源码内容、构建配置和输出文件检查变化。只改 C# 时复用原生组件，项目依赖和还原结果未变时跳过 NuGet 还原。只改原生代码时复用主程序。无改动时直接显示 `Up to date`。若发现旧版依赖，请清理对应的 `bin\dev-*` 输出后重建。
 
 `--dev` 仅为 Rust 构建动态库，使用 16 个代码生成单元、增量编译并关闭链接时优化（LTO）。分发和正式性能测试请用下文的全新输出目录，保留完整 Release 优化。两者的 Rust 和 C++ 缓存分开存放。
 
@@ -44,14 +48,14 @@ NMAKE 分别缓存视频程序和探针的 C++ 主体，各编译一次，再链
 
 | 指标 | 含义 |
 |---|---|
-| RTT / Jitter / Loss | 视频 RTCP 报告的往返估计、接收抖动和本报告期间的丢包率（括号内累计丢包数）。用视频 SSRC 和 LSR 匹配本地发送报告，减去远端等待时间 DLSR。无匹配时 RTT 留空。报告超过 10 秒未更新时网络指标留空。 |
+| RTT / Jitter / Loss | 统一 RTC 进程未提供这三项，保留空值。 |
 | PLI/FIR | 会话内请求视频关键帧的反馈次数。持续增加时结合丢包与解码情况排查。 |
 | Encode / Cap→send | 采样周期内的均值。前者从 Media Foundation 提交到编码输出，后者从采集时间戳到本机提交视频完成，包含编码。不可相加。 |
 | Text ACK / Next act | 最后一次发文字到匹配的输入确认、到下一批 ready 动作。命令没有提示词 ID，连续发消息时无法判断具体对应哪条。包含网络与服务端时间，不能分离纯推理耗时。 |
 | Frame age | 命令批到达客户端时首个 ready 动作引用的画面已经过去多久。 |
 | Queue / Execute / Wait | 最近成功动作进入客户端队列到开始执行、执行本身、执行后到回执前的耗时。排队可能包含人工确认，最后一项可能包含等待新帧。 |
 
-日志的 `sample` 和 `end` 记录视频区间均值和最近的事件值。分析分位数时用独立的 `accepted`、`ready` 和 `action` 记录，不能重复统计每秒显示的旧值。`—` 或 JSON null 表示尚无有效数据。使用 `OpenSkydive.exe --latency-metrics --rtc-loopback --stats` 可用合成画面验证本机视频链路。回环不测量外网或模型。
+日志的 `sample` 和 `end` 记录视频区间均值和最近的事件值。分析分位数时用独立的 `accepted`、`ready` 和 `action` 记录，不能重复统计每秒显示的旧值。`—` 或 JSON null 表示尚无有效数据。下文的 `NativeSession` 回环只测本机，不测量外网或模型。
 
 ### 如何判断会话为什么结束
 
@@ -71,7 +75,7 @@ NMAKE 分别缓存视频程序和探针的 C++ 主体，各编译一次，再链
 
 ## 原生实时版
 
-Windows 通过 WGC、D3D11 和 Media Foundation 采集并编码，WebRTC 使用 .NET SIPSorcery。主进程通过匿名管道接收 Annex B H.264 和 QPC 时间戳。macOS 和 Windows 共用 Rust core（`core/`）的帧节拍、批号及动作时效校验、STIME 和 SVIEW 编码。WinMM 和 Opus 支持双向语音，麦克风默认关闭。
+Windows 通过 WGC、D3D11 和 Media Foundation 采集并编码，WebRTC 只由 `windive-rtc.exe` 建连，不支持切回旧后端。主进程通过匿名管道接收 Annex B H.264 和 QPC 时间戳，给 RTC 进程发送带时间戳的原始二进制帧和 PCM，接收 Opus。macOS 和 Windows 共用 Rust core（`core/`）的帧节拍、批号及动作时效校验、STIME 和 SVIEW 编码。麦克风默认关闭。
 
 在 VS 2022 x64 Native Tools 命令提示符中进入 `clients/windows`，使用 .NET 8 SDK、Windows SDK 和 C++/WinRT 构建。选择新的输出目录。测试机 上的 .NET SDK 不在系统 PATH，而在检出目录的 `.tools\dotnet`：先按 `tools/release-windows.ps1` 设好 `DOTNET_ROOT`、`DOTNET_CLI_HOME`、`NUGET_PACKAGES` 和 PATH 再构建。`.tools` 已被 git 忽略，是发布流程的工具目录，不要删除。
 
@@ -80,8 +84,9 @@ call .\BuildNative.cmd bin\native-x64
 cd bin\native-x64
 OpenSkydive.exe --windows-probe
 OpenSkydive.exe --input-probe
-OpenSkydive.exe --rtc-loopback --stats --steady
-OpenSkydive.exe --rtc-loopback
+cd ..\..\..\..
+dotnet run --project tests/NativeSession -- --rtc-loopback clients/windows/bin/native-x64 --stats --steady
+dotnet run --project tests/NativeSession -- --rtc-loopback clients/windows/bin/native-x64
 ```
 
 - `--stats` 通过两个本机 WebRTC 对端收发 1600×1000 合成动态图。预热 2 秒后计 8 秒，`--steady` 改为预热 10 秒后计 20 秒。`receiveFps` 统计重组的 H.264 帧，不含解码。`payloadKbps` 不含网络协议开销。
@@ -93,8 +98,8 @@ OpenSkydive.exe --rtc-loopback
 - 也可以在启动时将 `SKYDIVE_SIGNAL` 设为可信 SD 服务的完整 HTTPS 地址或回环 HTTP 地址，此时不发送 ChatGPT 凭据，offer 用 Windows 平台标识。服务需接受 Windows 的 WebRTC offer，支持 H.264、Opus 和有序数据通道 0，返回匹配的 `session.created`。真实控制要求连续 `batch_seq` 及命中已发送帧的 `input_video_capture_ntp_ms`。
 - `--realtime --pattern` 只发送合成图。若使用上面的构建路径，在仓库根目录运行 `npm ci --prefix tests/replay --ignore-scripts` 后执行 `node tools/sd-probe.mjs clients/windows/bin/native-x64/OpenSkydive.exe`，可在本机自动启动回放网关并检查双目标命中及回执，不需要官方授权。
 - 不带参数启动或 `--realtime` 时，首次先显示引导窗，然后打开控制窗，任务框为空。`--realtime --execute "任务"` 会预填任务。`--realtime --voice` 直接开始只用语音的会话。流程和文案与 macOS 浮条相同，见 macOS baseline：选择显示器，点 Send 开始文字任务，点 Speak to Skydive 开始语音会话；任务、画布和检查点在右键菜单中，采集选项和推理强度在设置中。通知区菜单的 Quit 退出，Ctrl+Alt+Space 重新打开。按 Ctrl+Shift+. 或 1 秒内按两次 Esc 停止并隐藏窗口。
-- 单独 `dotnet publish` 只构建主程序。实时模式还需要同目录的 `SkydiveCore.dll` 和 `NativeVideo.exe`，详见 [原生视频源](NativeVideo.md)。辅助程序目前按 x64 验证。它实测后选用编码器，所有显卡的硬件编码器都不可用时才用 Windows 软件编码，不要求独立显卡。
-- 分发前请阅读输出中的 `licenses/SIPSorcery.md`。所用 10.0.22 包含额外地域使用和分发限制。
+- 单独 `dotnet publish` 只构建主程序。实时模式还需要同目录的 `SkydiveCore.dll`、`NativeVideo.exe` 和 `windive-rtc.exe`，详见 [原生视频源](NativeVideo.md)。它实测后选用编码器，所有显卡的硬件编码器都不可用时才用 Windows 软件编码，不要求独立显卡。
+- SIPSorcery 只作为测试项目里的本机回环应答端，不随产品分发。回环命令使用指定构建目录中的两个辅助程序，不会采集桌面、录音或调用模型。运行不带 `--rtc-loopback` 的 `NativeSession` 和 `NativePeer` 测试前，先从仓库根目录执行 `node clients/tailrtc/build.mjs` 构建宿主平台的测试助手。
 
 ### 动作时序
 
@@ -117,6 +122,8 @@ Rust 决定 `computer.input.nack` 的范围（`pointer/keyboard/all`）和接管
 两块以上显示器时可在设置中勾选 “Share all displays with Skydive for this app run”。显示器按左、上、设备名排序，活动屏另加 112 像素缩略栏，竖屏用底栏，其余用右栏。helper 为每块屏各开一个 WGC 会话，约每秒刷新一次缩略图，GPU 上用 VideoProcessor 缩放、D2D 绘边框，再转 NV12 编码。鼠标所在屏为红框，其余灰框。每帧附带 helper 按当时指针位置算出的 SVIEW，单屏不发 SVIEW。模型移到缩略图上只预看，左键点击后切到该屏，等新屏首帧送出后才回执。高清帧同样带栏，栏宽按比例放大，坐标经 `skydive_display_remap` 映射回普通帧。布局、命中、路由和 SVIEW 载荷都调用与 Mac 相同的 C ABI，差异见 `core/DISPLAY-DIVERGENCES.md`。
 
 `NativeVideo.exe --compose-probe <目录>` 不需要第二块屏。它在主屏旁虚构横屏和竖屏显示器，用纯色纹理检查红灰边框、缩略图、活动区、栏底、箭头和编码，再用 WGC 仅采集探针自己创建的测试卡窗口，检查绿色目标。每组写出画布 `.bmp` 与编码后的 `.h264`，标准输出逐组打印 `PASS/FAIL`、布局、SVIEW 和缩略图矩形。
+
+最后一组必须有可绘制的交互桌面。`windowProbe=disconnected` 或 `locked` 表示未完成窗口验证，须重连并解锁远程桌面，保持窗口可见再运行；前三组成功不代表 WGC 通过。探针先画测试卡，再开始采集。若 1 秒内未看到绿色目标，重建一次帧池和会话，总等待仍为 3 秒。`noFrame`、`stale`、`wrongColor` 分别表示未取得帧、只收到旧帧、取得新帧但未看到预期色块。所有未通过情况均返回非零，不用离屏图替代窗口帧。
 
 2026-12-16 测试机 接了第二块屏，两块屏都是 144 dpi（150%）、横屏：`\\.\DISPLAY1` 2560×1600 接 AMD 610M，`\\.\DISPLAY6` 3840×2160 接 RTX 4070 Laptop，测过两种排列（DISPLAY1 主屏在左，以及 DISPLAY6 主屏、DISPLAY1 在 (-2560,550)）。合成探针 `--compose-probe` 在两块 GPU 上均通过：横屏 1056×590（活动区 944×590，右栏，缩略图 `(950,28,100,56)`、`(950,137,100,63)`），竖屏 532×1056（活动区 532×944，底栏），鼠标在活动屏时 SVIEW 为 `02 02 00 00 05 00 00 00 03 20`，在虚构左屏时为 `02 01 ff ff f9 ac 00 00 00 50`。实时两屏测试先用不透明的全屏测试卡盖住两块屏，管道读写，每块屏轮流作活动屏（两种顺序），指针在两屏间移动（SetCursorPos），两块 GPU、system 和 composite 两种光标模式都测了。DISPLAY1 活动时解码帧为 1056×590，缩略图 `(950,25,100,63)`、`(950,140,100,56)`；DISPLAY6 活动时为 1184×604（点 2560×1440 → 1072×604），缩略图 `(1078,25,100,63)`、`(1078,140,100,56)`。两者都与 C# `VideoSize`/`DisplayLayout` 和 core `skydive_display_layout` 一致。第二种排列下 8 组共 598 帧，SVIEW 零错误，例如 DISPLAY1 活动、指针在 DISPLAY6 (1920,1080) 时为 `01 02 00 00 07 80 00 00 04 38`。红框跟着指针所在的屏走，箭头只在指针位于活动屏时出现在活动区（composite 模式为 helper 画的箭头）。另一屏测试卡变色后，最慢 1.054 秒进入缩略图。用真实的 `RealtimeInspection` 和 GPU helper 做带缩略栏的 inspect，两块屏都成功：DISPLAY1 解码 IDR 1490×832（活动区 1332×832，栏 158），DISPLAY6 为 2010×1024（活动区 1820×1024，栏 190），等于 `DetailLayout`；栏内点经 `Remap` 落回普通帧的同一缩略图。仿照 `SwitchDisplay` 停掉旧屏、启动新屏，到新屏第一帧分别用了 788 ms 和 775 ms，首帧就是新布局，在 10 秒等待之内。实测还发现 WGC 时间戳系统性超前（见 [NativeVideo.md](NativeVideo.md)），`captureCounter` 会把它截到取帧时刻。仍未验证的有三项：OEM 箭头热点为 `(0,0)`，非零热点的缩放没测；完整客户端由模型驱动切屏、inspect 没经回放网关跑（测试机 的 `replay/node_modules` 缺 `werift`）；没有物理竖屏。
 

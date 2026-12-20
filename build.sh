@@ -12,7 +12,7 @@ public_key=$(cat updates/macos-public.txt)
 [[ $public_key =~ ^[A-Za-z0-9+/]{43}=$ ]] || { echo 'Invalid Sparkle public key in updates/macos-public.txt' >&2; exit 1; }
 sign=(codesign --force --sign "${WINDIVE_MAC_IDENTITY:--}")
 if [[ -n ${WINDIVE_MAC_IDENTITY:-} ]]; then sign+=(--options runtime --timestamp); fi
-if [[ -d .build/artifacts/webrtc-xcframework/LiveKitWebRTC/LiveKitWebRTC.xcframework && -d .build/artifacts/sparkle/Sparkle/Sparkle.xcframework ]]; then
+if [[ -d .build/artifacts/sparkle/Sparkle/Sparkle.xcframework ]]; then
     core/build-apple.sh
 else
     swift package --disable-automatic-resolution resolve &
@@ -22,18 +22,29 @@ else
 fi
 node tools/architecture-check.mjs
 build_args=(--configuration release --arch arm64 --arch x86_64 --disable-automatic-resolution)
+app="${WINDIVE_MAC_OUTPUT:-$PWD/dist}/OpenSkydive.app"
+if [[ ${1:-} == --unified ]]; then
+    if [[ -z ${WINDIVE_MAC_OUTPUT:-} ]]; then app="$PWD/dist/unified/macos-universal/Windive RTC.app"; fi
+fi
 if [[ -n ${WINDIVE_MAC_OUTPUT:-} ]]; then
     build_args+=(-Xswiftc -DWINDIVE_DISTRIBUTION)
 fi
 swift build "${build_args[@]}"
 bin_path=$(swift build "${build_args[@]}" --show-bin-path)
-app="${WINDIVE_MAC_OUTPUT:-$PWD/dist}/OpenSkydive.app"
 
+rtc="$PWD/.build/tailrtc/target"
+for target in aarch64-apple-darwin x86_64-apple-darwin; do
+    CARGO_TARGET_DIR="$rtc" CARGO_BUILD_TARGET=$target MACOSX_DEPLOYMENT_TARGET=14.0 \
+        RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$PWD=/windive" node clients/tailrtc/build.mjs
+done
+rm -rf "$app/Contents/Frameworks" "$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
 install -m 644 Brand/SkydiveAppIcon.icns "$app/Contents/Resources/"
 install -m 644 LICENSE "$app/Contents/Resources/Windive-LICENSE.txt"
-install -m 644 .build/artifacts/webrtc-xcframework/LiveKitWebRTC/LiveKitWebRTC.xcframework/LICENSE "$app/Contents/Resources/WebRTC-LICENSE.txt"
-install -m 644 .build/checkouts/webrtc-xcframework/LICENSE "$app/Contents/Resources/LiveKit-LICENSE.txt"
+install -m 644 "$rtc"/aarch64-apple-darwin/release/{TailRemote-AGPL-3.0.txt,TailRemote-ThirdParty.md} NOTICE "$app/Contents/Resources/"
+helper="$app/Contents/MacOS/windive-rtc"
+lipo -create "$rtc"/{aarch64,x86_64}-apple-darwin/release/windive-rtc -output "$helper"
+"${sign[@]}" "$helper"
 install -m 755 "$bin_path/OpenSkydive" "$app/Contents/MacOS/OpenSkydive"
 fixture="$app/Contents/Helpers/CaptureBackdrop.app"
 mkdir -p "$fixture/Contents/MacOS"
@@ -64,11 +75,10 @@ cat > "$fixture/Contents/Info.plist" <<'PLIST'
 PLIST
 "${sign[@]}" "$fixture"
 for architecture in arm64 x86_64; do
+    lipo "$helper" -verify_arch "$architecture"
     lipo "$app/Contents/MacOS/OpenSkydive" -verify_arch "$architecture"
     lipo "$fixture/Contents/MacOS/CaptureBackdrop" -verify_arch "$architecture"
 done
-framework="$PWD/.build/artifacts/webrtc-xcframework/LiveKitWebRTC/LiveKitWebRTC.xcframework/macos-arm64_x86_64/LiveKitWebRTC.framework"
-ditto "$framework" "$app/Contents/Frameworks/LiveKitWebRTC.framework"
 sparkle="$PWD/.build/artifacts/sparkle/Sparkle"
 embedded="$app/Contents/Frameworks/Sparkle.framework"
 ditto "$sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" "$embedded"
@@ -105,7 +115,6 @@ for component in "$embedded"/Versions/Current/{XPCServices/*.xpc,Autoupdate,Upda
     "${sign[@]}" "$component"
 done
 "${sign[@]}" "$embedded"
-"${sign[@]}" "$app/Contents/Frameworks/LiveKitWebRTC.framework"
 "${sign[@]}" "$app"
 codesign --verify --deep --strict "$app"
 printf '%s\n' "$app"

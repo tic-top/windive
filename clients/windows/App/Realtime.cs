@@ -398,6 +398,7 @@ sealed partial class Realtime : Form, ISessionHost
             composerTips.Dispose();
             outsideWait.Dispose();
             hoverWait.Dispose();
+            voiceMeterTimer.Dispose();
             previews?.Dispose();
             controller.Dispose();
         }

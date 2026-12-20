@@ -47,7 +47,19 @@ final class SessionController {
     static func loginApplication() async throws -> URL {
         try await Task.detached { try CodexCLIExecutableLocator.locate().application }.value
     }
-    static func requestMicrophone() async -> Bool { await AVCaptureDevice.requestAccess(for: .audio) }
+    static var microphoneStatus: AVAuthorizationStatus { AVCaptureDevice.authorizationStatus(for: .audio) }
+
+    static func requestMicrophone(
+        status: @MainActor () -> AVAuthorizationStatus = { microphoneStatus },
+        ask: @MainActor () async -> Bool = { await AVCaptureDevice.requestAccess(for: .audio) }
+    ) async -> Bool {
+        switch status() {
+        case .authorized: true
+        case .notDetermined: await ask()
+        case .denied, .restricted: false
+        @unknown default: false
+        }
+    }
 
     func requestCapture() { Desktop.requestCapture(); refreshPermissions() }
     func requestControl() { Desktop.requestControl(); refreshPermissions() }
@@ -161,12 +173,17 @@ final class SessionController {
 
     func watchVoiceMeter() async {
         guard let peer else { return }
-        while !Task.isCancelled, self.peer === peer, view.voiceOn {
+        while !Task.isCancelled, self.peer === peer, view.voiceOn, view.microphoneEnabled {
             let level = await peer.microphoneLevel()
-            guard !Task.isCancelled, self.peer === peer else { return }
-            view.setVoiceLevel(min(1, sqrt(max(0, level)) * 1.8))
+            guard !Task.isCancelled, self.peer === peer, view.microphoneEnabled else { return }
+            view.setVoiceLevel(level.isFinite ? min(1, sqrt(max(0, level)) * 1.8) : 0)
             try? await Task.sleep(for: .milliseconds(120))
         }
+    }
+
+    func setMicrophoneEnabled(_ enabled: Bool) {
+        view.setMicrophoneEnabled(enabled)
+        peer?.setMicrophoneEnabled(enabled)
     }
 
     func stop() {
@@ -346,6 +363,7 @@ final class SessionController {
     }
 
     func disconnect() {
+        view.setMicrophoneEnabled(false)
         if drafts.disconnect() { view.task = "" }
         runner.stopInput()
         activeRun?.cancel()
@@ -373,6 +391,5 @@ final class SessionController {
         runner.reset()
         view.setActivity(nil)
         view.setPreview(nil)
-        view.setVoiceLevel(0)
     }
 }

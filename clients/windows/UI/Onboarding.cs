@@ -5,6 +5,7 @@ sealed class SetupState : IDisposable
 {
     readonly UICore.Setup core = new();
     readonly string? store;
+    readonly Func<bool>? microphoneAllowed;
 
     public UICore.Setup.View View { get; private set; }
     public bool Complete => View.Step == "complete";
@@ -18,9 +19,10 @@ sealed class SetupState : IDisposable
 
     /// `store` is the file that keeps the step; null keeps it in memory only (probes). `step` opens
     /// at that step instead of the saved one (`--ui-snapshots`).
-    public SetupState(string? store, string? step = null, bool requiresAccount = true)
+    public SetupState(string? store, string? step = null, bool requiresAccount = true, Func<bool>? microphoneAllowed = null)
     {
         this.store = store;
+        this.microphoneAllowed = microphoneAllowed ?? (store == null ? null : MicrophoneAllowed);
         string? saved = step;
         try { saved ??= store != null && File.Exists(store) ? File.ReadAllText(store).Trim() : null; }
         catch (IOException) { }
@@ -82,7 +84,12 @@ sealed class SetupState : IDisposable
 
     /// macOS `requestMicrophone`. Windows asks nothing: desktop apps may use the microphone unless
     /// Settings > Privacy & security > Microphone turns it off, which this reads.
-    public bool RequestMicrophone() => Microphone(MicrophoneAllowed());
+    public bool RequestMicrophone() => Microphone((microphoneAllowed ?? MicrophoneAllowed)());
+
+    public void RefreshMicrophonePermission()
+    {
+        if (View.Step == "microphone" && microphoneAllowed != null) Microphone(microphoneAllowed());
+    }
 
     /// Shows the answer to the microphone request (macOS `microphone(allowed:)`).
     public bool Microphone(bool allowed)
@@ -192,6 +199,12 @@ sealed class SkydiveSetup : Form
         };
         Render();
         ScaleToDisplay(this);
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        setup.RefreshMicrophonePermission();
     }
 
     /// Scales `form`'s sizes, given at 96 DPI, to the display (its fonts are in points and scale already).

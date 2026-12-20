@@ -5,6 +5,7 @@ sealed partial class Realtime
     static void RunControlProbe()
     {
         ProbeComposerWindow();
+        ProbeVoiceMeterControls();
         ProbeVoiceRecovery();
         ProbeOutsideClick();
         using var controls = new Realtime(["--realtime", "--execute", "Synthetic window probe"], null, true);
@@ -119,6 +120,25 @@ sealed partial class Realtime
         }
         foreach (var other in new Control[] { window.reconnect, window.sendDiagnostics, window.copyError, window.dismissNotice })
             if (!actions.Contains(other) && other.Visible) throw new InvalidDataException($"{state}: stray {other.Text}");
+    }
+
+    static void ProbeVoiceMeterControls()
+    {
+        var settings = new Windows.UI.ViewManagement.UISettings();
+        using var button = new ComposerButton("wave");
+        using var compact = new CompactComposer(offscreen: true);
+        var live = VoiceMeter.Sample(true, 0.25, settings.AnimationsEnabled);
+        button.Meter = compact.Meter = live;
+        if (button.Meter != live || compact.Meter != live || button.AccessibleDescription != UICore.Text("windows.microphone.on") ||
+            compact.Orb.AccessibleDescription != button.AccessibleDescription)
+            throw new InvalidDataException("Both composer controls should indicate active capture.");
+        button.Meter = compact.Meter = VoiceMeter.Sample(false, 1, settings.AnimationsEnabled);
+        if (button.Meter != default(VoiceMeter) || compact.Meter != default(VoiceMeter) ||
+            button.AccessibleDescription != UICore.Text("windows.microphone.off") || compact.Orb.AccessibleDescription != button.AccessibleDescription)
+            throw new InvalidDataException("Both composer controls should clear the level when capture is off.");
+        button.Meter = compact.Meter = null;
+        if (button.AccessibleDescription != null || compact.Orb.AccessibleDescription != null)
+            throw new InvalidDataException("Idle composer controls should clear their microphone description.");
     }
 
     static void ProbeComposerWindow()
@@ -415,6 +435,20 @@ sealed partial class Realtime
             Check(setup.Send("continueWithoutVoice") && setup.View.Step == "ready", "Setup without voice");
             Check(setup.View.Actions.Single().Title == "Open Skydive" && setup.Send("openSkydive") && setup.Complete,
                 "Setup completes");
+        }
+        bool microphoneAllowed = false;
+        using (var setup = new SetupState(null, "microphone", microphoneAllowed: () => microphoneAllowed))
+        {
+            int changes = 0;
+            setup.ViewChanged += () => changes++;
+            setup.RefreshMicrophonePermission();
+            Check(!setup.RequestMicrophone() && changes == 1 && setup.MicrophoneDenied && setup.View.Note != null &&
+                setup.View.Actions.Any(action => action.Id == "microphoneSettings"), "Microphone denial appears once");
+            microphoneAllowed = true;
+            setup.RefreshMicrophonePermission();
+            Check(setup.RequestMicrophone() && changes == 2 && !setup.MicrophoneDenied && setup.View.Note == null &&
+                setup.View.Actions.All(action => action.Id != "microphoneSettings"), "Microphone approval clears the denial");
+            Check(setup.Send("microphoneAllowed") && setup.Complete, "Voice setup completes after approval");
         }
         controls.prompt.Enabled = true;
         controls.prompt.Text = "";

@@ -204,9 +204,15 @@ impl Platform {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum OfferPlatform {
+    Desktop(Platform),
+    LinuxView,
+}
+
 #[derive(Clone, Debug)]
 pub struct OfferOptions {
-    pub platform: Platform,
+    pub platform: OfferPlatform,
     pub sdp: String,
     pub reasoning: String,
     pub ink: bool,
@@ -233,12 +239,17 @@ pub fn account_id(token: &str) -> Option<String> {
 /// The `POST /realtime/sd` body. Fails when `resume` is not exactly
 /// `{history: {...}, state_checkpoint: {...}}` (or is given to a minimal offer).
 pub fn offer(options: &OfferOptions) -> Result<Value, &'static str> {
+    let (platform, keyboard) = match options.platform {
+        OfferPlatform::Desktop(platform) => (platform.name(), platform.keyboard()),
+        OfferPlatform::LinuxView if options.minimal => ("linux", json!({"keys": [], "symbolic_hotkeys": []})),
+        OfferPlatform::LinuxView => return Err("linuxRequiresMinimal"),
+    };
     let mut computer = Map::new();
-    computer.insert("platform".into(), options.platform.name().into());
+    computer.insert("platform".into(), platform.into());
     computer.insert("reasoning_effort".into(), options.reasoning.clone().into());
     let extensions: &[&str] = if options.minimal { &[] } else { &["confirm", "hangup"] };
     computer.insert("command_extensions".into(), json!(extensions));
-    computer.insert("keyboard".into(), options.platform.keyboard());
+    computer.insert("keyboard".into(), keyboard);
     computer.insert(
         "timing".into(),
         json!({"sleep_mode": "relative", "client_monotonic": true, "client_action_freshness": true}),
@@ -354,7 +365,7 @@ mod tests {
 
     fn options(platform: Platform) -> OfferOptions {
         OfferOptions {
-            platform,
+            platform: OfferPlatform::Desktop(platform),
             sdp: "v=0".into(),
             reasoning: "medium".into(),
             ink: true,

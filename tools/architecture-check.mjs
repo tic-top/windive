@@ -30,7 +30,7 @@ const rawType = /\bevent\s*\[\s*"type"\s*\]|\bmessage\s*\.\s*(?:Try)?GetProperty
 const serverEvent = /"(?:session\.(?:created|closed|close)|computer\.(?:commands|command\.results|safety\.(?:started|finished)|inspect\.started|label\.updated)|input\.(?:accepted|text\.append)|memory\.[\w.]+|telemetry\.frame|tool\.call)"|\bcase\s+"error"/
 const inbound = new RegExp(`${rawType.source}|${serverEvent.source}`)
 const fix = '把 SD 消息构造和分派放到 core/src/application，原生层只执行 ApplicationCore 的效果。'
-const mediaTypes = /\b(?:SkydiveRealtimePeer|SkydiveRealtimeSignal|ChatGPTSession|RealtimeScreenCapture|RealtimeInspection|NativePeer|NativePeerTransport|NativeVideo|NativeAudioInput|GraphicsCapture|ScreenCaptureKit|AVCaptureDevice|LiveKitWebRTC|SIPSorcery)\b/
+const mediaTypes = /\b(?:SkydiveRealtimePeer|SkydiveRealtimeSignal|ChatGPTSession|RealtimeScreenCapture|RealtimeInspection|NativePeer|NativePeerTransport|IRealtimePeer|TailRtcPeer|NativeVideo|NativeAudioInput|GraphicsCapture|ScreenCaptureKit|AVCaptureDevice|LiveKitWebRTC|SIPSorcery)\b/
 const mediaCalls = /\b(?:peer|capture)\s*\??\.|\bapplication\s*\.\s*dispatch\b|\bDesktop\s*\.\s*(?:requestCapture|requestControl|canCapture|canControl)\b/i
 const directIO = new RegExp(`${mediaTypes.source}|${mediaCalls.source}`, 'i')
 const window = /\b(?:NSWindow|NSPanel|NSView|NSApp|NSApplication|SwiftUI|System\.Windows\.Forms|Form|MessageBox|Application\.Run|ComposerPanel|FloatingComposer|SetupWindow)\b/
@@ -42,6 +42,8 @@ for (const dir of ['core/src', 'core/include', mac, win]) {
     check(file, text, /SKYDIVE_(?:CHAT_URL|MODEL|OFFER_SESSION_PATCH)\b|local_model|LocalModel|Magpie|chat\/completions/i,
       '客户端只连接 SD；将模型适配移到外部服务，用 SKYDIVE_SIGNAL 指定地址。')
     if (!file.startsWith('clients/')) continue
+    check(file, text, /\b(?:LiveKitWebRTC|LKRTCPeerConnection|SIPSorcery|WINDIVE_UNIFIED|WindiveTailRTC)\b|"--tailrtc"/,
+      '桌面产品只使用 windive-rtc；独立回环对端放到 tests。')
     const layer = file.split('/')[2]
     if (['Session', 'UI', 'Input'].includes(layer)) {
       check(file, text, /\b(?:physicalKeys|physicalButtons|quietUntil|ResumeWhenReleased|TogglePause|AnyInputHeld)\b|"windows\.(?:pause|paused|resume)"/,
@@ -53,6 +55,10 @@ for (const dir of ['core/src', 'core/include', mac, win]) {
       check(file, text, inbound, fix)
     }
   }
+}
+for (const file of [`${mac}/Transport/TailRtcPeer.swift`, `${win}/Transport/TailRtcPeer.cs`,
+  'clients/linux/rtc.mjs', 'clients/linux/windive.mjs', 'clients/linux/audio.mjs', 'clients/tailrtc/src/ipc.rs', 'clients/tailrtc/src/peer.rs']) {
+  check(file, source(file), /base64/i, 'RTC 音视频走二进制帧，不用 Base64。')
 }
 for (const [client, language] of [[mac, 'swift'], [win, 'cs']]) {
   for (const role of ['SessionController', 'EffectExecutor', 'CommandRunner', 'ViewState']) {

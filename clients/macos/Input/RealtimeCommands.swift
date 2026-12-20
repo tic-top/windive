@@ -273,6 +273,7 @@ final class RealtimeInput {
 
     static let marker: Int64 = 0x4F534B59
     private let record: ((CGEvent) -> Void)?
+    private let keyboardProtection: KeyboardProtection?
     private let shortcut: (UInt32) -> Desktop.SymbolicShortcut?
     /// Session preset (0 deliberate, 1 balanced, 2 fast) and the clock moves run on.
     let cursorSpeed: Int32
@@ -300,8 +301,10 @@ final class RealtimeInput {
     var heldActions: [[String: Any]] { held.map(\.action) }
     private var flags: CGEventFlags { held.reduce([]) { $0.union($1.key.modifier) } }
 
-    init(record: ((CGEvent) -> Void)? = nil, cursorSpeed: Int32? = nil, clock: MotionClock? = nil) {
+    init(record: ((CGEvent) -> Void)? = nil, cursorSpeed: Int32? = nil, clock: MotionClock? = nil,
+         keyboardProtection: KeyboardProtection? = nil) {
         self.record = record
+        self.keyboardProtection = record == nil ? .live : keyboardProtection
         // Recording probes keep single-event moves unless they ask for motion.
         self.cursorSpeed = cursorSpeed ?? (record == nil ? CursorSpeed.configured : 2)
         self.clock = clock ?? (record == nil ? .live : .virtual())
@@ -322,6 +325,7 @@ final class RealtimeInput {
     init(shortcut: @escaping (UInt32) -> Desktop.SymbolicShortcut?, record: @escaping (CGEvent) -> Void) {
         self.shortcut = shortcut
         self.record = record
+        keyboardProtection = nil
         cursorSpeed = 2
         clock = .virtual()
     }
@@ -448,6 +452,11 @@ final class RealtimeInput {
                 throw OpenSkydiveError.message("用户正在按住修饰键，已停止本次操作。")
             }
         }
+        func validateKeyboard() throws {
+            try validateInput()
+            try keyboardProtection?.validate()
+            try validate()
+        }
         do {
             try validate()
             let point = currentPoint(in: frame)
@@ -475,8 +484,7 @@ final class RealtimeInput {
                 positionedBounds = frame.displayBounds
                 if case .move = action { requiresAbsoluteMove = false }
             case .text(let text):
-                try validateInput()
-                try await Desktop.typeText(text, validate: validateInput, send: send)
+                try await Desktop.typeText(text, validate: validateKeyboard, send: send)
                 try validate()
             case .key(let key, _), .hold(let key, _):
                 try validateInput()
@@ -485,12 +493,13 @@ final class RealtimeInput {
                 if case .hold = action {
                     guard let key = keys.first, keys.count == 1 else { throw unsupported }
                     let down = try key.event(down: true)
-                    held.append((key, try key.event(down: false), action.json))
+                    let up = try key.event(down: false)
+                    try validateKeyboard()
+                    held.append((key, up, action.json))
                     send(down)
                 } else {
                     for key in keys {
-                        try validateInput()
-                        try Desktop.tap(key, send: send)
+                        try Desktop.tap(key, validate: validateKeyboard, send: send)
                     }
                 }
                 try validate()

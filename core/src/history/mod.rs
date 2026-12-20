@@ -20,7 +20,10 @@ mod drafts;
 pub mod fixture;
 mod items;
 pub mod json;
+mod ledger;
+mod ledger_format;
 mod session;
+mod vfs;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -90,7 +93,7 @@ impl TaskSummary {
 /// Account and endpoint a history belongs to; continuations only resume for
 /// the same pair. Compared byte for byte (no Unicode normalisation).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-struct Scope {
+pub(crate) struct Scope {
     #[serde(with = "json::bytes")]
     account: Vec<u8>,
     #[serde(with = "json::bytes")]
@@ -98,7 +101,7 @@ struct Scope {
 }
 
 impl Scope {
-    fn new(account: Option<&str>, target: &str) -> Option<Self> {
+    pub(crate) fn new(account: Option<&str>, target: &str) -> Option<Self> {
         let account = account.filter(|a| j::plain_token(a))?;
         j::plain_token(target)
             .then(|| Self { account: account.as_bytes().to_vec(), target: target.as_bytes().to_vec() })

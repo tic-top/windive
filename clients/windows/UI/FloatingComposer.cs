@@ -22,6 +22,8 @@ sealed partial class Realtime
     readonly System.Windows.Forms.Timer outsideWait = new() { Interval = 100 };
     /// Watches for the pointer leaving the capsule while the hover × shows.
     readonly System.Windows.Forms.Timer hoverWait = new() { Interval = 100 };
+    readonly System.Windows.Forms.Timer voiceMeterTimer = new() { Interval = 120 };
+    Windows.UI.ViewManagement.UISettings? motionSettings;
     readonly Font editorFont = new("Segoe UI", 9.75f), coachFont = new("Segoe UI", 7.125f);
     bool outsidePending, hovering;
     int outsideReleased;
@@ -195,6 +197,7 @@ sealed partial class Realtime
         VisibleChanged += (_, _) => { if (!Visible) HoverComposer(false); };
         dismiss.Click += (_, _) => DismissComposer();
         outsideWait.Tick += (_, _) => OutsideWait();
+        voiceMeterTimer.Tick += (_, _) => UpdateVoiceMeter();
         DpiChanged += (_, _) => LayoutComposer();
         prompt.GotFocus += (_, _) => UpdateFocusRing();
         prompt.LostFocus += (_, _) => UpdateFocusRing();
@@ -413,10 +416,51 @@ sealed partial class Realtime
             pill.Stop.Click += (_, _) => controller.StopPressed();
             pill.Resume.Click += (_, _) => controller.Resume();
             pill.ContextMenuStrip = menu;
-            pill.VisibleChanged += (_, _) => LayoutNoticeBubble();
+            pill.VisibleChanged += (_, _) =>
+            {
+                LayoutNoticeBubble();
+                UpdateVoiceMeter();
+            };
             pill.Move += (_, _) => LayoutNoticeBubble();
         }
         pill.Render(view, viewState.VoiceOn);
+    }
+
+    void UpdateVoiceMeter()
+    {
+        if (Disposing || IsDisposed) return;
+        bool shown = Visible && WindowState != FormWindowState.Minimized || pill?.Visible == true;
+        voiceMeterTimer.Enabled = !probing && shown && viewState.VoiceOn;
+        VoiceMeter? meter = null;
+        if (voiceMeterTimer.Enabled)
+        {
+            var (capturing, level) = controller.Microphone;
+            meter = VoiceMeter.Sample(capturing, level, capturing && (motionSettings ??= new()).AnimationsEnabled);
+        }
+        disconnectVoice.Meter = meter;
+        if (pill is { IsDisposed: false }) pill.Meter = meter;
+    }
+
+    static void SetVoiceMeter(Button button, ref VoiceMeter? previous, VoiceMeter? next)
+    {
+        if (previous == next) return;
+        if (previous?.Capturing != next?.Capturing)
+            button.AccessibleDescription = next == null ? null : UICore.Text(next.Value.Capturing ? "windows.microphone.on" : "windows.microphone.off");
+        previous = next;
+        button.Invalidate();
+    }
+
+    static void PaintVoiceMeter(Graphics graphics, VoiceMeter meter, Color color, float x, float y)
+    {
+        using var pen = new Pen(meter.Capturing ? color : Color.FromArgb(128, color), 1.5f)
+            { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        ReadOnlySpan<float> ranges = [5, 9, 7, 4];
+        for (int index = 0; index < ranges.Length; index++)
+        {
+            float center = x + (index - 1.5f) * 3.5f;
+            float half = (2.5f + ranges[index] * meter.Level) / 2;
+            graphics.DrawLine(pen, center, y - half, center, y + half);
+        }
     }
 
     /// A rounded surface of the composer: the capsule, a bubble or the compact pill. Its own region keeps the
@@ -530,6 +574,8 @@ sealed partial class Realtime
     sealed class ComposerButton : Button
     {
         internal string Symbol { get; set; }
+        VoiceMeter? voiceMeter;
+        internal VoiceMeter? Meter { get => voiceMeter; set => SetVoiceMeter(this, ref voiceMeter, value); }
 
         public ComposerButton(string symbol)
         {
@@ -593,7 +639,7 @@ sealed partial class Realtime
                 case "send": Line(16, 24, 16, 8); Line(10, 14, 16, 8); Line(22, 14, 16, 8); break;
                 case "mic": g.DrawEllipse(pen, 13, 6, 6, 12); g.DrawArc(pen, 9, 9, 14, 14, 0, 180); Line(16, 23, 16, 26); break;
                 case "resume": g.FillPolygon(brush, new PointF[] { new(11, 8), new(24, 16), new(11, 24) }); break;
-                case "wave": Line(9, 14, 9, 18); Line(14, 9, 14, 23); Line(19, 11, 19, 21); Line(24, 14, 24, 18); break;
+                case "wave": PaintVoiceMeter(g, voiceMeter ?? default, pen.Color, 16, 16); break;
                 case "close": Line(11, 11, 21, 21); Line(21, 11, 11, 21); break;
                 default: throw new InvalidDataException($"Unknown composer symbol {Symbol}");
             }

@@ -135,7 +135,7 @@ final class CommandRunner {
     func composerFocusChanged(_ focused: Bool) {
         let control = application.updateControl(focused ? .focus : .blur)
         capture?.updateSubmission(control)
-        peer?.setMicrophoneEnabled(control.microphone != 0)
+        session?.setMicrophoneEnabled(control.microphone != 0)
         if control.takeover != 0 { takeoverFromInput() }
     }
 

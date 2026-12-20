@@ -41,6 +41,18 @@ constexpr GUID kTextureLeaseKey = {
     0x9a3e2d4b, 0x6c15, 0x4d88, {0x9f, 0x42, 0x51, 0xb7, 0xd0, 0x8a, 0x2e, 0x31}
 };
 
+constexpr GUID kInputPtsKey = {
+    0x87ad0001, 0x5e3d, 0x4091, {0x88, 0xfc, 0x8a, 0xf0, 0x42, 0x24, 0x93, 0x72}
+};
+
+bool baselineOutput(IMFMediaType* type) {
+    GUID subtype{};
+    UINT32 profile = 0;
+    return SUCCEEDED(type->GetGUID(MF_MT_SUBTYPE, &subtype)) && subtype == MFVideoFormat_H264 &&
+           SUCCEEDED(type->GetUINT32(MF_MT_MPEG2_PROFILE, &profile)) &&
+           (profile == eAVEncH264VProfile_Base || profile == eAVEncH264VProfile_ConstrainedBase);
+}
+
 std::string wideToUtf8(const wchar_t* w) {
     if (!w || !*w) return {};
     int len = static_cast<int>(wcslen(w));
@@ -129,8 +141,7 @@ bool Encoder::open(ID3D11Device* device, const std::string& backend, int w, int 
     lastMfTime_ = 0;
     hasLastPts_ = false;
     pendingNeedInput_ = 0;
-    for (auto& e : ptsRing_) e.valid = false;
-    ptsWrite_ = 0;
+    output_ = EncoderOutput{};
 
     if ((software_ && device) || (device && device != encodeDevice)) {
         device->GetImmediateContext(&captureContext_);
@@ -312,6 +323,7 @@ bool Encoder::open(ID3D11Device* device, const std::string& backend, int w, int 
         hr = mft_->SetOutputType(outStreamId_, outType.Get(), 0);
     }
     if (FAILED(hr)) return requireHr(hr, ("SetOutputType [" + friendlyName_ + "]").c_str(), err);
+    output_.ordered = baselineOutput(outType.Get());
 
     ComPtr<IMFMediaType> inType;
     if (!requireHr(MFCreateMediaType(&inType), "Create input media type", err) ||
@@ -383,7 +395,8 @@ bool Encoder::drainOutput(const Packet& callback, std::string* err) {
     if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
         ComPtr<IMFMediaType> newType;
         if (SUCCEEDED(mft_->GetOutputAvailableType(outStreamId_, 0, &newType))) {
-            mft_->SetOutputType(outStreamId_, newType.Get(), 0);
+            if (!requireHr(mft_->SetOutputType(outStreamId_, newType.Get(), 0), "Change output type", err)) return false;
+            output_.ordered = baselineOutput(newType.Get());
             MFT_OUTPUT_STREAM_INFO info{};
             if (SUCCEEDED(mft_->GetOutputStreamInfo(outStreamId_, &info))) {
                 providesSamples_ = (info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES)) != 0;
@@ -400,7 +413,27 @@ bool Encoder::drainOutput(const Packet& callback, std::string* err) {
     } else {
         sample = allocSample;
     }
-    if (!sample) return true;
+    const bool produced = sample && (outBuf.dwStatus & MFT_OUTPUT_DATA_BUFFER_NO_SAMPLE) != MFT_OUTPUT_DATA_BUFFER_NO_SAMPLE;
+    std::optional<int64_t> source, time;
+    if (produced) {
+        UINT64 inputPts = 0;
+        if (SUCCEEDED(sample->GetUINT64(kInputPtsKey, &inputPts))) source = static_cast<int64_t>(inputPts);
+        LONGLONG sampleTime = 0;
+        if (SUCCEEDED(sample->GetSampleTime(&sampleTime))) time = sampleTime;
+    }
+    EncodedPacket packet;
+    const auto result = output_.complete(produced, source, time, packet);
+    if (result == EncoderOutput::Result::waiting) return true;
+    if (result == EncoderOutput::Result::ambiguous) {
+        if (err) *err = "H264 output cannot be associated with an accepted input";
+        return false;
+    }
+    DWORD length = 0;
+    if (!requireHr(sample->GetTotalLength(&length), "Read output length", err)) return false;
+    if (!length) {
+        callback(packet);
+        return true;
+    }
 
     ComPtr<IMFMediaBuffer> contig;
     if (!requireHr(sample->ConvertToContiguousBuffer(&contig), "ConvertToContiguousBuffer", err)) return false;
@@ -408,20 +441,12 @@ bool Encoder::drainOutput(const Packet& callback, std::string* err) {
     DWORD curLen = 0;
     if (!requireHr(contig->Lock(&ptr, nullptr, &curLen), "Lock output buffer", err)) return false;
 
-    LONGLONG sampleTime = 0;
-    sample->GetSampleTime(&sampleTime);
-    int64_t outPts = sampleTime * 9 / 1000;
-    for (auto& e : ptsRing_) {
-        if (e.valid && e.mfTime == sampleTime) {
-            outPts = e.pts;
-            e.valid = false;
-            break;
-        }
-    }
     UINT32 cleanPoint = 0;
     sample->GetUINT32(MFSampleExtension_CleanPoint, &cleanPoint);
-
-    callback(EncodedPacket{ptr, curLen, outPts, cleanPoint != 0});
+    packet.data = ptr;
+    packet.size = curLen;
+    packet.key = cleanPoint != 0;
+    callback(packet);
     contig->Unlock();
     return true;
 }
@@ -575,51 +600,31 @@ bool Encoder::submitSample(IMFSample* sample, int64_t pts, bool key, const Packe
         }
         if (effectiveBitrate != appliedBitrate_) applyBitrate(effectiveBitrate);
     }
-    ptsRing_[ptsWrite_++ & 63u] = {mfTime, pts, true};
+    sample->SetUINT64(kInputPtsKey, static_cast<UINT64>(pts));
     if (!requireHr(sample->SetSampleTime(mfTime), "SetSampleTime", err)) return false;
     if (!requireHr(sample->SetSampleDuration(sampleDur), "SetSampleDuration", err)) return false;
 
     if (async_) {
-        while (pendingNeedInput_ == 0) {
-            ComPtr<IMFMediaEvent> evt;
-            if (!requireHr(events_->GetEvent(0, &evt), "GetEvent (wait input)", err)) return false;
-            MediaEventType type = MEUnknown;
-            if (!requireHr(evt->GetType(&type), "GetEvent type", err)) return false;
-            if (type == METransformNeedInput) {
-                ++pendingNeedInput_;
-            } else if (type == METransformHaveOutput) {
-                if (!drainOutput(callback, err)) return false;
-            } else if (type == MEError) {
-                HRESULT errHr = E_FAIL;
-                evt->GetStatus(&errHr);
-                return requireHr(errHr, "Async MFT error event", err);
+        if (!pendingNeedInput_) {
+            const auto deadline = GetTickCount64() + 2000;
+            while (!pendingNeedInput_) {
+                if (!poll(callback, err)) return false;
+                if (pendingNeedInput_) break;
+                if (GetTickCount64() >= deadline)
+                    return requireHr(HRESULT_FROM_WIN32(ERROR_TIMEOUT), "Wait for encoder input", err);
+                Sleep(1);
             }
         }
         --pendingNeedInput_;
         if (key) setU32(codecApi_.Get(), CODECAPI_AVEncVideoForceKeyFrame, 1);
         if (!requireHr(mft_->ProcessInput(inStreamId_, sample, 0), "ProcessInput (async)", err)) return false;
+        output_.accepted(mfTime, pts);
 
-        // Wait until either output is ready or MFT asks for the next input (initial priming).
-        for (;;) {
-            ComPtr<IMFMediaEvent> evt;
-            if (!requireHr(events_->GetEvent(0, &evt), "GetEvent (wait output)", err)) return false;
-            MediaEventType type = MEUnknown;
-            if (!requireHr(evt->GetType(&type), "GetEvent type", err)) return false;
-            if (type == METransformHaveOutput) {
-                if (!drainOutput(callback, err)) return false;
-                break;
-            } else if (type == METransformNeedInput) {
-                ++pendingNeedInput_;
-                break;
-            } else if (type == MEError) {
-                HRESULT errHr = E_FAIL;
-                evt->GetStatus(&errHr);
-                return requireHr(errHr, "Async MFT error event", err);
-            }
-        }
+        return poll(callback, err);
     } else {
         if (key) setU32(codecApi_.Get(), CODECAPI_AVEncVideoForceKeyFrame, 1);
         if (!requireHr(mft_->ProcessInput(inStreamId_, sample, 0), "ProcessInput (sync)", err)) return false;
+        output_.accepted(mfTime, pts);
         for (;;) {
             bool got = false;
             if (!drainOutput([&](const EncodedPacket& p) {

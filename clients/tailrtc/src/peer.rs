@@ -1,9 +1,11 @@
-use crate::packetizer::packetize;
-use crate::{audio::Encoder, session::Session};
-use base64::prelude::*;
-use serde::Deserialize;
-use serde_json::{Value, json};
-use std::io::{self, BufRead, Read, Write};
+use crate::ipc::{self, Command, emit};
+use crate::packetizer::{encoded, packetize};
+use crate::{
+    audio::{Decoder, Encoder},
+    session::Session,
+};
+use serde_json::json;
+use std::io;
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::sync::mpsc::{self, TryRecvError};
 use std::time::{Duration, Instant};
@@ -17,70 +19,14 @@ use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-#[derive(Deserialize)]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-enum Command {
-    Answer {
-        sdp: String,
-        session_id: Option<String>,
-    },
-    Data {
-        text: String,
-    },
-    Audio {
-        opus: String,
-        timestamp: u32,
-    },
-    Pcm {
-        samples: String,
-        timestamp: u32,
-    },
-    Video {
-        annex_b: String,
-        timestamp: u32,
-        capture: u64,
-        submitted_us: i64,
-        display_us: i64,
-        view: Option<[u8; 10]>,
-    },
-    Close,
-}
-
-fn emit(event: Value) -> Result<()> {
-    let mut output = io::stdout().lock();
-    writeln!(output, "{event}")?;
-    output.flush()?;
-    Ok(())
-}
-
-fn read_commands() -> mpsc::Receiver<std::result::Result<Command, &'static str>> {
+fn read_commands() -> mpsc::Receiver<io::Result<Command>> {
     let (sender, receiver) = mpsc::sync_channel(2);
     std::thread::spawn(move || {
         let mut input = io::stdin().lock();
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            match input
-                .by_ref()
-                .take(12 * 1024 * 1024)
-                .read_until(b'\n', &mut line)
-            {
-                Ok(0) => break,
-                Ok(_) if line.ends_with(b"\n") => {
-                    let command = serde_json::from_slice(&line).map_err(|_| "invalid command");
-                    if sender.send(command).is_err() {
-                        break;
-                    }
-                }
-                _ => {
-                    let _ = sender.send(Err("incomplete or oversized command"));
-                    break;
-                }
+        while let Some(command) = ipc::read(&mut input).transpose() {
+            let failed = command.is_err();
+            if sender.send(command).is_err() || failed {
+                break;
             }
         }
     });
@@ -97,8 +43,12 @@ struct Track {
 impl Track {
     fn negotiated(rtc: &Rtc, mid: Mid, codec: Codec, direction: Direction) -> Result<Self> {
         let media = rtc.media(mid).ok_or("missing media")?;
-        if media.direction() != direction {
-            return Err(format!("unexpected {codec:?} direction").into());
+        if media.direction() != direction
+            && !(codec == Codec::Opus
+                && direction == Direction::RecvOnly
+                && media.direction() == Direction::Inactive)
+        {
+            return Err(format!("unexpected {codec:?} direction {:?}", media.direction()).into());
         }
         let payload = rtc
             .codec_config()
@@ -126,6 +76,9 @@ impl Track {
             .last_timestamp
             .is_some_and(|last| timestamp.wrapping_sub(last) as i32 <= 0)
         {
+            if video {
+                return Ok(());
+            }
             return Err("non-increasing RTP timestamp".into());
         }
         let now = Instant::now();
@@ -139,7 +92,8 @@ impl Track {
                 .marker(if video {
                     index + 1 == count
                 } else {
-                    self.last_timestamp.is_none()
+                    self.last_timestamp
+                        .is_none_or(|last| timestamp.wrapping_sub(last) > 960)
                 })
                 .nackable(video);
             stream.write_rtp(packet);
@@ -150,23 +104,54 @@ impl Track {
     }
 }
 
+fn route_address() -> io::Result<IpAddr> {
+    let route = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
+    route.connect((Ipv4Addr::new(192, 0, 2, 1), 9))?;
+    Ok(route.local_addr()?.ip())
+}
+
+fn rtp_clock(timestamp_us: u64) -> u32 {
+    (u128::from(timestamp_us) * 9 / 100) as u32
+}
+
 pub fn run() -> Result<()> {
     let mut arguments = std::env::args().skip(1);
     let mut address = IpAddr::V4(Ipv4Addr::LOCALHOST);
-    let mut audio_direction = Direction::SendRecv;
+    let mut recv_only = false;
+    let mut duplex = false;
+    let mut pcm_output = false;
+    let mut no_video = false;
+    let mut linux_view = false;
     while let Some(option) = arguments.next() {
         match option.as_str() {
-            "--bind" => address = arguments.next().ok_or("missing local IP")?.parse()?,
-            "--recv-audio-only" => audio_direction = Direction::RecvOnly,
+            "--bind" => {
+                address = match arguments.next().ok_or("missing local IP")?.as_str() {
+                    "auto" => route_address()?,
+                    local => local.parse()?,
+                }
+            }
+            "--recv-audio-only" => recv_only = true,
+            "--duplex" => duplex = true,
+            "--pcm-output" => pcm_output = true,
+            "--linux-view" => linux_view = true,
+            "--no-video" => no_video = true,
             "--help" => {
                 println!(
-                    "windive-rtc [--bind LOCAL_IP] [--recv-audio-only]\nJSON lines on stdin/stdout; loopback only by default"
+                    "windive-rtc [--bind LOCAL_IP|auto] [--recv-audio-only|--duplex] [--pcm-output] [--no-video] [--linux-view]\nBinary frames on stdin/stdout; loopback only by default"
                 );
                 return Ok(());
             }
             _ => return Err("unknown option; see --help".into()),
         }
     }
+    if recv_only && duplex {
+        return Err("conflicting audio directions".into());
+    }
+    let audio_direction = if recv_only || (linux_view && !duplex) {
+        Direction::RecvOnly
+    } else {
+        Direction::SendRecv
+    };
     if address.is_unspecified() || address.is_multicast() {
         return Err("bind a specific local interface".into());
     }
@@ -185,13 +170,19 @@ pub fn run() -> Result<()> {
         .ok_or("invalid local candidate")?;
     let mut negotiation = rtc.sdp_api();
     let audio_mid = negotiation.add_media(MediaKind::Audio, audio_direction, None, None, None);
-    let video_mid = negotiation.add_media(MediaKind::Video, Direction::SendOnly, None, None, None);
+    let video_mid = (!no_video)
+        .then(|| negotiation.add_media(MediaKind::Video, Direction::SendOnly, None, None, None));
     let channel = negotiation.add_channel_with_config(ChannelConfig {
         negotiated: Some(0),
         ..Default::default()
     });
     let (offer, pending) = negotiation.apply().ok_or("no SDP offer")?;
-    emit(json!({"type":"offer", "sdp":offer.to_sdp_string()}))?;
+    let sdp = offer.to_sdp_string();
+    if linux_view {
+        emit(json!({"type":"offer", "request":Session::linux_offer(&sdp)?}))?;
+    } else {
+        emit(json!({"type":"offer", "sdp":sdp}))?;
+    }
     let commands = read_commands();
     let (answer, session_id) = match commands.recv_timeout(Duration::from_secs(30)) {
         Ok(Ok(Command::Answer { sdp, session_id })) => {
@@ -200,6 +191,9 @@ pub fn run() -> Result<()> {
         Ok(Ok(Command::Close)) | Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
         _ => return Err("expected an SDP answer within 30s".into()),
     };
+    if linux_view && session_id.is_none() {
+        return Err("Linux view requires session ID verification".into());
+    }
     rtc.sdp_api().accept_answer(pending, answer)?;
     let mut session = session_id
         .map(|id| Session::start(id, audio_direction.is_sending()))
@@ -208,15 +202,21 @@ pub fn run() -> Result<()> {
         .is_sending()
         .then(Encoder::new)
         .transpose()?;
+    let mut decoder = pcm_output.then(Decoder::new).transpose()?;
     let mut audio = Track::negotiated(&rtc, audio_mid, Codec::Opus, audio_direction)?;
-    let mut video = Track::negotiated(&rtc, video_mid, Codec::H264, Direction::SendOnly)?;
+    let mut video = video_mid
+        .map(|mid| Track::negotiated(&rtc, mid, Codec::H264, Direction::SendOnly))
+        .transpose()?;
     let mut ready = false;
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut buffer = [0; 65536];
     loop {
         let timeout = match rtc.poll_output()? {
             Output::Transmit(packet) => {
-                if address.is_loopback() && !packet.destination.ip().is_loopback() {
+                if packet.source != local {
+                    return Err("unknown ICE source".into());
+                }
+                if address.is_loopback() != packet.destination.ip().is_loopback() {
                     continue;
                 }
                 socket.send_to(&packet.contents, packet.destination)?;
@@ -236,13 +236,21 @@ pub fn run() -> Result<()> {
                         }
                         emit(event)?;
                     }
-                    Event::RtpPacket(packet) if packet.header.payload_type == audio.payload => {
-                        emit(
-                            json!({"type":"audio", "opus":BASE64_STANDARD.encode(&packet.payload),
-                            "timestamp":packet.header.timestamp}),
-                        )?;
+                    Event::RtpPacket(packet)
+                        if ready && packet.header.payload_type == audio.payload =>
+                    {
+                        let timestamp = packet.header.timestamp;
+                        if let Some(decoder) = &mut decoder {
+                            if let Some((timestamp, samples)) =
+                                decoder.decode_rtp(&packet.header, &packet.payload)
+                            {
+                                ipc::playback(timestamp, &samples)?;
+                            }
+                        } else {
+                            ipc::audio(timestamp, &packet.payload)?;
+                        }
                     }
-                    Event::KeyframeRequest(_) => emit(json!({"type":"keyframe"}))?,
+                    Event::KeyframeRequest(_) if ready => emit(json!({"type":"keyframe"}))?,
                     Event::ChannelClose(id) if id == channel => return Err("channel closed".into()),
                     Event::Closed
                     | Event::IceConnectionStateChange(IceConnectionState::Disconnected) => {
@@ -264,28 +272,67 @@ pub fn run() -> Result<()> {
                 if !ready {
                     return Err("wait for ready before sending media or data".into());
                 }
+                let mut send = |text: String| -> Result<()> {
+                    if text.len() > 65536
+                        || !rtc
+                            .channel(channel)
+                            .ok_or("not open")?
+                            .write(false, text.as_bytes())?
+                    {
+                        return Err("data message not queued".into());
+                    }
+                    Ok(())
+                };
                 match command? {
-                    Command::Data { text } => {
-                        if text.len() > 65536
-                            || !rtc
-                                .channel(channel)
-                                .ok_or("not open")?
-                                .write(false, text.as_bytes())?
-                        {
-                            return Err("data message not queued".into());
-                        }
+                    Command::Data { text } => send(text)?,
+                    Command::Outbound { id, request } => {
+                        send(
+                            session
+                                .as_mut()
+                                .ok_or("no session")?
+                                .outbound(id, request)?,
+                        )?;
                     }
                     Command::Audio { opus, timestamp } => {
-                        let payload = BASE64_STANDARD.decode(opus)?;
-                        if !audio_direction.is_sending() || !(1..=1200).contains(&payload.len()) {
-                            return Err("invalid Opus packet or direction".into());
+                        if !audio_direction.is_sending() {
+                            return Err("audio is receive-only".into());
                         }
-                        audio.send(&mut rtc, timestamp, vec![payload], false)?;
+                        audio.send(&mut rtc, timestamp, vec![opus], false)?;
                     }
                     Command::Pcm { samples, timestamp } => {
                         let encoder = encoder.as_mut().ok_or("audio is receive-only")?;
-                        let packet = encoder.encode(&BASE64_STANDARD.decode(samples)?)?;
+                        let packet = encoder.encode(&samples)?;
                         audio.send(&mut rtc, timestamp, vec![packet], false)?;
+                    }
+                    Command::Encoded {
+                        annex_b,
+                        timestamp_us,
+                    } => {
+                        let packets = encoded(&annex_b)?;
+                        video.as_mut().ok_or("no video track")?.send(
+                            &mut rtc,
+                            rtp_clock(timestamp_us),
+                            packets,
+                            true,
+                        )?;
+                    }
+                    Command::Captured {
+                        annex_b,
+                        capture_ntp_us,
+                        submitted_us,
+                        display_us,
+                    } => {
+                        let nanos = capture_ntp_us
+                            .checked_mul(1000)
+                            .ok_or("invalid capture time")?;
+                        let (capture, _) = SkydiveCore::inspection::geometry::capture_time(nanos);
+                        let packets = packetize(&annex_b, capture, submitted_us, display_us, None)?;
+                        video.as_mut().ok_or("no video track")?.send(
+                            &mut rtc,
+                            rtp_clock(capture_ntp_us),
+                            packets,
+                            true,
+                        )?;
                     }
                     Command::Video {
                         annex_b,
@@ -295,15 +342,17 @@ pub fn run() -> Result<()> {
                         display_us,
                         view,
                     } => {
-                        let frame = BASE64_STANDARD.decode(annex_b)?;
                         let packets = packetize(
-                            &frame,
+                            &annex_b,
                             capture,
                             submitted_us,
                             display_us,
                             view.as_ref().map(|bytes| bytes.as_slice()),
                         )?;
-                        video.send(&mut rtc, timestamp, packets, true)?;
+                        video
+                            .as_mut()
+                            .ok_or("no video track")?
+                            .send(&mut rtc, timestamp, packets, true)?;
                     }
                     Command::Answer { .. } => return Err("answer already applied".into()),
                     Command::Close => return Ok(()),
@@ -318,6 +367,9 @@ pub fn run() -> Result<()> {
             socket.set_read_timeout(Some(wait))?;
             match socket.recv_from(&mut buffer) {
                 Ok((length, source)) => {
+                    if address.is_loopback() != source.ip().is_loopback() {
+                        continue;
+                    }
                     if let Ok(contents) = buffer[..length].try_into() {
                         let incoming = Receive {
                             proto: Protocol::Udp,
@@ -339,4 +391,13 @@ pub fn run() -> Result<()> {
         }
         rtc.handle_input(Input::Timeout(Instant::now()))?;
     }
+}
+
+#[test]
+fn capture_clock_preserves_the_low_32_bits() {
+    let ntp_ms = 4_005_123_456_789_u64;
+    assert_eq!(rtp_clock(ntp_ms * 1_000), (ntp_ms * 90) as u32);
+    assert_eq!(rtp_clock(1_000_000), 90_000);
+    assert_eq!(rtp_clock(1_000_011), 90_000);
+    assert_eq!(rtp_clock(1_000_012), 90_001);
 }

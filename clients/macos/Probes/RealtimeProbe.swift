@@ -1,6 +1,6 @@
 import AppKit
+import CoreMedia
 import CoreVideo
-import LiveKitWebRTC
 
 @MainActor
 enum RealtimeProbe {
@@ -100,7 +100,6 @@ enum RealtimeProbe {
 
     static func checkEncoder() throws {
         try ExternalScreenEncoder.probeTiming()
-        let factory = ExternalScreenEncoderFactory()
         let failure = OpenSkydiveError.message("H.264 encoder probe failed")
         var fence = FrameSubmissionFence()
         fence.earliest = CMTime(value: 1, timescale: 2)
@@ -109,23 +108,19 @@ enum RealtimeProbe {
               ExternalScreenEncoder.targetBitrate(pixels: 100, fps: 30, scale: 1) == 500_000,
               ExternalScreenEncoder.targetBitrate(pixels: 640 * 480, fps: 120, scale: 0.75) == 1_843_200
         else { throw failure }
-        guard let codec = factory.supportedCodecs().first(where: {
-            $0.parameters["profile-level-id"]?.hasPrefix("42e0") == true
-        }), let profile = codec.parameters["profile-level-id"] else { throw failure }
-        factory.prepare(width: 640, height: 480, fps: 60, profile: profile)
-        guard let encoder = factory.createEncoder(codec) as? ExternalScreenEncoder else { throw failure }
+        let encoder = ExternalScreenEncoder()
         let pixels = try pattern(clicked: false)
-        let settings = LKRTCVideoEncoderSettings()
-        settings.width = UInt16(CVPixelBufferGetWidth(pixels))
-        settings.height = UInt16(CVPixelBufferGetHeight(pixels))
-        settings.maxFramerate = 60
-        settings.startBitrate = 2000
-        var frames = [LKRTCEncodedImage]()
-        encoder.setCallback { image, _ in
+        guard encoder.prepare(width: 640, height: 480, fps: 60) else { throw failure }
+        var frames = [ExternalScreenEncoder.Image]()
+        var rejectNext = false
+        func save(_ image: ExternalScreenEncoder.Image) -> Bool {
+            if rejectNext {
+                rejectNext = false
+                return false
+            }
             frames.append(image)
             return true
         }
-        defer { _ = encoder.release() }
         var cadence = ModelVideoCadence(fps: 60, displayFPS: 120)
         guard cadence.delay(at: 0, allowEarly: true) == 0,
               cadence.delay(at: 0.010, allowEarly: true) == cadence.interval - 0.010,
@@ -135,9 +130,9 @@ enum RealtimeProbe {
               cadence.delay(at: 1.001, allowEarly: true) > 0 else { throw failure }
         cadence.reset()
         guard cadence.delay(at: 1.001, allowEarly: true) == 0,
-              encoder.startEncode(with: settings, numberOfCores: 2) == 0, !encoder.fallback,
+              encoder.prepare(width: 640, height: 480, fps: 60),
               encoder.warmed, encoder.reused, frames.isEmpty else { throw failure }
-        func checkUnits(_ image: LKRTCEncodedImage, key: Bool) throws {
+        func checkUnits(_ image: ExternalScreenEncoder.Image, key: Bool) throws {
             let data = image.buffer
             let start = Data([0, 0, 0, 1])
             guard data.starts(with: [0, 0, 0, 1, 6, 5, 40]),
@@ -148,30 +143,38 @@ enum RealtimeProbe {
                 offset = prefix.upperBound
                 guard offset < data.count else { throw failure }
                 units.append(data[offset] & 31)
+                if units.last == 7 {
+                    guard offset + 1 < data.count, data[offset + 1] == 0x42 else { throw failure }
+                }
             }
-            guard key ? (image.frameType == .videoFrameKey && units.starts(with: [6, 7, 8]) && units.contains(5))
+            guard key ? (image.key && units.starts(with: [6, 7, 8]) && units.contains(5))
                       : (units.contains(1) || units.contains(5)) else { throw failure }
         }
         for index in 0..<6 {
-            if index == 3, encoder.setBitrate(1200, framerate: 30) != 0 { throw failure }
+            if index == 3, !encoder.prepare(width: 640, height: 480, fps: 30) { throw failure }
             let buffer = index < 3 ? pixels : try pattern(clicked: true)
             let frame = ExternalScreenEncoder.captureFrame(buffer, timestampNS: Int64(index + 1) * 33_333_333)
-            frame.timeStamp = Int32(index * 3000)
             let key = index == 0 || index == 3
-            let type: LKRTCFrameType = key ? .videoFrameKey : .videoFrameDelta
-            guard encoder.encode(frame, codecSpecificInfo: nil, frameTypes: [NSNumber(value: type.rawValue)]) == 0,
-                  frames.count == index + 1, let image = frames.last, image.timeStamp == UInt32(frame.timeStamp),
+            guard encoder.encode(frame, key: key, output: save),
+                  frames.count == index + 1, let image = frames.last,
+                  image.ntpTimeMs == RealtimeInspection.captureNTP(timestampNS: frame.timestampNS),
                   image.buffer.count >= 48 else { throw failure }
             try checkUnits(image, key: key)
         }
-        guard frames.contains(where: { $0.frameType == .videoFrameDelta }) else { throw failure }
-        let alternate = ExternalScreenEncoderFactory()
-        alternate.prepare(width: 320, height: 240, fps: 30, profile: profile)
-        guard let resized = alternate.createEncoder(codec) as? ExternalScreenEncoder else { throw failure }
-        defer { _ = resized.release() }
-        guard resized.startEncode(with: settings, numberOfCores: 2) == 0,
-              !resized.reused, resized.warmed, !resized.fallback else { throw failure }
-        print("H.264 encoder probe passed, \(frames.count) frames, reuse and resize")
+        guard frames.contains(where: { !$0.key }) else { throw failure }
+        rejectNext = true
+        let rejected = ExternalScreenEncoder.captureFrame(pixels, timestampNS: 7 * 33_333_333)
+        let recovery = ExternalScreenEncoder.captureFrame(pixels, timestampNS: 8 * 33_333_333)
+        guard !encoder.encode(rejected, key: false, output: save), !rejectNext, frames.count == 6,
+              encoder.encode(recovery, key: false, output: save), frames.count == 7,
+              let recovered = frames.last, recovered.ntpTimeMs == RealtimeInspection.captureNTP(timestampNS: recovery.timestampNS)
+        else { throw failure }
+        try checkUnits(recovered, key: true)
+        let resized = ExternalScreenEncoder()
+        guard resized.prepare(width: 320, height: 240, fps: 30),
+              resized.prepare(width: 640, height: 480, fps: 60),
+              !resized.reused, resized.warmed else { throw failure }
+        print("H.264 encoder probe passed, \(frames.count) frames, Baseline, IDR recovery, reuse and resize")
         let inspection = RealtimeInspection()
         defer { inspection.reset() }
         let geometry = ScreenGeometry(width: 320, height: 240, displayBounds: CGRect(x: 0, y: 0, width: 800, height: 600))
@@ -185,12 +188,12 @@ enum RealtimeProbe {
               inspection.targetSize(nativeSize: CGSize(width: 1600, height: 1200)) == CGSize(width: 640, height: 480),
               try inspection.prepare(pixels, in: geometry) === pixels,
               inspection.submitted(captureNTP: capture) else { throw failure }
-        let detail = ExternalScreenEncoder.captureFrame(pixels, timestampNS: hostNS)
+        var detail = ExternalScreenEncoder.captureFrame(pixels, timestampNS: hostNS)
         let encoded = capture + 2
-        detail.timeStamp = Int32(truncatingIfNeeded: encoded * 90)
+        detail.rtp = UInt32(truncatingIfNeeded: encoded * 90)
         let ack: [String: Any] = ["type": "computer.inspect.started", "input_video_capture_ntp_ms": capture]
         guard !inspection.receive(ack),
-              encoder.encode(detail, codecSpecificInfo: nil, frameTypes: [NSNumber(value: LKRTCFrameType.videoFrameKey.rawValue)]) == 0,
+              encoder.encode(detail, key: true, output: save),
               frames.last?.ntpTimeMs == capture,
               !inspection.receive(["type": "computer.inspect.started", "input_video_capture_ntp_ms": encoded]),
               inspection.receive(ack), !inspection.receive(ack) else { throw failure }
@@ -287,7 +290,6 @@ enum RealtimeProbe {
                     if singleDetail { inspection?.recordVideo(captureNTP: stamp) }
                 }
             } else if let detailStatus, detailStatus != "succeeded" {
-                await peer.reportVideoMetrics()
                 throw OpenSkydiveError.message("单帧高清测试未获得精确确认 · \(detailStatus)")
             }
             if !sent, clock.now >= submitTime {

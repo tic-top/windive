@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import io
 import json
@@ -5,6 +6,7 @@ import math
 import os
 import time
 import uuid
+import wave
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -29,6 +31,75 @@ NACK_NOTICE = (
     "The rest of the affected reply was skipped. "
     "All held keys, modifiers, and mouse buttons were released."
 )
+
+COMPACT_PROMPT = (
+    "[COMPACT_REQUEST]\n"
+    "Summarize the session state concisely for seamless continuation in a fresh context window. "
+    "Include only:\n"
+    "1. Goal: the user's original task and constraints.\n"
+    "2. Completed: confirmed actions and milestones already achieved.\n"
+    "3. Current State: active app, screen, cursor/selection, or game progress.\n"
+    "4. Next Step: what to watch for or execute next."
+)
+
+MODEL_PROFILES = {
+    "raw": {
+        "image_token": "<image>",
+        "audio_token": "<audio>",
+        "stop": [],
+        "style": "raw",
+    },
+    "qwen_vl": {
+        "image_token": "<|vision_start|><|image_pad|><|vision_end|>",
+        "audio_token": "<|audio_bos|><|AUDIO|><|audio_eos|>",
+        "stop": ["<|im_end|>"],
+        "style": "chatml",
+    },
+    "minicpm_o": {
+        "image_token": "(<image>./</image>)",
+        "audio_token": "(<audio>./</audio>)",
+        "stop": ["<|im_end|>"],
+        "style": "chatml",
+    },
+    "gemma4": {
+        "image_token": "<|image|>",
+        "audio_token": "<|audio|>",
+        "stop": ["<turn|>"],
+        "style": "gemma4",
+    },
+    "phi4mm": {
+        "image_token": "<|image_1|>",
+        "audio_token": "<|audio_1|>",
+        "stop": ["<|end|>"],
+        "style": "phi4",
+    },
+}
+
+
+def detect_profile_name(model_path):
+    lower = (model_path or "").lower()
+    if any(k in lower for k in ("minicpm", "gander")):
+        return "minicpm_o"
+    if "gemma" in lower:
+        return "gemma4"
+    if any(k in lower for k in ("phi-4", "phi4")):
+        return "phi4mm"
+    if any(k in lower for k in ("qwen", "ui-tars", "uitars")):
+        return "qwen_vl"
+    return "raw"
+
+
+def scale_action_coords(action, image_size, coord_mode):
+    if coord_mode != "norm1000" or not image_size or image_size[0] <= 0 or image_size[1] <= 0:
+        return action
+    width, height = image_size
+    scaled = dict(action)
+    for key, bound in (("x", width), ("y", height), ("to_x", width), ("to_y", height)):
+        value = scaled.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            px = int(round(value * bound / 1000.0))
+            scaled[key] = max(0, min(bound - 1, px))
+    return scaled
 
 
 @dataclass
@@ -55,6 +126,8 @@ class TurnInput:
     nack_summary: str = ""
     view_info: ViewInfo = None
     is_inspect: bool = False
+    audio_pcm: bytes = b""
+    audio_sample_rate: int = 16000
 
 
 def parse_view_sei(video):
@@ -115,6 +188,23 @@ def encode_jpeg_data_url(image, quality=90):
     return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
+def encode_wav_data_url(pcm_bytes, sample_rate=16000):
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav_file:
+        wav_file.setnchannels(1)
+        wav_file.setsampwidth(2)
+        wav_file.setframerate(sample_rate)
+        wav_file.writeframes(pcm_bytes)
+    return "data:audio/wav;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def estimate_audio_tokens(pcm_bytes, sample_rate=16000):
+    if not pcm_bytes or sample_rate <= 0:
+        return 0
+    seconds = len(pcm_bytes) / (sample_rate * 2)
+    return max(1, math.ceil(seconds * 10))
+
+
 def parse_model_reply(raw_text):
     text = (raw_text or "").strip()
     if not text or text in ("<SILENT>", "<EOS>", "SILENT"):
@@ -125,8 +215,15 @@ def parse_model_reply(raw_text):
     start = text.find("{")
     end = text.rfind("}")
     if start != -1 and end > start:
-        text = text[start:end + 1]
-    action = json.loads(text)
+        try:
+            action = json.loads(text[start:end + 1])
+        except json.JSONDecodeError:
+            decoder = json.JSONDecoder()
+            action, _ = decoder.raw_decode(text[start:])
+    else:
+        action = json.loads(text)
+    if isinstance(action, list) and action and isinstance(action[0], dict):
+        action = action[0]
     if not isinstance(action, dict):
         raise ValueError("expected action object")
     return action
@@ -142,11 +239,16 @@ class SglangStreamSession:
         context_limit=None,
         reset_percent=None,
         capacity_of_str_len=None,
+        profile=None,
+        coord_mode=None,
     ):
         self.http = http
         self.platform = platform
         self.base_url = (base_url or os.getenv("SD_SGLANG_URL", "http://127.0.0.1:30000")).rstrip("/")
         self.model = model or os.getenv("SD_MODEL", "qwen-vl")
+        self.profile_setting = (profile or os.getenv("SD_MODEL_PROFILE", "raw")).lower()
+        self.profile_name = self.profile_setting if self.profile_setting in MODEL_PROFILES else "raw"
+        self.coord_mode = (coord_mode or os.getenv("SD_COORD_MODE", "pixels")).lower()
         self.context_limit = int(context_limit or os.getenv("SD_CONTEXT_LIMIT", "131072"))
         self.reset_percent = float(reset_percent or os.getenv("SD_CONTEXT_RESET_PERCENT", "0.8"))
         self.capacity_of_str_len = int(capacity_of_str_len or max(65536, self.context_limit * 4))
@@ -155,15 +257,24 @@ class SglangStreamSession:
         self.estimated_tokens = 0
         self.turns = 0
         self.rollovers = 0
+        self.async_swaps = 0
+        self.async_compact = os.getenv("SD_ASYNC_COMPACT", "1") != "0"
+        self.compaction_task = None
+        self.catchup_queue = []
+        self.ready_session = None
+        self.transcript_log = []
 
     def needs_rollover(self, next_tokens):
         return self.session_id is not None and (
             self.estimated_tokens + next_tokens >= int(self.context_limit * self.reset_percent)
         )
 
-    async def open(self):
-        if self.session_id:
-            return self.session_id
+    def exceeds_hard_limit(self, next_tokens):
+        return self.session_id is not None and (
+            self.estimated_tokens + next_tokens >= self.context_limit
+        )
+
+    async def _open_id(self):
         requested_id = f"sd_{uuid.uuid4().hex}"
         payload = {
             "capacity_of_str_len": self.capacity_of_str_len,
@@ -178,22 +289,14 @@ class SglangStreamSession:
         if isinstance(data, dict):
             if data.get("success") is False:
                 raise RuntimeError("sglang open_session failed")
-            self.session_id = data.get("session_id") or requested_id
-        elif isinstance(data, str) and data:
-            self.session_id = data
-        else:
-            self.session_id = requested_id
-        self.last_rid = None
-        self.estimated_tokens = 0
-        self.turns = 0
-        return self.session_id
+            return data.get("session_id") or requested_id
+        if isinstance(data, str) and data:
+            return data
+        return requested_id
 
-    async def close(self):
-        if not self.session_id:
+    async def _close_id(self, sid):
+        if not sid:
             return
-        sid = self.session_id
-        self.session_id = None
-        self.last_rid = None
         try:
             async with self.http.post(
                 f"{self.base_url}/close_session",
@@ -204,42 +307,251 @@ class SglangStreamSession:
         except Exception:
             pass
 
+    async def resolve_profile(self):
+        if self.profile_setting in MODEL_PROFILES:
+            self.profile_name = self.profile_setting
+            return self.profile_name
+        if self.profile_setting == "auto":
+            detected = None
+            get_fn = getattr(self.http, "get", None)
+            if callable(get_fn):
+                try:
+                    async with get_fn(f"{self.base_url}/get_model_info", allow_redirects=False) as response:
+                        if getattr(response, "status", 200) < 400:
+                            info = await response.json()
+                            if isinstance(info, dict):
+                                detected = info.get("model_path") or info.get("served_model_name")
+                except Exception:
+                    pass
+            self.profile_name = detect_profile_name(detected or self.model)
+        return self.profile_name
+
+    async def open(self):
+        if self.session_id:
+            return self.session_id
+        await self.resolve_profile()
+        self.session_id = await self._open_id()
+        self.last_rid = None
+        self.estimated_tokens = 0
+        self.turns = 0
+        return self.session_id
+
+    async def close(self):
+        if self.compaction_task and not self.compaction_task.done():
+            self.compaction_task.cancel()
+            try:
+                await self.compaction_task
+            except BaseException:
+                pass
+        self.compaction_task = None
+        self.catchup_queue.clear()
+        self.transcript_log.clear()
+        ready = self.ready_session
+        self.ready_session = None
+        if ready:
+            await self._close_id(ready["session_id"])
+        if not self.session_id:
+            return
+        sid = self.session_id
+        self.session_id = None
+        self.last_rid = None
+        await self._close_id(sid)
+
+    async def _prefill_session(self, sid, rid, text, turn=None):
+        payload = {
+            "text": text,
+            "sampling_params": {
+                "temperature": 0.0,
+                "max_new_tokens": 1,
+            },
+            "session_params": {
+                "id": sid,
+                "rid": rid,
+            },
+        }
+        if turn is not None:
+            if turn.image is not None:
+                payload["image_data"] = [encode_jpeg_data_url(turn.image)]
+            if turn.audio_pcm:
+                payload["audio_data"] = [encode_wav_data_url(turn.audio_pcm, turn.audio_sample_rate)]
+        async with self.http.post(
+            f"{self.base_url}/generate", json=payload, allow_redirects=False
+        ) as response:
+            response.raise_for_status()
+            reply = await response.json()
+        meta = reply.get("meta_info") or {}
+        next_rid = meta.get("id") or rid
+        prompt_tokens = meta.get("prompt_tokens")
+        completion_tokens = meta.get("completion_tokens")
+        tokens = (
+            prompt_tokens + completion_tokens
+            if isinstance(prompt_tokens, int) and isinstance(completion_tokens, int)
+            else estimate_text_tokens(text)
+        )
+        return next_rid, tokens
+
+    def format_followup(self, user_body):
+        profile = MODEL_PROFILES.get(self.profile_name, MODEL_PROFILES["raw"])
+        style = profile["style"]
+        if style == "chatml":
+            return f"<|im_end|>\n<|im_start|>user\n{user_body}<|im_end|>\n<|im_start|>assistant\n"
+        if style == "gemma4":
+            return f"<turn|>\n<|turn>user\n{user_body}<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+        if style == "phi4":
+            return f"<|end|><|user|>{user_body}<|end|><|assistant|>"
+        return f"{user_body}\n\n[ACTION]\n"
+
+    async def _summarize_history(self, task, snapshot):
+        profile = MODEL_PROFILES.get(self.profile_name, MODEL_PROFILES["raw"])
+        history_lines = "\n".join(snapshot[-24:]) if snapshot else "(no prior actions)"
+        user_body = f"[TASK]\n{task}\n\n[RECENT_TURNS]\n{history_lines}\n\n{COMPACT_PROMPT}"
+        style = profile["style"]
+        if style == "chatml":
+            prompt = f"<|im_start|>user\n{user_body}<|im_end|>\n<|im_start|>assistant\n"
+        elif style == "gemma4":
+            prompt = f"<|turn>user\n{user_body}<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+        elif style == "phi4":
+            prompt = f"<|user|>{user_body}<|end|><|assistant|>"
+        else:
+            prompt = f"{user_body}\n\n[SUMMARY]\n"
+        sampling = {"temperature": 0.0, "max_new_tokens": 256}
+        if profile["stop"]:
+            sampling["stop"] = list(profile["stop"])
+        payload = {"text": prompt, "sampling_params": sampling}
+        async with self.http.post(
+            f"{self.base_url}/generate", json=payload, allow_redirects=False
+        ) as response:
+            response.raise_for_status()
+            reply = await response.json()
+        return (reply.get("text") or "").strip()
+
+    async def _compact_and_catchup(self, task):
+        snapshot = list(self.transcript_log)
+        try:
+            summary = await self._summarize_history(task, snapshot)
+        except Exception:
+            summary = f"1. Goal: {task}\n2. Completed: {len(snapshot)} turns.\n3. Current State: active desktop session.\n4. Next Step: inspect latest screen and continue."
+        new_sid = await self._open_id()
+        profile = MODEL_PROFILES.get(self.profile_name, MODEL_PROFILES["raw"])
+        sys_text = f"Platform: {self.platform}\n{STREAM_PROMPT}"
+        seed_user_parts = []
+        if task:
+            seed_user_parts.append(f"[TASK]\n{task}")
+        seed_user_parts.append(f"[COMPACTED_SUMMARY]\n{summary.strip()}")
+        seed_user = "\n\n".join(seed_user_parts)
+        style = profile["style"]
+        if style == "chatml":
+            seed_text = f"<|im_start|>system\n{sys_text}<|im_end|>\n<|im_start|>user\n{seed_user}<|im_end|>\n<|im_start|>assistant\n"
+        elif style == "gemma4":
+            seed_text = f"<|turn>system\n{sys_text}<turn|>\n<|turn>user\n{seed_user}<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+        elif style == "phi4":
+            seed_text = f"<|system|>{sys_text}<|end|><|user|>{seed_user}<|end|><|assistant|>"
+        else:
+            seed_text = f"[SYSTEM]\n{sys_text}\n\n{seed_user}"
+        new_rid, new_tokens = await self._prefill_session(new_sid, None, seed_text)
+        new_turns = 1
+        while self.catchup_queue:
+            queued_turn, queued_reply = self.catchup_queue.pop(0)
+            replay_chunk = self.build_chunk(queued_turn, task, False) + queued_reply
+            new_rid, step_tokens = await self._prefill_session(new_sid, new_rid, replay_chunk, queued_turn)
+            new_tokens = max(new_tokens + estimate_text_tokens(replay_chunk), step_tokens)
+            new_turns += 1
+        self.ready_session = {
+            "session_id": new_sid,
+            "last_rid": new_rid,
+            "estimated_tokens": new_tokens,
+            "turns": new_turns,
+            "summary": summary.strip(),
+        }
+
+    async def _apply_ready_session(self):
+        if not self.ready_session:
+            return False
+        ready = self.ready_session
+        self.ready_session = None
+        old_sid = self.session_id
+        self.session_id = ready["session_id"]
+        self.last_rid = ready["last_rid"]
+        self.estimated_tokens = ready["estimated_tokens"]
+        self.turns = ready["turns"]
+        self.rollovers += 1
+        self.async_swaps += 1
+        self.compaction_task = None
+        if old_sid:
+            await self._close_id(old_sid)
+        return True
+
     def build_chunk(self, turn, task, is_first_turn):
+        profile = MODEL_PROFILES.get(self.profile_name, MODEL_PROFILES["raw"])
+        sys_text = f"Platform: {self.platform}\n{STREAM_PROMPT}"
+        user_parts = []
+        if is_first_turn and task:
+            user_parts.append(f"[TASK]\n{task}")
+        user_parts.append(f"[CLOCK]\n{format_clock_block(turn)}")
+        if turn.nack_summary:
+            user_parts.append(f"[NACK]\n{turn.nack_summary}\n{NACK_NOTICE}")
+        if turn.receipt_summary:
+            user_parts.append(f"[RECEIPT]\n{turn.receipt_summary}\n{REENTRY_GUARD}")
+        if turn.user_text:
+            user_parts.append(f"[USER_TEXT]\n{turn.user_text}")
+        if turn.speech_text:
+            user_parts.append(f"[USER_SPEECH]\n{turn.speech_text}")
+        if turn.audio_pcm:
+            user_parts.append(f"[AUDIO]\n{profile['audio_token']}")
+        if turn.image is not None:
+            user_parts.append(f"[VISION]\n{profile['image_token']}")
+        user_body = "\n\n".join(user_parts)
+        style = profile["style"]
+        if style == "chatml":
+            if is_first_turn:
+                return f"<|im_start|>system\n{sys_text}<|im_end|>\n<|im_start|>user\n{user_body}<|im_end|>\n<|im_start|>assistant\n"
+            return f"<|im_end|>\n<|im_start|>user\n{user_body}<|im_end|>\n<|im_start|>assistant\n"
+        if style == "gemma4":
+            if is_first_turn:
+                return f"<|turn>system\n{sys_text}<turn|>\n<|turn>user\n{user_body}<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+            return f"<turn|>\n<|turn>user\n{user_body}<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+        if style == "phi4":
+            if is_first_turn:
+                return f"<|system|>{sys_text}<|end|><|user|>{user_body}<|end|><|assistant|>"
+            return f"<|end|><|user|>{user_body}<|end|><|assistant|>"
         parts = []
         if is_first_turn:
-            parts.append(f"[SYSTEM]\nPlatform: {self.platform}\n{STREAM_PROMPT}")
-            if task:
-                parts.append(f"[TASK]\n{task}")
-        parts.append(f"[CLOCK]\n{format_clock_block(turn)}")
-        if turn.nack_summary:
-            parts.append(f"[NACK]\n{turn.nack_summary}\n{NACK_NOTICE}")
-        if turn.receipt_summary:
-            parts.append(f"[RECEIPT]\n{turn.receipt_summary}\n{REENTRY_GUARD}")
-        if turn.user_text:
-            parts.append(f"[USER_TEXT]\n{turn.user_text}")
-        if turn.speech_text:
-            parts.append(f"[USER_SPEECH]\n{turn.speech_text}")
-        if turn.image is not None:
-            parts.append("[VISION]\n<image>")
+            parts.append(f"[SYSTEM]\n{sys_text}")
+        parts.append(user_body)
         parts.append("[ACTION]\n")
         return "\n\n".join(parts)
 
     async def step(self, turn, task):
+        if self.ready_session:
+            await self._apply_ready_session()
         frame_tokens = visual_blocks(turn.image_size) if turn.image is not None else 0
+        audio_tokens = estimate_audio_tokens(turn.audio_pcm, turn.audio_sample_rate)
         preview_chunk = self.build_chunk(turn, task, self.turns == 0)
-        incoming_tokens = frame_tokens + estimate_text_tokens(preview_chunk)
+        incoming_tokens = frame_tokens + audio_tokens + estimate_text_tokens(preview_chunk)
         if self.needs_rollover(incoming_tokens):
-            await self.close()
-            self.rollovers += 1
+            if self.async_compact and not self.exceeds_hard_limit(incoming_tokens):
+                if self.compaction_task is None:
+                    self.compaction_task = asyncio.create_task(self._compact_and_catchup(task))
+            else:
+                if self.compaction_task is not None:
+                    await self.compaction_task
+                    await self._apply_ready_session()
+                else:
+                    await self.close()
+                    self.rollovers += 1
         if not self.session_id:
             await self.open()
         chunk = self.build_chunk(turn, task, self.turns == 0)
+        profile = MODEL_PROFILES.get(self.profile_name, MODEL_PROFILES["raw"])
+        sampling = {
+            "temperature": 0.0,
+            "max_new_tokens": int(os.getenv("SD_MAX_TOKENS", "128")),
+        }
+        if profile["stop"]:
+            sampling["stop"] = list(profile["stop"])
         payload = {
             "text": chunk,
-            "sampling_params": {
-                "temperature": 0.0,
-                "max_new_tokens": int(os.getenv("SD_MAX_TOKENS", "128")),
-            },
+            "sampling_params": sampling,
             "session_params": {
                 "id": self.session_id,
                 "rid": self.last_rid,
@@ -247,6 +559,8 @@ class SglangStreamSession:
         }
         if turn.image is not None:
             payload["image_data"] = [encode_jpeg_data_url(turn.image)]
+        if turn.audio_pcm:
+            payload["audio_data"] = [encode_wav_data_url(turn.audio_pcm, turn.audio_sample_rate)]
         started = time.monotonic()
         async with self.http.post(
             f"{self.base_url}/generate", json=payload, allow_redirects=False
@@ -257,6 +571,12 @@ class SglangStreamSession:
         if meta.get("id"):
             self.last_rid = meta["id"]
         raw_text = reply.get("text", "")
+        self.transcript_log.append(
+            f"turn {self.turns + 1} (t={turn.monotonic_s:.1f}s, frame={turn.capture_ntp_ms}): "
+            f"text={turn.user_text or turn.speech_text or '-'} receipt={turn.receipt_summary or '-'} -> {raw_text.strip()}"
+        )
+        if self.compaction_task is not None and not self.ready_session:
+            self.catchup_queue.append((turn, raw_text))
         prompt_tokens = meta.get("prompt_tokens")
         completion_tokens = meta.get("completion_tokens")
         if isinstance(prompt_tokens, int) and isinstance(completion_tokens, int):
@@ -264,20 +584,26 @@ class SglangStreamSession:
         else:
             self.estimated_tokens += incoming_tokens + estimate_text_tokens(raw_text)
         self.turns += 1
-        action = parse_model_reply(raw_text)
+        action = scale_action_coords(parse_model_reply(raw_text), turn.image_size, self.coord_mode)
         return action, time.monotonic() - started
 
-    async def fork(self, prompt, offset=-1, max_new_tokens=256):
+    async def fork(self, prompt, offset=None, max_new_tokens=256):
         if not self.session_id:
             raise RuntimeError("cannot fork before opening session")
+        session_params = {
+            "id": self.session_id,
+            "rid": self.last_rid,
+        }
+        if offset is not None:
+            session_params["offset"] = offset
+        profile = MODEL_PROFILES.get(self.profile_name, MODEL_PROFILES["raw"])
+        sampling = {"temperature": 0.0, "max_new_tokens": max_new_tokens}
+        if profile["stop"]:
+            sampling["stop"] = list(profile["stop"])
         payload = {
             "text": prompt,
-            "sampling_params": {"temperature": 0.0, "max_new_tokens": max_new_tokens},
-            "session_params": {
-                "id": self.session_id,
-                "rid": self.last_rid,
-                "offset": offset,
-            },
+            "sampling_params": sampling,
+            "session_params": session_params,
         }
         async with self.http.post(
             f"{self.base_url}/generate", json=payload, allow_redirects=False

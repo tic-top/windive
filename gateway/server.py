@@ -1,4 +1,5 @@
 import asyncio
+from enum import Enum
 import json
 import logging
 import os
@@ -10,12 +11,26 @@ import numpy as np
 from aiohttp import ClientSession, ClientTimeout, web
 from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 from aiortc.codecs.h264 import H264Decoder
-from aiortc.mediastreams import MediaStreamError
-from av import VideoFrame
+from aiortc.mediastreams import AudioStreamTrack, MediaStreamError
+from av import AudioResampler, VideoFrame
 
 import sglang_session
 import terra
 import voice
+
+
+def remote_audio_sendrecv(sdp):
+    in_audio = False
+    has_audio = False
+    for raw in sdp.splitlines():
+        line = raw.strip()
+        if line.startswith("m="):
+            in_audio = line.startswith("m=audio ")
+            if in_audio:
+                has_audio = True
+        elif in_audio and line in ("a=sendonly", "a=recvonly", "a=inactive"):
+            return False
+    return has_audio
 
 
 def ignore_empty_h264_packets():
@@ -48,13 +63,23 @@ class Frame:
         return self.video.width, self.video.height
 
     def thumbnail(self):
-        return self.video.reformat(width=96, height=64, format="gray").to_ndarray().astype(np.int16)
+        return self.video.reformat(width=96, height=64, format="rgb24").to_ndarray().astype(np.int16)
 
 
 def difference(before, after):
     if before.size != after.size:
         return 1.0
     return float(np.mean(np.abs(before.thumbnail() - after.thumbnail()) > 20))
+
+
+class ServerState(str, Enum):
+    IDLE = "idle"
+    PERCEIVING = "perceiving"
+    THINKING = "thinking"
+    ACTING = "acting"
+    WATCHING = "watching"
+    INSPECTING = "inspecting"
+    INTERRUPTED = "interrupted"
 
 
 class Session:
@@ -69,6 +94,7 @@ class Session:
         self.peer.on("track", lambda track: self.spawn(self.consume(track)))
         self.jobs = set()
         self.worker = None
+        self.state = ServerState.IDLE
         self.latest = None
         self.batch = 0
         self.pending = set()
@@ -81,6 +107,7 @@ class Session:
         self.ignore_speech = False
         self.finished = False
         self.started_at = time.monotonic()
+        self.nack_watermark = 0.0
         self.rtt_s = 0.0
         self.held_modifiers = []
         self.pending_user_text = ""
@@ -88,11 +115,22 @@ class Session:
         self.pending_receipt = ""
         self.pending_nack = ""
         self.inspect_base_size = None
+        self.inspect_started_stamp = None
+        self.watch_heartbeat_s = float(os.getenv("SD_WATCH_HEARTBEAT_S", "2.0"))
+        self.max_steps = int(os.getenv("SD_MAX_STEPS", "24"))
+        self.audio_buffer = bytearray()
+        self.audio_max_bytes = 16000 * 2 * 30
+        self.audio_rms_threshold = float(os.getenv("SD_AUDIO_RMS_THRESHOLD", "300"))
         self.stream = (
             sglang_session.SglangStreamSession(http, platform)
             if os.getenv("SD_BACKEND", "chat").lower() == "sglang"
             else None
         )
+
+    def transition(self, next_state):
+        if self.state != next_state:
+            logging.debug("session %s state: %s -> %s", self.id[:8], self.state.value, next_state.value)
+            self.state = next_state
 
     def spawn(self, coroutine):
         job = asyncio.create_task(coroutine)
@@ -114,15 +152,40 @@ class Session:
         if self.channel.readyState == "open":
             self.channel.send(json.dumps(dict(type=kind, event_id=uuid.uuid4().hex, **fields)))
 
-    def interrupt(self):
+    def interrupt(self, next_state=ServerState.IDLE):
         if self.worker:
             self.worker.cancel()
         self.worker = None
+        self.transition(next_state)
 
     def fail(self, message):
         self.interrupt()
         self.finished = True
         self.send("error", error={"code": "gateway_error", "message": message})
+
+    def push_audio_pcm(self, pcm_bytes):
+        if not pcm_bytes:
+            return
+        self.audio_buffer.extend(pcm_bytes)
+        if len(self.audio_buffer) > self.audio_max_bytes:
+            del self.audio_buffer[:-self.audio_max_bytes]
+        samples = np.frombuffer(pcm_bytes, dtype=np.int16)
+        if samples.size == 0:
+            return
+        rms = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2)))
+        if rms >= self.audio_rms_threshold and self.worker is None and self.state in (
+            ServerState.IDLE,
+            ServerState.INTERRUPTED,
+        ):
+            self.confirmed.set()
+            self.worker = self.spawn(self.run())
+
+    def drain_audio_pcm(self):
+        if not self.audio_buffer:
+            return b""
+        data = bytes(self.audio_buffer)
+        self.audio_buffer.clear()
+        return data
 
     def submit(self, text, final=True, source="text"):
         self.interrupt()
@@ -179,29 +242,56 @@ class Session:
                     self.held_modifiers = [m for m in modifiers if isinstance(m, str)]
                 if not self.pending:
                     self.acked.set()
+            elif kind == "audio_clear":
+                self.speech = None
+                self.pending_speech_text = ""
+                self.audio_buffer.clear()
             elif kind in ("computer.input.nack", "session.close"):
-                self.interrupt()
+                next_state = ServerState.INTERRUPTED if kind == "computer.input.nack" else ServerState.IDLE
+                self.interrupt(next_state)
                 self.ignore_speech |= self.speech is not None
                 self.speech = None
                 self.pending.clear()
                 self.inspect_base_size = None
+                self.inspect_started_stamp = None
                 self.acked.set()
                 if kind == "computer.input.nack":
-                    nack_kind = event.get("kind", "all")
-                    since = event.get("since")
-                    self.pending_nack = f"kind={nack_kind}, since={since}" if since is not None else f"kind={nack_kind}"
+                    self.nack_watermark = time.monotonic()
+                    modifiers = event.get("held_modifiers")
+                    if isinstance(modifiers, list):
+                        self.held_modifiers = [m for m in modifiers if isinstance(m, str)]
+                    raw_nack = event.get("nack")
+                    if isinstance(raw_nack, str) and raw_nack.strip():
+                        self.pending_nack = raw_nack.strip()
+                    else:
+                        nack_kind = event.get("kind", "all")
+                        since = event.get("since")
+                        self.pending_nack = f"kind={nack_kind}, since={since}" if since is not None else f"kind={nack_kind}"
                 if kind == "session.close":
                     self.finished = True
                     self.send("session.closed")
         except (KeyError, TypeError, ValueError):
             self.fail("Invalid SD control event")
 
+    async def consume_native_audio(self, track):
+        resampler = AudioResampler(format="s16", layout="mono", rate=16000)
+        while not self.finished:
+            audio = await track.recv()
+            for resampled in resampler.resample(audio):
+                pcm = bytes(resampled.planes[0])
+                if pcm:
+                    self.push_audio_pcm(pcm)
+
     async def consume(self, track):
         try:
-            provider = os.getenv("SD_ASR", "sensevoice")
-            if track.kind == "audio" and provider == "sensevoice":
-                await voice.transcribe(track, self.transcript, provider)
-                return
+            provider = os.getenv("SD_ASR", "sensevoice").lower()
+            if track.kind == "audio":
+                if provider == "native":
+                    await self.consume_native_audio(track)
+                    return
+                if provider == "sensevoice":
+                    await voice.transcribe(track, self.transcript, provider)
+                    return
             while not self.finished:
                 video = await track.recv()
                 if track.kind == "video":
@@ -215,6 +305,7 @@ class Session:
                             and frame.size[1] > self.inspect_base_size[1]
                         ):
                             self.inspect_base_size = None
+                            self.inspect_started_stamp = frame.stamp
                             self.send("computer.inspect.started", input_video_capture_ntp_ms=frame.stamp)
         except MediaStreamError:
             return
@@ -222,25 +313,60 @@ class Session:
             logging.warning("media failed: %s", type(error).__name__)
             self.fail(f"SD {track.kind} unavailable")
 
-    async def select(self, previous, boundary):
+    async def select(self, previous, boundary, allow_static=False):
+        self.transition(ServerState.PERCEIVING)
         start = time.monotonic()
         candidate = None
         while time.monotonic() - start < 5:
             frame = self.latest
-            if frame and frame.received > boundary and (not previous or frame.stamp > previous.stamp):
-                if not previous:
+            if frame:
+                if allow_static and previous is None and frame.received >= self.nack_watermark:
                     return frame
-                elapsed = time.monotonic() - start
-                if elapsed > 0.85:
-                    return frame
-                if difference(previous, frame) > 0.001:
-                    if candidate and difference(candidate, frame) < 0.003:
-                        if frame.received - candidate.received >= 0.06:
-                            return frame
-                    else:
-                        candidate = frame
+                if frame.received > boundary and (not previous or frame.stamp > previous.stamp):
+                    if not previous:
+                        return frame
+                    elapsed = time.monotonic() - start
+                    if elapsed > 0.85:
+                        return frame
+                    if difference(previous, frame) > 0.001:
+                        if candidate and difference(candidate, frame) < 0.003:
+                            if frame.received - candidate.received >= 0.06:
+                                return frame
+                        else:
+                            candidate = frame
             await asyncio.sleep(0.03)
         raise TimeoutError("video")
+
+    async def watch_for_change(self, previous):
+        self.transition(ServerState.WATCHING)
+        start = time.monotonic()
+        while not self.finished:
+            frame = self.latest
+            if self.audio_buffer:
+                return frame or previous
+            if frame and frame.stamp > previous.stamp and difference(previous, frame) > 0.001:
+                return frame
+            if self.watch_heartbeat_s > 0 and time.monotonic() - start >= self.watch_heartbeat_s:
+                return frame or previous
+            await asyncio.sleep(0.03)
+        return previous
+
+    async def wait_for_inspect(self, base_size, timeout=3.0):
+        self.transition(ServerState.INSPECTING)
+        self.inspect_base_size = base_size
+        self.inspect_started_stamp = None
+        start = time.monotonic()
+        while time.monotonic() - start < timeout:
+            frame = self.latest
+            if frame and frame.size[0] > base_size[0] and frame.size[1] > base_size[1]:
+                if self.inspect_started_stamp != frame.stamp:
+                    self.inspect_base_size = None
+                    self.inspect_started_stamp = frame.stamp
+                    self.send("computer.inspect.started", input_video_capture_ntp_ms=frame.stamp)
+                return frame, True
+            await asyncio.sleep(0.03)
+        self.inspect_base_size = None
+        return self.latest, False
 
     def dispatch(self, commands, stamp):
         updates = []
@@ -251,6 +377,7 @@ class Session:
             self.pending.add(command_id)
         self.acked.clear()
         self.batch += 1
+        self.transition(ServerState.ACTING)
         self.send("computer.commands", batch_seq=self.batch, updates=updates)
 
     async def run(self):
@@ -258,12 +385,26 @@ class Session:
             if not self.confirmed.is_set():
                 await asyncio.sleep(0.45)
             previous = None
-            boundary = time.monotonic() - 0.5
-            for step in range(24):
+            boundary = max(self.nack_watermark, time.monotonic() - 0.5)
+            prefetched_frame = None
+            prefetched_inspect = False
+            step = 0
+            while self.max_steps <= 0 or step < self.max_steps:
+                step += 1
                 await asyncio.wait_for(self.acked.wait(), 12)
-                frame = await self.select(previous, boundary)
+                if prefetched_frame is not None:
+                    frame = prefetched_frame
+                    is_inspect = prefetched_inspect
+                    prefetched_frame = None
+                    prefetched_inspect = False
+                    self.transition(ServerState.PERCEIVING)
+                else:
+                    frame = await self.select(previous, boundary, allow_static=(previous is None))
+                    is_inspect = bool(
+                        previous and frame.size[0] > previous.size[0] and frame.size[1] > previous.size[1]
+                    )
+                self.transition(ServerState.THINKING)
                 if self.stream:
-                    is_inspect = bool(previous and frame.size[0] > previous.size[0] and frame.size[1] > previous.size[1])
                     turn = sglang_session.TurnInput(
                         monotonic_s=time.monotonic() - self.started_at,
                         frame_time_s=frame.received - self.started_at,
@@ -279,6 +420,7 @@ class Session:
                         nack_summary=self.pending_nack,
                         view_info=frame.view_info,
                         is_inspect=is_inspect,
+                        audio_pcm=self.drain_audio_pcm(),
                     )
                     self.pending_user_text = ""
                     self.pending_speech_text = ""
@@ -291,21 +433,36 @@ class Session:
                     action = await terra.decide(self.http, frame.video.to_image(), context)
                 await asyncio.wait_for(self.confirmed.wait(), 35)
                 commands = terra.commands(action, frame.size)
-                logging.info("step %d: %s", step + 1, action["type"])
-                if time.monotonic() - self.latest.received > 2:
-                    self.fail("Video stopped during inference")
+                logging.info("step %d: %s", step, action["type"])
+                if self.latest is None:
+                    self.fail("Video unavailable during inference")
                     return
                 if difference(frame, self.latest) > 0.08:
                     previous, boundary = frame, frame.received
+                    continue
+                if action["type"] == "wait":
+                    previous = frame
+                    prefetched_frame = await self.watch_for_change(previous)
+                    prefetched_inspect = False
+                    boundary = time.monotonic()
                     continue
                 if commands:
                     if previous and difference(previous, frame) <= 0.001 and self.history[-1:] == [action]:
                         self.fail("Repeated action on an unchanged screen")
                         return
                     if action["type"] == "inspect":
-                        self.inspect_base_size = frame.size
+                        base_size = frame.size
+                        self.dispatch(commands, frame.stamp)
+                        await asyncio.wait_for(self.acked.wait(), 12)
+                        self.history.append(action)
+                        self.history = self.history[-8:]
+                        previous = frame
+                        prefetched_frame, prefetched_inspect = await self.wait_for_inspect(base_size)
+                        boundary = time.monotonic()
+                        continue
                     self.dispatch(commands, frame.stamp)
                     if action["type"] == "finish":
+                        self.transition(ServerState.IDLE)
                         return
                     await asyncio.wait_for(self.acked.wait(), 12)
                     self.history.append(action)
@@ -352,6 +509,11 @@ async def offer(request):
 
     try:
         await peer.setRemoteDescription(remote)
+        if remote_audio_sendrecv(remote.sdp):
+            for transceiver in peer.getTransceivers():
+                if transceiver.kind == "audio":
+                    transceiver.sender.replaceTrack(AudioStreamTrack())
+                    transceiver.direction = "sendrecv"
         await peer.setLocalDescription(await peer.createAnswer())
     except Exception as error:
         logging.warning("SDP error: %s", type(error).__name__)

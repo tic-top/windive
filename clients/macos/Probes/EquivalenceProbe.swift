@@ -74,6 +74,7 @@ enum EquivalenceProbe {
                 event.keyboardGetUnicodeString(maxStringLength: units.count, actualStringLength: &length,
                                                unicodeString: &units)
                 let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+                if code == 0, length == 0, event.type == .keyUp, events.last?["text"] != nil { return }
                 // Text arrives as key code 0 with a Unicode string (`Desktop.typeText`). Code 0 is
                 // also the A key, whose own string is "a"/"A"; fixtures never type a lone "a".
                 let unicode = String(utf16CodeUnits: units, count: length)

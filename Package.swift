@@ -9,7 +9,6 @@ let package = Package(
     name: "OpenSkydive",
     platforms: [.macOS(.v14)],
     dependencies: [
-        .package(url: "https://github.com/livekit/webrtc-xcframework.git", exact: "150.7871.10"),
         .package(url: "https://github.com/sparkle-project/Sparkle.git", exact: "2.11.0"),
     ],
     targets: [
@@ -19,7 +18,6 @@ let package = Package(
             name: "OpenSkydive",
             dependencies: [
                 "SkydiveCore",
-                .product(name: "LiveKitWebRTC", package: "webrtc-xcframework"),
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
             path: "clients/macos",

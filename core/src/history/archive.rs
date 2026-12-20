@@ -16,6 +16,12 @@ use super::items::task_ids;
 use super::json::{self as j, Object};
 use super::session::{CHUNK_BYTES, valid_item};
 
+pub(super) const ATTACHMENT_BYTES: usize = 8_388_608;
+
+pub(super) fn valid_attachment_id(id: &str) -> bool {
+    id.len() == 64 && id.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 #[derive(Clone, Debug)]
 struct Manifest {
     id: String,
@@ -82,11 +88,10 @@ impl Archive {
                 let size = j::integer(manifest.get("byte_count")).ok_or(invalid)?;
                 let valid = ["image/jpeg", "audio/wav"].contains(&media)
                     && types.insert(media)
-                    && id.len() == 64
-                    && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                    && valid_attachment_id(id)
                     && ids.insert(id)
                     && ids.len() <= 256
-                    && (1..=8_388_608).contains(&size)
+                    && (1..=ATTACHMENT_BYTES as i64).contains(&size)
                     && total + size as usize <= 33_554_432;
                 if !valid {
                     return Err(invalid);

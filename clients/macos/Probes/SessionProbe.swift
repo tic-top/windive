@@ -297,7 +297,6 @@ enum SessionProbe {
             if try completed(), !state.runner.isRunning {
                 print("PASS SessionController focus, resume, fresh frame, commands, paused_frames=0 admitted=\(capture.admittedFrames)")
                 await capture.stop()
-                await peer.reportVideoMetrics()
                 _ = await peer.closeAndCollectTotals()
                 return
             }
@@ -342,30 +341,45 @@ enum SessionProbe {
         try? previousCommands.track("late")
         try state.handle(["type": "input.accepted", "delivery": "inference_transport", "client_event_id": "late"], expectedSessionID: "voice")
         guard state.view.voiceOn, !state.view.voiceStarting, !state.view.working else { throw failure }
+        state.view.setVoiceLevel(0.5)
+        guard state.view.voiceLevel == 0.5 else { throw OpenSkydiveError.message("语音启动后没有音量反馈。") }
         state.composerFocusChanged(true)
         guard state.application.control.microphone == 0, state.application.control.submit == 0,
               state.view.voiceOn, !state.view.suppressCommands else { throw failure }
+        guard state.view.voiceLevel == 0 else { throw OpenSkydiveError.message("麦克风静音后仍显示旧音量。") }
+        state.view.setVoiceLevel(0.8)
+        guard state.view.voiceLevel == 0 else { throw failure }
         state.stop()
-        guard state.view.suppressCommands, !state.view.working else { throw failure }
+        guard state.view.suppressCommands, !state.view.working, !state.view.microphoneEnabled,
+              state.view.voiceLevel == 0 else { throw failure }
         state.composerFocusChanged(false)
         guard state.application.control.microphone == 0, state.application.control.submit == 0 else { throw failure }
         state.resumeVoice()
         guard !state.view.suppressCommands, state.view.voiceOn, state.application.control.microphone != 0,
-              state.application.control.submit != 0 else { throw failure }
+              state.application.control.submit != 0, state.view.microphoneEnabled, state.view.voiceLevel == 0 else { throw failure }
+        state.view.setVoiceLevel(0.4)
+        guard state.view.voiceLevel == 0.4 else { throw failure }
+        state.stop()
+        guard state.view.suppressCommands, !state.view.microphoneEnabled, state.view.voiceLevel == 0 else { throw failure }
+        state.resumeVoice()
         try state.dispatch("submit")
         guard state.view.working else { throw failure }
         try state.runner.completeTask(hangup: false, interrupted: false)
         guard !state.view.working, state.view.voiceOn else { throw failure }
         try state.runner.completeTask(hangup: true, interrupted: false)
-        guard !state.view.voiceOn, !state.view.working else { throw failure }
+        guard !state.view.voiceOn, !state.view.working, state.view.voiceLevel == 0 else { throw failure }
         print("PASS SessionController prompt clearing, late receipts, close and token totals")
+        print("PASS voice meter resets on mute and pause and reads fresh levels after resume")
         try state.dispatch("start", ["voice": true])
         try state.handle(["type": "session.created", "session": ["id": "retry"]], expectedSessionID: "retry")
         state.setCompact(true)
+        state.view.setVoiceLevel(0.7)
+        guard state.view.voiceLevel == 0.7 else { throw failure }
         try state.handle(["type": "error", "error": ["code": "service_unavailable", "message": "Try later"]],
                          expectedSessionID: "retry")
         guard !state.hasLiveSession, !state.view.compact, state.view.canReconnectVoice, state.view.canSendDiagnostics,
-              state.view.notice == "会话异常结束：SD · service_unavailable · Try later" else { throw failure }
+              state.view.notice == "会话异常结束：SD · service_unavailable · Try later", !state.view.microphoneEnabled,
+              state.view.voiceLevel == 0 else { throw failure }
         state.view.notice = nil
         guard !state.view.canReconnectVoice, !state.view.canSendDiagnostics else { throw failure }
         print("PASS voice failure closes the session and offers reconnect only until the notice is dismissed")

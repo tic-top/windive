@@ -1,0 +1,80 @@
+{
+  "name": "Offline ledger and virtual files",
+  "source": "Local synthetic contract",
+  "let": {
+    "scope": {"account":"e\u0301", "target":"offline-a"},
+    "commit": {"$merge":[{"$let":"scope"}, {"op":"ledgerCommit"}]},
+    "query": {"$merge":[{"$let":"scope"}, {"op":"ledgerQuery"}]},
+    "attachment": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+    "first": {"expectedRevision":0, "updateId":"first", "mutations":[
+      {"type":"write", "path":"notes.md", "text":"alpha\noriginal\n"},
+      {"type":"write", "path":"preferences.md", "text":"quiet"},
+      {"type":"append", "path":"memory.md", "text":"alpha shared"},
+      {"type":"write", "path":"task1/notes.md", "text":"alpha private"},
+      {"type":"putAttachment", "id":{"$let":"attachment"}, "data":"aGVsbG8="},
+      {"type":"saveHistory", "continuation":{"$continuation":"saved"}}
+    ]}
+  },
+  "steps": [
+    {"op":"new", "as":"history", "account":"e\u0301", "target":"offline-a"},
+    {"op":"receive", "on":"history", "event":{"type":"session.created", "session":{"id":"first", "state_revision":7, "window_index":0,
+      "history":{"id":"01234567-89ab-4def-8123-456789abcdef", "number":4, "resume":false, "retention_days":14, "remaining_items":0, "last_item_sequence":6}}}},
+    {"op":"record", "on":"history", "text":"synthetic prompt", "session_id":"first"},
+    {"op":"continuation", "on":"history", "account":"e\u0301", "target":"offline-a", "as":"saved", "expect":{"can_resume":true}},
+    {"op":"receive", "on":"history", "event":{"type":"memory.update", "update":{"update_id":"unknown-file-change", "base_revision":7,
+      "next_task_id":2, "upsert_tasks":[], "delete_task_ids":[], "upsert_files":[{}], "delete_file_ids":[]}}, "replies":[]},
+    {"op":"continuation", "on":"history", "account":"e\u0301", "target":"offline-a", "expect":{"can_resume":false}},
+    {"op":"ledger", "request":{"$merge":[{"$let":"query"}, {"query":{"type":"snapshot"}}]},
+      "expect":{"status":"ok", "revision":0, "result":null}},
+    {"op":"ledger", "as":"one", "request":{"$merge":[{"$let":"commit"}, {"taskId":1, "change":{"$let":"first"}}]},
+      "expect":{"status":"committed", "updateId":"first", "revision":1}},
+    {"op":"ledger", "from":"one", "request":{"$merge":[{"$let":"query"}, {"query":{"type":"snapshot"}}]},
+      "expect":{"status":"ok", "revision":1, "result":{"continuation":{"$continuation":"saved"}, "canResumeRemotely":true, "hasTaskNotes":false, "historyItemCount":0}}},
+    {"op":"ledger", "from":"one", "request":{"$merge":[{"$let":"query"}, {"taskId":1, "query":{"type":"list"}}]},
+      "expect":{"status":"ok", "revision":1, "result":["memory.md", "notes.md", "preferences.md", "task1/notes.md"]}},
+    {"op":"ledger", "from":"one", "request":{"$merge":[{"$let":"query"}, {"taskId":2, "query":{"type":"list"}}]},
+      "expect":{"status":"ok", "revision":1, "result":["memory.md", "notes.md", "preferences.md"]}},
+    {"op":"ledger", "from":"one", "request":{"$merge":[{"$let":"query"}, {"query":{"type":"search", "query":"alpha"}}]},
+      "expect":{"status":"ok", "revision":1, "result":{"matches":[{"path":"memory.md", "line":1, "text":"alpha shared"}, {"path":"notes.md", "line":1, "text":"alpha"}], "truncated":false}}},
+    {"op":"ledger", "from":"one", "request":{"$merge":[{"$let":"query"}, {"taskId":2, "query":{"type":"read", "path":"task1/notes.md"}}]},
+      "expect":{"status":"rejected", "reason":"forbiddenPath"}},
+    {"op":"ledger", "from":"one", "request":{"$merge":[{"$let":"query"}, {"taskId":1, "query":{"type":"read", "path":"task1/../notes.md"}}]},
+      "expect":{"status":"rejected", "reason":"invalidPath"}},
+    {"op":"ledger", "from":"one", "request":{"$merge":[{"$let":"query"}, {"query":{"type":"read", "path":"/notes.md"}}]},
+      "expect":{"status":"rejected", "reason":"invalidPath"}},
+    {"op":"ledger", "from":"one", "request":{"$merge":[{"$let":"query"}, {"account":"é", "query":{"type":"list"}}]},
+      "expect":{"status":"rejected", "reason":"scopeMismatch"}},
+    {"op":"ledger", "from":"one", "request":{"$merge":[{"$let":"query"}, {"target":"offline-A", "query":{"type":"list"}}]},
+      "expect":{"status":"rejected", "reason":"scopeMismatch"}},
+    {"op":"ledger", "from":"one", "request":{"$merge":[{"$let":"query"}, {"query":{"type":"attachment", "id":{"$let":"attachment"}}}]},
+      "expect":{"status":"ok", "revision":1, "result":"aGVsbG8="}},
+    {"op":"ledger", "from":"one", "request":{"$merge":[{"$let":"commit"}, {"change":{"expectedRevision":1, "updateId":"bad-patch", "mutations":[
+      {"type":"append", "path":"memory.md", "text":"discard this"},
+      {"type":"patch", "path":"notes.md", "edits":[{"line":1, "before":"alpha", "after":"candidate"}, {"line":2, "before":"stale", "after":"failed"}]}
+    ]}}]}, "expect":{"status":"rejected", "reason":"patchConflict"}},
+    {"op":"ledger", "from":"one", "request":{"$merge":[{"$let":"commit"}, {"change":{"expectedRevision":1, "updateId":"bad-digest", "mutations":[
+      {"type":"putAttachment", "id":{"$let":"attachment"}, "data":"YQ=="}
+    ]}}]}, "expect":{"status":"rejected", "reason":"invalidAttachment"}},
+    {"op":"ledger", "from":"one", "as":"two", "request":{"$merge":[{"$let":"commit"}, {"change":{"expectedRevision":1, "updateId":"patch", "mutations":[
+      {"type":"patch", "path":"notes.md", "edits":[{"line":2, "before":"original", "after":"replaced"}]},
+      {"type":"append", "path":"notes.md", "text":"last"},
+      {"type":"deleteAttachment", "id":{"$let":"attachment"}}
+    ]}}]}, "expect":{"status":"committed", "updateId":"patch", "revision":2}},
+    {"op":"ledger", "from":"two", "request":{"$merge":[{"$let":"query"}, {"query":{"type":"read", "path":"notes.md"}}]},
+      "expect":{"status":"ok", "revision":2, "result":"alpha\nreplaced\nlast"}},
+    {"op":"ledger", "from":"two", "request":{"$merge":[{"$let":"query"}, {"query":{"type":"read", "path":"memory.md"}}]},
+      "expect":{"status":"ok", "revision":2, "result":"alpha shared"}},
+    {"op":"ledger", "from":"two", "request":{"$merge":[{"$let":"query"}, {"query":{"type":"attachment", "id":{"$let":"attachment"}}}]},
+      "expect":{"status":"ok", "revision":2, "result":null}},
+    {"op":"ledger", "from":"two", "request":{"$merge":[{"$let":"commit"}, {"taskId":1, "change":{"$let":"first"}}]},
+      "expect":{"status":"duplicate", "updateId":"first", "revision":1}},
+    {"op":"ledger", "from":"two", "request":{"$merge":[{"$let":"commit"}, {"taskId":2, "change":{"$let":"first"}}]},
+      "expect":{"status":"rejected", "reason":"reusedUpdateId"}},
+    {"op":"ledger", "from":"two", "request":{"$merge":[{"$let":"commit"}, {"change":{"expectedRevision":1, "updateId":"stale", "mutations":[{"type":"clear"}]}}]},
+      "expect":{"status":"conflict", "updateId":"stale", "revision":2}},
+    {"op":"ledger", "as":"three", "from":"two", "request":{"$merge":[{"$let":"commit"}, {"change":{"expectedRevision":2, "updateId":"clear", "mutations":[{"type":"clear"}]}}]},
+      "expect":{"status":"committed", "updateId":"clear", "revision":3}},
+    {"op":"ledger", "from":"three", "request":{"$merge":[{"$let":"query"}, {"taskId":1, "query":{"type":"list"}}]},
+      "expect":{"status":"ok", "revision":3, "result":[]}}
+  ]
+}

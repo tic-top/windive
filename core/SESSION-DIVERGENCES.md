@@ -6,6 +6,10 @@ it is documented, and the Swift client stands where it is not. Lines below are
 from the clients as they were before batch 4. Each line gives the
 macOS (Swift) behaviour, the Windows (C#) behaviour, and what the core does.
 
+## Linux view-only transport
+
+The experimental Linux host only offers `minimal` sessions and advertises no keyboard keys, symbolic hotkeys or command extensions. The transport and session ID check follow the desktop baseline. The Linux platform name and restricted capabilities are local choices, not evidence of service support. The Mac and Windows offers are unchanged. See `tests/fixtures/session/offer.json` and `src/session_info.rs`.
+
 ## Session events
 
 | Topic | macOS | Windows | Core |

@@ -1,0 +1,48 @@
+using System.Buffers.Binary;
+
+static class RtcFrameChecks
+{
+    public static async Task Run()
+    {
+        using var stream = new FragmentedStream();
+        await TailRtcFrame.Control(new { type = "data", text = "回环\n" }).WriteAsync(stream, default);
+        byte[] audio = [0, 10, 13, 255];
+        await new TailRtcFrame(3, audio, uint.MaxValue).WriteAsync(stream, default);
+        stream.Position = 0;
+        var data = (await TailRtcFrame.ReadAsync(stream, default)).ParseControl();
+        var received = await TailRtcFrame.ReadAsync(stream, default);
+        if (!data.GetProperty("text").ValueEquals("回环\n") || received.Type != 3 || received.Timestamp != uint.MaxValue ||
+            !received.Data.SequenceEqual(audio) || stream.Position != stream.Length) throw new Exception("RTC frame lost sync");
+
+        foreach (byte[] malformed in new byte[][] { [0], [0, 0, 0, 0, 0], [0, 1, 0, 16, 0], [0, 255, 255, 255, 255],
+            [0, 2, 0, 0, 0, 123], [1, 1, 0, 0, 0, 255], [3, 4, 0, 0, 0], [3, 0, 5, 0, 0], [3, 5, 0, 0, 0, 0, 0, 0, 0] })
+        {
+            using var invalid = new MemoryStream(malformed);
+            try { await TailRtcFrame.ReadAsync(invalid, default); throw new Exception("Invalid RTC frame accepted."); }
+            catch (InvalidDataException) { }
+            catch (EndOfStreamException) { }
+        }
+
+        byte[] annexB = [0, 0, 0, 1, 0x65, 13, 10, 255, 0];
+        var queue = new TailRtcOutbox();
+        if (!queue.TryPush(annexB, 123456789012345) || !queue.Reader.TryRead(out var frame) || !ReferenceEquals(frame.Data, annexB))
+            throw new Exception("Video enqueue copied or dropped the H.264 buffer");
+        stream.SetLength(0);
+        await frame.WriteAsync(stream, default);
+        var bytes = stream.ToArray();
+        if (bytes.Length != 13 + annexB.Length || bytes[0] != 1 || BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(1)) != 8 + annexB.Length ||
+            BinaryPrimitives.ReadInt64LittleEndian(bytes.AsSpan(5)) != frame.Timestamp || !bytes.AsSpan(13).SequenceEqual(annexB))
+            throw new Exception("H.264 packet should contain only header, capture timestamp and raw bytes");
+
+        await using var missing = new TailRtcPeer(true, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
+        try { await missing.StartAsync(_ => throw new Exception("Unexpected legacy connection"), default); throw new Exception("Missing RTC helper accepted"); }
+        catch (IOException error) when (error.Message.Contains("windive-rtc")) { }
+        Console.WriteLine("PASS binary RTC IPC: fragmented, adjacent, truncated and oversized frames, unchanged H.264 ownership, no fallback");
+    }
+
+    sealed class FragmentedStream : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default) =>
+            base.ReadAsync(buffer[..Math.Min(1, buffer.Length)], token);
+    }
+}
