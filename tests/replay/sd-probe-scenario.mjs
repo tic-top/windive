@@ -14,6 +14,6 @@ function click(sequence, horizontal, vertical) {
 export const steps = [
   { delay: 0.2, build: () => ({ type: 'input.accepted', delivery: 'inference_transport' }) },
   { delay: 0.3, build: () => click(1, 480, 337) },
-  { delay: 0.5, build: () => click(2, 207, 175) },
+  { delay: process.argv.includes('--stats') ? 11 : 0.5, build: () => click(2, 207, 175) },
   { delay: 3, close: true }
 ]

@@ -27,10 +27,10 @@ macOS 和 Windows 都在本地采集、筛帧、编码，再用 WebRTC 传输视
 | 采集 | `RealtimeScreenCapture.start`，ScreenCaptureKit | `NativeVideo.RunAsync`，Windows Graphics Capture |
 | 帧节拍 | `ModelVideoCadence.delay` | `GpuVideo.cpp` 中的 `streamVideo` |
 | 像素和编码 | CVPixelBuffer，VideoToolbox | D3D11，NV12，Media Foundation |
-| 视频提交 | `SkydiveRealtimePeer.pushVideo`，LiveKit WebRTC 编码器回调 | `NativePeer.Push`，SIPSorcery 接收已编码帧 |
+| 视频提交 | VideoToolbox → `TailRtcPeer` → `windive-rtc` | `NativeVideo.exe` → `TailRtcPeer` → `windive-rtc` |
 | 控制 | `RealtimeCommands.swift`，CGEvent | `NativeCommands.AcceptAsync`，SendInput |
 
-两端共用 [Rust core](core/README.md)，对外是 [C 接口](core/include/SkydiveCore.h)。共享部分负责会话事件、连接请求、命令队列、历史、输入接管、帧节拍、动作时间戳校验、H.264 STIME v3 和 SVIEW v1 编码。窗口、WebRTC 传输和系统输入由原生层执行。Swift 静态链接 `libSkydiveCore.a`（`build.sh` 先运行 `core/build-apple.sh`），Windows 主程序和 GPU 子进程加载同目录的 `SkydiveCore.dll`。构建需要 Rust（`brew install rustup` 或 `winget install Rustlang.Rustup`）。
+两端共用 [Rust core](core/README.md)，对外是 [C 接口](core/include/SkydiveCore.h)。共享部分负责会话事件、连接请求、命令队列、历史、输入接管、帧节拍、动作时间戳校验、H.264 STIME v3 和 SVIEW v1 编码。窗口和系统输入由原生层执行，WebRTC 由三端共享的 `windive-rtc` 处理。Swift 静态链接 `libSkydiveCore.a`（`build.sh` 先运行 `core/build-apple.sh`），Windows 主程序和 GPU 子进程加载同目录的 `SkydiveCore.dll`。构建需要 Rust（`brew install rustup` 或 `winget install Rustlang.Rustup`）。
 
 `bash tools/equivalence-check.sh` 让两端输入适配器以演练模式跑同一组种子命令（`core/tests/fixtures/equivalence`），逐步比较各自记录的系统输入；Windows 上用 `--windows` 对照已提交的轨迹。`dotnet run --project tests/NativePeer` 可独立验证本地传输。Mac 的 `--mac-probe` 和 Windows 的 `tests/WindowsSession` 回放同一组 `core/tests/fixtures/session`、`core/tests/fixtures/nack`；设置 `SKYDIVE_SESSION_FIXTURE` 为 `tests/SessionEvents.json` 的绝对路径时，Mac 也回放旧格式事件。
 
@@ -93,7 +93,7 @@ $env:SKYDIVE_SIGNAL = "http://127.0.0.1:8790/realtime/sd"
 
 ## 运行 macOS 客户端
 
-需要 macOS 14+ 和支持 macOS 15 SDK 的 Xcode。编译会下载 LiveKit WebRTC SDK，并检查应用同时包含 arm64 和 x86_64。Windows x64、ARM64 和 x86 的构建及运行方式见 [Windows 客户端](clients/windows/README.md)。
+需要 macOS 14+ 和支持 macOS 15 SDK 的 Xcode。构建会核对应用和 `windive-rtc` 同时包含 arm64 和 x86_64。Windows x64 和 ARM64 的构建及运行方式见 [Windows 客户端](clients/windows/README.md)。
 
 ```bash
 ./build.sh
@@ -124,7 +124,7 @@ app=dist/OpenSkydive.app/Contents/MacOS/OpenSkydive
 "$app" --exclusion-probe
 ```
 
-`--mac-probe` 离线检查事件顺序、接管、任务和历史、合成多屏、确认、画布、高清检查及 H.264 编码。`--window-probe` 和 `--session-replay` 需要屏幕录制权限，仅采集本进程创建的测试窗口，点击只投递给该窗口。后者用本地协议事件驱动正式会话，检查高清编码与确认、超时、用户接管、两次点击和真实画布关窗重开。`--voice-probe` 通过 macOS 自带的 `say` 和 Samantha 语音生成测试音轨并检查独立的 WebRTC 音频设备。`--exclusion-probe` 在显示器上临时叠放两个进程的测试窗，裁取测试区域，对照过滤前后和 H.264 解码后的像素。以上均不联机，不向系统全局投递输入。
+`--mac-probe` 离线检查事件顺序、接管、任务和历史、合成多屏、确认、画布、高清检查及 H.264 编码。`--window-probe` 和 `--session-replay` 需要屏幕录制权限，仅采集本进程创建的测试窗口，点击只投递给该窗口。后者用本地协议事件驱动正式会话，检查高清编码与确认、超时、用户接管、两次点击和真实画布关窗重开。`--voice-probe` 通过 macOS 自带的 `say` 和 Samantha 语音生成测试音轨并检查合成 PCM 输入。`--exclusion-probe` 在显示器上临时叠放两个进程的测试窗，裁取测试区域，对照过滤前后和 H.264 解码后的像素。以上均不联机，不向系统全局投递输入。
 
 以下命令会使用登录会话向官方服务发送合成画面和测试指令，不发送其他窗口内容或麦克风音频。
 

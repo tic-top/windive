@@ -5,11 +5,15 @@ import { join } from 'node:path';
 
 const publish = process.argv.slice(2);
 const mode = publish.includes('-p:DesktopApp=true') ? 'desktop' : 'console';
-const output = join('bin', `dev-${mode}-x64`);
-const stamp = join('obj', `dev-${mode}-x64.json`);
+const runtime = publish.includes('-r') ? publish[publish.indexOf('-r') + 1] : 'win-x64';
+if (!['win-x64', 'win-arm64'].includes(runtime)) throw new Error('Expected win-x64 or win-arm64');
+const name = `dev-${mode}-${runtime.slice(4)}`;
+const output = join('bin', name);
+const stamp = join('obj', `${name}.json`);
 const assets = 'obj/project.assets.json';
 const core = '../../core';
 const nativeFiles = ['SkydiveCore.dll', 'NativeVideo.exe'];
+const externalRtc = process.env.WINDIVE_RTC_EXTERNAL_BUILD === '1';
 
 function files(directory) {
     return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
@@ -45,14 +49,17 @@ async function inputs() {
     const managed = digest(['../../Brand/SkydiveAppIcon.ico', '../../updates/windows-public.pem',
         '../../LICENSE', '../../NOTICE', 'third_party/tailremote/LICENSE',
         ...sources.filter(path => /\.(cs|resx)$/i.test(path))]);
-    const native = digest([...files(`${core}/src`), ...files(`${core}/include`),
-        `${core}/Cargo.toml`, `${core}/Cargo.lock`, `${core}/build.rs`,
+    const coreSources = [...files(`${core}/src`), ...files(`${core}/include`),
+        `${core}/Cargo.toml`, `${core}/Cargo.lock`, `${core}/build.rs`];
+    const native = digest([...coreSources,
         ...sources.filter(path => /\.(cpp|h|mak|cmd|mjs)$/i.test(path))]);
+    const rtc = externalRtc ? null : digest([...coreSources, ...files('../tailrtc/src'), 'BuildRtc.cmd', 'BuildTarget.cmd',
+        '../tailrtc/Cargo.toml', '../tailrtc/Cargo.lock', '../tailrtc/build.rs', '../tailrtc/build.mjs', '../tailrtc/packetizer.c']);
     const environment = ['PATH', 'VCToolsVersion', 'WindowsSDKVersion', 'CL', '_CL_', 'LINK', 'INCLUDE', 'LIB',
         'RUSTFLAGS', 'RUSTUP_TOOLCHAIN', 'NUGET_PACKAGES', 'DOTNET_ROOT'].map(name => process.env[name]);
     const tools = createHash('sha256').update(JSON.stringify([publish, environment])).digest('hex');
-    const [projectHash, managedHash, nativeHash] = await Promise.all([project, managed, native]);
-    return { project: projectHash, managed: managedHash, native: nativeHash, tools };
+    const [projectHash, managedHash, nativeHash, rtcHash] = await Promise.all([project, managed, native, rtc]);
+    return { project: projectHash, managed: managedHash, native: nativeHash, tools, rtc: rtcHash };
 }
 
 async function run(command, args) {
@@ -70,7 +77,7 @@ async function parallel(jobs) {
 }
 
 async function buildNative() {
-    const batch = (...args) => run('cmd.exe', ['/d', '/c', ...args, output, '--dev']);
+    const batch = (...args) => run('cmd.exe', ['/d', '/c', 'call', ...args, output, '--dev']);
     await parallel([batch('.\\BuildCore.cmd'), batch('.\\BuildGpu.cmd', 'VideoObjects')]);
     await batch('.\\BuildGpu.cmd', 'NativeVideo');
 }
@@ -90,11 +97,15 @@ if (!intact || previous.native !== current.native) {
 if (!intact || restore || previous.managed !== current.managed) {
     jobs.push(() => run('dotnet', [...publish, '-o', output, ...(restore ? [] : ['--no-restore'])]));
 }
+if (!externalRtc && (!intact || previous.rtc !== current.rtc)) {
+    jobs.push(() => run('cmd.exe', ['/d', '/c', 'call', '.\\BuildRtc.cmd', output, '--dev']));
+}
 if (jobs.length) {
     mkdirSync(output, { recursive: true });
     rmSync(stamp, { force: true });
     await parallel(jobs.map(job => job()));
     for (const name of ['OpenSkydive.exe', 'OpenSkydive.dll', ...nativeFiles]) statSync(join(output, name));
+    if (!externalRtc) statSync(join(output, 'windive-rtc.exe'));
     if (JSON.stringify(current) !== JSON.stringify(await inputs())) throw new Error('Inputs changed during build. Rebuild.');
     writeFileSync(stamp, JSON.stringify({ ...current, outputs: await outputs(), assets: await digest([assets]) }));
 }

@@ -39,7 +39,7 @@ tools/pack-macos-updates.sh 1.2.3 123 dist/mac-assets
 node tools/prepare-updates.mjs 1.2.3 dist/mac-assets dist/windows-assets dist/verified
 ```
 
-With neither variable set the Mac packer produces an **ad hoc test build only**. Do not distribute it. Sparkle signatures are not Developer ID signatures. Verify the extracted final app with `xcrun stapler validate`, `syspolicy_check distribution` and `spctl --assess --type execute` before publication. Windows Authenticode signing is separate. Never modify a signed archive. Disclose signing status and confirm third-party terms, including `licenses/SIPSorcery.md`.
+With neither variable set the Mac packer produces an **ad hoc test build only**. Do not distribute it. Sparkle signatures are not Developer ID signatures. Verify the extracted final app with `xcrun stapler validate`, `syspolicy_check distribution` and `spctl --assess --type execute` before publication. Windows Authenticode signing is separate. Never modify a signed archive. Disclose signing status and confirm third-party terms.
 
 Mac 正式包使用 Developer ID Application 身份及已有的钥匙串公证配置或 App Store Connect API 配置。打包脚本提交签名后的 DMG，附上公证票据，再创建 Sparkle 更新 ZIP。手动安装使用 DMG。两项都未设置时生成本地测试包。
 

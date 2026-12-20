@@ -19,7 +19,7 @@ sealed partial class SessionController : IDisposable
     readonly CancellationTokenSource shutdown = new();
     readonly TaskCompletionSource verified = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly Stopwatch clock = new();
-    readonly bool pattern, loopback, stats, steady;
+    readonly bool pattern;
     Size frame;
     readonly DisplaySelection display;
     bool editorFocused, exitOnStop, audioReady;
@@ -63,7 +63,7 @@ sealed partial class SessionController : IDisposable
     internal static Task<string> LoginApplication() => Task.Run(() => CodexCLIExecutableLocator.Locate().Application);
     ChatGPTSession? credentials;
     NativeCommands? commands;
-    NativePeer? peer;
+    IRealtimePeer? peer;
     string? session;
     volatile bool blue;
     bool ready, taskSent, running;
@@ -88,6 +88,15 @@ sealed partial class SessionController : IDisposable
     internal bool VoicePaused => voicePaused;
     internal bool Voice => voice;
     internal bool Live => running && !stopping;
+    internal (bool Enabled, double Level) Microphone
+    {
+        get
+        {
+            if (!Live || !audioReady || submission.Control.Microphone == 0 || peer is not { } current) return default;
+            double level = current.MicrophoneLevel;
+            return current.MicrophoneEnabled ? (true, level) : default;
+        }
+    }
     internal bool CanSubmit => Live && ready && taskSent;
     internal bool Checking => commands?.Checking == true;
     internal bool ExitOnStop => exitOnStop;
@@ -123,20 +132,16 @@ sealed partial class SessionController : IDisposable
         annotations.CanvasesChanged += host.RefreshComposer;
         effects = new EffectExecutor(this, host);
         Runner = new CommandRunner(this, host);
-        stats = args.Length >= 2 && args[0] == "--rtc-loopback" && args.Contains("--stats") &&
-            !args.Except(["--rtc-loopback", "--stats", "--steady"]).Any();
-        steady = stats && args.Contains("--steady");
-        loopback = stats || args.SequenceEqual(["--rtc-loopback"]);
-        pattern = loopback || args.SequenceEqual(["--realtime", "--pattern"]);
+        pattern = args.SequenceEqual(["--realtime", "--pattern"]);
         // `--realtime` alone opens the window with an empty task, like the macOS composer;
         // `--realtime --voice` starts a voice-only session.
         bool empty = args.SequenceEqual(["--realtime"]);
         voice = args.SequenceEqual(["--realtime", "--voice"]);
         if (!pattern && !empty && !voice && (args.Length != 3 || args[0] != "--realtime" || args[1] != "--execute" ||
             string.IsNullOrWhiteSpace(args[2]) || args[2].StartsWith("--")))
-            throw new ArgumentException("Use --rtc-loopback [--stats [--steady]], --realtime [--pattern | --voice | --execute \"task\"]");
+            throw new ArgumentException("Use --realtime [--pattern | --voice | --execute \"task\"]");
         if (probe) endpoint = new Uri("http://localhost/");
-        else if (!loopback)
+        else
         {
             var signal = ApplicationCore.Endpoint(Environment.GetEnvironmentVariable("SKYDIVE_SIGNAL"));
             endpoint = signal.Url;
@@ -151,7 +156,7 @@ sealed partial class SessionController : IDisposable
         diagnostics = new(origin);
         resuming = official ? previous : null;
         history = OpenHistory(official ? null : previous);
-        frame = stats ? new Size(1600, 1000) : new Size(640, 480);
+        frame = new Size(640, 480);
         task = pattern ? "Click green, then click the new blue rectangle once and stop." : empty || voice ? "" : args[2];
         display = new DisplaySelection(pattern);
         watch = host.CreateTimer(15, () =>
@@ -222,7 +227,6 @@ sealed partial class SessionController : IDisposable
     internal void CheckState()
     {
         if (commands != null) heldModifiers = commands.HeldModifiers;
-        // `--pattern` and the loopback tests stop on Esc; the window stops on Esc twice (HandleEscape).
         if (pattern && Desktop.Stopped) Stop(StopCause.Cancelled, false, null, true);
         else if (!pattern && !DisplayCurrent()) Stop(StopCause.DisplayChanged, false, UICore.Text("notice.screenChanged"), true);
         else if (!pattern && ((host.HasFocus && Runner.ExpectedPosition == null) || commands is not { Paused: false, Stopped: false }))
@@ -234,7 +238,7 @@ sealed partial class SessionController : IDisposable
                 PhysicalActivity(new(0, 0, Kind.Move, 0));
         }
         // Like macOS, an interactive session has no time limit; the synthetic tests keep theirs.
-        else if (pattern && clock.Elapsed.TotalSeconds > (steady ? 80 : 55))
+        else if (pattern && clock.Elapsed.TotalSeconds > 55)
             Stop(StopCause.ProbeTimeout, false, UICore.Text("windows.timedOut"));
         if (commands?.Paused == true || stopping || switchedFrame != null || switchTarget != null) return;
         long stamp = Interlocked.Read(ref lastFrame);
@@ -274,7 +278,7 @@ sealed partial class SessionController : IDisposable
             else if (!success) commands?.Fail();
         }
         catch (Exception error) { Console.Error.WriteLine(error.Message); }
-        if (ready && !loopback)
+        if (ready)
         {
             try { Send(ApplicationCore.CloseMessage()); }
             catch (Exception error) { Console.Error.WriteLine(error.Message); }
@@ -524,7 +528,9 @@ sealed partial class SessionController : IDisposable
         try
         {
             var control = application.UpdateControl(new(0, 0, focused ? Kind.Focus : Kind.Blur, 0));
+            bool microphoneChanged = submission.Control.Microphone != control.Microphone;
             UpdateGate(control);
+            if (microphoneChanged && audioReady && CanSubmit) host.RefreshSharing();
             if (control.Takeover != 0)
             {
                 Runner.ResetDisplay();
@@ -633,7 +639,7 @@ sealed partial class SessionController : IDisposable
             clock.Start();
             watch.Start();
             using var audio = new NativeAudio();
-            using var connection = new NativePeer(loopback, !pattern && voice);
+            await using IRealtimePeer connection = new TailRtcPeer(endpoint?.IsLoopback == true, sendAudio: !pattern && voice);
             if (MeasureLatency)
             {
                 latency = new LatencyRecorder(connection, pattern, host, diagnostics);
@@ -643,11 +649,10 @@ sealed partial class SessionController : IDisposable
             connection.Opus += audio.Push;
             peer = connection;
             void Fail(Exception error) => Post(() => Stop(StopCause.PeerFailure, false, error.Message, failure: error));
-            using var test = loopback ? new NativeTest(stats, steady, Post, Fail, message => Stop(StopCause.ProbeComplete, true, message)) : null;
-            session = loopback ? "local" : null;
+            session = null;
             commands = new NativeCommands(application, Send, Runner.Perform, NextFrame, () =>
             {
-                if (!loopback) Post(() => Stop(StopCause.ProbeComplete, true, null));
+                Post(() => Stop(StopCause.ProbeComplete, true, null));
             })
             {
                 TimingSample = (action, queueMs, executeMs, frameWaitMs) =>
@@ -678,15 +683,15 @@ sealed partial class SessionController : IDisposable
                 Post(() => _ = HandleMessage(json, generation, received));
             };
             var token = shutdown.Token;
-            await connection.StartAsync(test == null ? Signal : test.AnswerAsync, token).WaitAsync(token);
+            await connection.StartAsync(Signal, token).WaitAsync(token);
+            token.ThrowIfCancellationRequested();
+            await verified.Task.WaitAsync(TimeSpan.FromSeconds(12), token);
             token.ThrowIfCancellationRequested();
             if (voice && !pattern)
             {
                 audioReady = true;
                 connection.SetMicrophoneEnabled(Control.Microphone != 0);
             }
-            await verified.Task.WaitAsync(TimeSpan.FromSeconds(12), token);
-            token.ThrowIfCancellationRequested();
             videoStarted = Stopwatch.GetTimestamp();
             try
             {
@@ -716,7 +721,7 @@ sealed partial class SessionController : IDisposable
         }
     }
 
-    async Task Stream(NativePeer connection, CancellationToken token)
+    async Task Stream(IRealtimePeer connection, CancellationToken token)
     {
         while (!token.IsCancellationRequested)
         {
@@ -758,7 +763,7 @@ sealed partial class SessionController : IDisposable
                 latency?.Metrics.Pushed(Stopwatch.GetElapsedTime(stamp).TotalMilliseconds);
                 if (observation != null) nack.DidSubmit(observation, buttonsDown: buttonsDown);
                 bool first = pattern && Interlocked.Exchange(ref lastFrame, stamp) == 0;
-                if (first || !pattern || loopback && !stats) Post(() =>
+                if (first || !pattern) Post(() =>
                 {
                     if (cancellation.IsCancellationRequested || capture != inspection) return;
                     if (capture != null)
@@ -767,7 +772,7 @@ sealed partial class SessionController : IDisposable
                     }
                     else
                     {
-                        if (first && !loopback) commands.StrictFrames = false;
+                        if (first) commands.StrictFrames = false;
                         if (commands.StrictFrames && !commands.RecordFrame(time.Milliseconds, resolution, generation)) return;
                     }
                     if (first || !taskSent) StartTask();

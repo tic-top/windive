@@ -47,4 +47,38 @@ final class MacSpeechProbe {
         guard sent > 0 else { throw OpenSkydiveError.message("尚未送入合成语音，无法确认语音操作。") }
         print("metric voice.\(first ? "green" : "blue") samples=\(sent) beforeEnd=\(sent < count)")
     }
+
+    static func checkTailRtc(video: Bool) async throws {
+        let endpoint = SkydiveRealtimeSignal.current.endpoint
+        guard endpoint.scheme == "http", endpoint.host == "127.0.0.1" else {
+            throw OpenSkydiveError.message("Use a local SKYDIVE_SIGNAL at http://127.0.0.1:PORT/realtime/sd")
+        }
+        let step: Double = 2.0 * Double.pi * 440.0 / 48_000.0
+        let samples: [Int16] = (0..<96_000).map { index in
+            let value: Double = 12_000.0 * sin(Double(index) * step)
+            return Int16(value)
+        }
+        let source = SyntheticAudioDevice(samples: samples)
+        let peer = SkydiveRealtimePeer()
+        defer { peer.close() }
+        try await peer.connect(credentials: nil, sendVideo: video, microphoneEnabled: false, syntheticDevice: source) { print($0) }
+        try peer.observe { _ in }
+        let failure = OpenSkydiveError.message("合成音轨启动、暂停或恢复失败。")
+        guard !source.isRecording, source.deliveredSamples == 0 else { throw failure }
+        source.startSample()
+        peer.setMicrophoneEnabled(true)
+        try await Task.sleep(for: .milliseconds(600))
+        guard await peer.microphoneLevel() > 0.1 else { throw failure }
+        peer.setMicrophoneEnabled(false)
+        let paused = source.deliveredSamples
+        try await Task.sleep(for: .milliseconds(300))
+        guard paused > 0, paused == source.deliveredSamples, !source.isRecording,
+              await peer.microphoneLevel() == 0 else { throw failure }
+        peer.setMicrophoneEnabled(true)
+        try await Task.sleep(for: .milliseconds(600))
+        guard source.deliveredSamples > paused, await peer.microphoneLevel() > 0.1, peer.sessionID != nil else { throw failure }
+        _ = await peer.closeAndCollectTotals()
+        guard !source.isInitialized, !source.isRecording else { throw failure }
+        print("PASS Windive RTC synthetic audio, initially muted, pause and resume, \(source.deliveredSamples) samples")
+    }
 }

@@ -5,10 +5,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
-  <Import Project="../../clients/windows/NativePeer.props" />
+  <Import Project="NativePeer.props" />
   <ItemGroup>
     <Compile Include="../../clients/windows/Session/WindowsLatency.cs" Link="WindowsLatency.cs" />
-    <Compile Include="../../clients/windows/Transport/NativePeer.cs" Link="NativePeer.cs" />
+    <Compile Include="../../clients/windows/Transport/IRealtimePeer.cs;../../clients/windows/Transport/TailRtcPeer.cs" />
     <Compile Include="../../clients/windows/Transport/NativeAudio*.cs" Link="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

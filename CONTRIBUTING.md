@@ -38,8 +38,8 @@ Use the **x64 Native Tools Command Prompt for VS 2022** with C++, the Windows SD
 call clients\windows\BuildNative.cmd "%CD%\dist\win-x64"
 dist\win-x64\OpenSkydive.exe --windows-probe
 dist\win-x64\OpenSkydive.exe --input-probe
-dist\win-x64\OpenSkydive.exe --rtc-loopback --stats --steady
-dist\win-x64\OpenSkydive.exe --rtc-loopback
+dotnet run --project tests/NativeSession -- --rtc-loopback dist\win-x64 --stats --steady
+dotnet run --project tests/NativeSession -- --rtc-loopback dist\win-x64
 npm ci --prefix tests/replay --ignore-scripts
 node tools/sd-probe.mjs
 ```

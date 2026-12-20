@@ -43,12 +43,14 @@ SD_BACKEND=sglang SD_SGLANG_URL=http://127.0.0.1:30000 uv run --directory gatewa
 ```
 
 - 每个 WebRTC 会话通过 `/open_session`（`streaming=True`）建立独立的 SGLang 流式会话，后续每轮仅向 `/generate` 发送增量块（显式时钟块、动作回执或 `NACK`、用户文字/语音以及最新 1 帧画面），不再重复发送 System Prompt 与历史上下文；断开时调用 `/close_session` 释放显存。
-- 支持 `SVIEW v1` 多屏元数据解析、`<SILENT>` 静默等待、`computer.inspect` 高清帧请求与 `computer.inspect.started` 精确时间戳回显，以及按 `SD_CONTEXT_LIMIT`（默认 `131072`）与 `SD_CONTEXT_RESET_PERCENT`（默认 `0.8`）触发的自动会话滚动重置。
+- 支持 `SVIEW v1` 多屏元数据解析、`<SILENT>` 静默等待、`computer.inspect` 高清帧请求与 `computer.inspect.started` 精确时间戳回显，以及按 `SD_CONTEXT_LIMIT`（默认 `131072`）与 `SD_CONTEXT_RESET_PERCENT`（默认 `0.8`）触发的**异步 Catch-up 无感上下文压缩**（默认开启 `SD_ASYNC_COMPACT=1`：旧会话不断流继续服务，后台通过 Radix Fork 摘要并开新会话倍速 Prefill 追平后原子切流；触达硬上限或设 `SD_ASYNC_COMPACT=0` 时回退同步滚动重置）。
+- 通过 `SD_MODEL_PROFILE=auto` 可在建连时自动调用 SGLang `/get_model_info` 匹配模型模板与多模态占位符（内置 `qwen_vl`、`minicpm_o`、`gemma4`、`phi4mm`、`raw`）；设 `SD_COORD_MODE=norm1000` 可自动将 0–1000 归一化坐标换算为视频帧绝对像素。
 
 ## 语音
 
 默认用 SenseVoice 本地识别。原始音频留在本机，转写文字随截图发给 Magpie。更换模式前先停掉当前网关。
 
+- `SD_ASR=native` 不经任何外部 ASR，直接用 PyAV 将 WebRTC Opus 实时重采样为 16 kHz 单声道 PCM 存入环形缓冲，检测到语音能量即唤醒单模型并随 `audio_data`（WAV base64）增量送入 SGLang 流式会话；收到 `audio_clear` 立即清空缓冲。
 - `SD_ASR=sensevoice` 使用网关自身锁定的 `sherpa-onnx-node` 在本机转写，约每 1.5 秒更新一次中间结果。首次安装时执行下方下载命令。
 
 ```bash
@@ -74,7 +76,7 @@ uv run --directory gateway --frozen python server.py
 1. `server.py` 协商 H.264、Opus 和预协商 DataChannel 0。aiortc 可能把 RTP 填充交给解码器，进程启动时过滤空 H.264 包，避免 PyAV 将其解释为流结束。
 2. 仅保留带递增 STIME v3 采集时间的最新画面。`terra.py` 给模型发送一张 JPEG、用户任务和最近成功动作。模型返回单步 JSON。点击自动拆成绝对移动和点击，两条命令共用原帧时间。
 3. 完整收到动作回执后，等待更新画面。通过缩略图像素差判断变化，短暂稳定后取帧，约 850 ms 未稳定则再观察最新帧。模型响应时画面大幅改变会重新规划。时间戳不能保证页面已加载，局部变化也可能漏检。
-4. 新输入或用户接管会取消当前推理，已发送的命令仍由客户端仲裁。每次任务最多 24 步。支持移动、点击、滚动、按键、文本、等待和结束。未实现拖动、高清检查、多屏切换、历史恢复和官方审核。没有原生连续模型上下文。
+4. 显式服务端状态机（`IDLE / PERCEIVING / THINKING / ACTING / WATCHING / INSPECTING / INTERRUPTED`）：静止屏幕下发文字或语音可直接复用最新画面槽；使用 RGB 缩略图差分避免纯色变化漏检；模型输出 `<SILENT>` / `wait` 时进入 `WATCHING`，无新语音/文字时也能靠画面变化、原生音频到达或 `SD_WATCH_HEARTBEAT_S`（默认 `2.0` s）自主唤醒；支持 `drag / hold / release / confirm / inspect` 动作、`audio_clear` 清空在途语音缓冲，以及 `SD_MAX_STEPS`（默认 `24`，设为 `0` 不限步数）。未实现多屏切换、历史恢复和官方审核。
 
 本目录用于调用真实模型。只想验证客户端协议时，按[合成图示例](../DEVELOPMENT.zh-CN.md#先试两张合成图)构建客户端并安装回放依赖，再从仓库根目录运行 `node tools/sd-probe.mjs`。探针使用 `tests/replay/` 下的离线回放服务。网关自身的离线回归测试用 `uv run --directory gateway --frozen python -m unittest -v`。
 

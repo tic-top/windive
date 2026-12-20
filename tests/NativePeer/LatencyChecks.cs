@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text.Json;
-using SIPSorcery.Net;
 
 static class LatencyChecks
 {
@@ -17,17 +16,7 @@ static class LatencyChecks
         Check(WindowsLatency.CloseReason("private-input") == "unknown" && WindowsLatency.CloseReason(null) == null);
         var logged = new List<string>();
         var meter = new WindowsLatency { Log = (name, data) => logged.Add(name + JsonSerializer.Serialize(data)) };
-        var report = new ReceptionReportSample(17, 16, 2, 280, 900, 0x12345678, 16384);
-        meter.SenderReport(0xabcd12345678ffff, At(0));
-        meter.ReceiverReport(18, report, At(300));
-        Check(meter.Snapshot(At(300)).RttMs == null);
-        meter.ReceiverReport(17, report, At(300));
-        var s = meter.Snapshot(At(300));
-        Check(s is { RttMs: 50, JitterMs: 10, LostPackets: 2, LossPercent: 6.25 });
-        Check(meter.Snapshot(At(10301)) is { RttMs: null, JitterMs: null, LossPercent: null });
-        report.LastSenderReportTimestamp = 0;
-        meter.ReceiverReport(17, report, At(11000));
-        Check(meter.Snapshot(At(11000)) is { RttMs: null, JitterMs: 10 });
+        Check(meter.Snapshot(At(300)) is { RttMs: null, JitterMs: null, LossPercent: null, LostPackets: null });
         meter.Encoded(4);
         meter.Encoded(6);
         meter.Pushed(9);
@@ -60,6 +49,6 @@ static class LatencyChecks
         meter.Submitted("next", At(650));
         Check(meter.Snapshot(At(651)) is { InputAckMs: null, NextActionMs: null, WaitingMs: 1 });
         Check(!logged.Any(line => line.Contains("private")));
-        Console.WriteLine("PASS Windows RTCP, frame timing, correlation and metadata-only logs");
+        Console.WriteLine("PASS Windows frame timing, correlation and metadata-only logs");
     }
 }

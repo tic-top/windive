@@ -36,6 +36,7 @@ enum RealtimeInputProbe {
         try await checkQueue(in: primary)
         try await checkHeldWithdrawals(in: primary)
         try await checkKeyboard(in: primary)
+        try await checkKeyboardProtection()
         var frame = primary
         func run(_ name: String, _ fields: [String: Any] = [:]) async throws {
             try await input.perform(command(name, fields), in: frame)
@@ -604,6 +605,90 @@ enum RealtimeInputProbe {
         while completed.startNext() != nil { completed.endActive() }
         let late = try completed.apply([withdraw, ["op": "cancelled", "command_id": "hold"]])
         try check(!late.invalidatePointer && !late.cancelActive)
+    }
+
+    static func checkKeyboardProtection() async throws {
+        let frame = ScreenGeometry(width: 640, height: 480, displayBounds: CGRect(x: 0, y: 0, width: 1280, height: 960))
+        var secureInput = false
+        var focus = KeyboardProtection.Focus.ordinary
+        var protectAfterChunk = false
+        var secureDuringFocusRead = false
+        var events: [CGEventType] = []
+        var protectedKeyUpUnits = 0
+        let protection = KeyboardProtection(secureInput: { secureInput }, focus: {
+            if secureDuringFocusRead { secureInput = true }
+            return focus
+        })
+        let input = RealtimeInput(record: { event in
+            events.append(event.type)
+            if protectAfterChunk && event.type == .keyDown { focus = .password }
+            if protectAfterChunk && event.type == .keyUp {
+                event.keyboardGetUnicodeString(maxStringLength: 0, actualStringLength: &protectedKeyUpUnits, unicodeString: nil)
+            }
+        }, keyboardProtection: protection)
+
+        func run(_ name: String, _ fields: [String: Any] = [:]) async throws {
+            try await input.perform(command(name, fields), in: frame)
+        }
+
+        func blocked(_ name: String, _ fields: [String: Any], line: Int = #line) async throws {
+            do { try await run(name, fields) }
+            catch is OpenSkydiveError { return }
+            try check(false, line: line)
+        }
+
+        try await run("text", ["text": "sample"])
+        try check(events == [.keyDown, .keyUp])
+        events.removeAll()
+
+        secureInput = true
+        try await blocked("text", ["text": "sample"])
+        try await blocked("press", ["key": "tab"])
+        try await blocked("hold", ["key": "shift"])
+        try await blocked("hotkey", ["name": "spotlight"])
+        try check(events.isEmpty && !input.holding)
+        try await run("click")
+        try check(events == [.leftMouseDown, .leftMouseUp])
+        events.removeAll()
+
+        secureInput = false
+        focus = .password
+        try await blocked("text", ["text": "sample"])
+        focus = .unavailable
+        try await blocked("press", ["key": "tab"])
+        try check(events.isEmpty)
+
+        focus = .ordinary
+        secureDuringFocusRead = true
+        try await blocked("press", ["key": "tab"])
+        try check(events.isEmpty)
+        secureDuringFocusRead = false
+        secureInput = false
+
+        protectAfterChunk = true
+        try await blocked("text", ["text": String(repeating: "a", count: 32)])
+        try check(events == [.keyDown, .keyUp] && protectedKeyUpUnits == 0)
+        protectAfterChunk = false
+
+        focus = .ordinary
+        try await run("hold", ["key": "shift"])
+        focus = .password
+        try await blocked("press", ["key": "tab"])
+        try check(!input.holding && events.suffix(2) == [.flagsChanged, .flagsChanged])
+        focus = .ordinary
+        try await run("press", ["key": "tab"])
+        try check(events == [.keyDown, .keyUp, .flagsChanged, .flagsChanged, .keyDown, .keyUp])
+        print("PASS synthetic Secure Input, password focus, unavailable metadata, mid-text focus change and keyboard recovery")
+
+        for sample in ["sample  ", String(repeating: "a", count: 15) + "  "] {
+            let editor = NSTextView(frame: CGRect(x: 0, y: 0, width: 100, height: 25))
+            let simulated = RealtimeInput(record: { event in
+                if event.type == .keyDown, let key = NSEvent(cgEvent: event) { editor.keyDown(with: key) }
+            })
+            try await simulated.perform(command("text", ["text": sample]), in: frame)
+            try check(editor.string == sample)
+        }
+        print("PASS AppKit synthetic Unicode double space in one chunk and across chunks (automatic period substitution: \(NSSpellChecker.isAutomaticPeriodSubstitutionEnabled))")
     }
 
     private static func checkKeyboard(in frame: ScreenGeometry) async throws {

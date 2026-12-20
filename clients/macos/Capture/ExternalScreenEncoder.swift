@@ -1,52 +1,8 @@
 import Foundation
 import VideoToolbox
-import LiveKitWebRTC
 import SkydiveCore
 
-final class ExternalScreenEncoderFactory: NSObject, LKRTCVideoEncoderFactory {
-    private let queue = DispatchQueue(label: "OpenSkydive.PrepareH264", qos: .userInitiated)
-    private var prepared: (LKRTCVideoCodecInfo, ExternalScreenEncoder)?
-    private var requested = false
-    private var captureFPS: Double?
-
-    func prepare(width: Int, height: Int, fps: Double, profile: String? = nil) {
-        queue.async { [self] in
-            captureFPS = fps
-            let codecs = supportedCodecs()
-            let matched = profile.flatMap { profile in
-                codecs.first { $0.parameters["profile-level-id"]?.prefix(4).lowercased() == profile.prefix(4).lowercased() }
-            }
-            guard !requested, prepared == nil, let info = matched ?? codecs.first,
-                  let width = UInt16(exactly: width), let height = UInt16(exactly: height) else { return }
-            let settings = LKRTCVideoEncoderSettings()
-            settings.width = width
-            settings.height = height
-            settings.maxFramerate = UInt32(max(1, ceil(fps)))
-            let encoder = ExternalScreenEncoder(codecInfo: info)
-            encoder.captureFPS = fps
-            if encoder.prepare(settings) { prepared = (info, encoder) }
-        }
-    }
-
-    func supportedCodecs() -> [LKRTCVideoCodecInfo] { LKRTCVideoEncoderH264.supportedCodecs() }
-
-    func createEncoder(_ info: LKRTCVideoCodecInfo) -> LKRTCVideoEncoder? {
-        guard info.name.uppercased() == "H264" else { return nil }
-        return queue.sync {
-            requested = true
-            defer { prepared = nil }
-            if CommandLine.arguments.contains("--latency-metrics") {
-                print("metric h264 prepared=\(prepared?.0.parameters ?? [:]) negotiated=\(info.parameters)")
-            }
-            if let (codec, encoder) = prepared, codec.parameters == info.parameters { return encoder }
-            let encoder = ExternalScreenEncoder(codecInfo: info)
-            encoder.captureFPS = captureFPS
-            return encoder
-        }
-    }
-}
-
-final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
+final class ExternalScreenEncoder {
     private static let displayTimeKey = "OpenSkydive.DisplayTimeUS" as CFString
     private static let viewKey = "OpenSkydive.DisplayView" as CFString
     private typealias Snapshot = (view: Int, cursor: Int?, x: Int?, y: Int?)
@@ -78,7 +34,7 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
         return written == 1 ? Data(payload) : nil
     }
 
-    private struct Timing {
+    fileprivate struct Timing {
         let capture: RealtimeInspection.CaptureTime
         let submittedUS: Int64
         let displayUS: Int64
@@ -162,41 +118,64 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
              format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
     }
 
-    private static func probeRoundTrip(_ frame: LKRTCVideoFrame, encoder: ExternalScreenEncoder,
-                                       decoder: LKRTCVideoDecoderH264) throws -> (LKRTCEncodedImage, CVPixelBuffer) {
-        guard let width = UInt16(exactly: frame.width), let height = UInt16(exactly: frame.height),
-              width > 0, height > 0, width.isMultiple(of: 2), height.isMultiple(of: 2) else {
-            throw OpenSkydiveError.message("H.264 回环需要正偶数宽高。")
+    private static func decodeProbeFrame(_ bytes: Data) throws -> CVPixelBuffer {
+        let failure = OpenSkydiveError.message("H.264 回环解码失败。")
+        let prefix = Data([0, 0, 0, 1])
+        var parameters = [Data]()
+        var payload = Data()
+        var offset = 0
+        while offset < bytes.count {
+            guard bytes[offset...].starts(with: prefix) else { throw failure }
+            offset += prefix.count
+            let end = bytes.range(of: prefix, in: offset..<bytes.count)?.lowerBound ?? bytes.count
+            guard offset < end else { throw failure }
+            switch bytes[offset] & 31 {
+            case 7, 8: parameters.append(bytes.subdata(in: offset..<end))
+            default:
+                withUnsafeBytes(of: UInt32(end - offset).bigEndian) { payload.append(contentsOf: $0) }
+                payload.append(bytes[offset..<end])
+            }
+            offset = end
         }
-        let settings = LKRTCVideoEncoderSettings()
-        settings.width = width
-        settings.height = height
-        settings.maxFramerate = 30
-        guard encoder.startEncode(with: settings, numberOfCores: 2) == 0, !encoder.fallback else {
+        guard !payload.isEmpty, parameters.count >= 2 else { throw failure }
+        let format = try CMVideoFormatDescription(h264ParameterSets: parameters)
+        let block = try CMBlockBuffer(length: payload.count)
+        guard payload.withUnsafeBytes({
+            CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block, offsetIntoDestination: 0,
+                                          dataLength: $0.count)
+        }) == noErr else { throw failure }
+        let timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: .zero, decodeTimeStamp: .invalid)
+        let sample = try CMSampleBuffer(dataBuffer: block, formatDescription: format, numSamples: 1,
+                                        sampleTimings: [timing], sampleSizes: [payload.count])
+        var decoder: VTDecompressionSession?
+        let attributes = [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
+        guard VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil,
+                                           imageBufferAttributes: attributes as CFDictionary, outputCallback: nil,
+                                           decompressionSessionOut: &decoder) == noErr, let decoder else { throw failure }
+        defer { VTDecompressionSessionInvalidate(decoder) }
+        final class Result: @unchecked Sendable { var pixels: CVPixelBuffer? }
+        let result = Result()
+        let status = VTDecompressionSessionDecodeFrame(decoder, sampleBuffer: sample, flags: [], infoFlagsOut: nil) {
+            status, _, pixels, _, _ in
+            if status == noErr { result.pixels = pixels }
+        }
+        guard status == noErr, let pixels = result.pixels else { throw failure }
+        return pixels
+    }
+
+    private static func probeRoundTrip(_ frame: Frame, encoder: ExternalScreenEncoder) throws -> (Image, CVPixelBuffer) {
+        let width = frame.width
+        let height = frame.height
+        guard encoder.prepare(width: width, height: height, fps: 30) else {
             throw OpenSkydiveError.message("无法启动 H.264 回环编码器。")
         }
-        var encoded: LKRTCEncodedImage?
-        encoder.setCallback { image, _ in
-            encoded = image
-            return true
-        }
-        guard encoder.encode(frame, codecSpecificInfo: nil, frameTypes: []) == 0,
-              let encoded, encoded.frameType == .videoFrameKey else {
+        var image: Image?
+        guard encoder.encode(frame, key: true, output: { image = $0; return true }),
+              let encoded = image, encoded.key else {
             throw OpenSkydiveError.message("H.264 回环未生成关键帧。")
         }
-        let decoded = DispatchSemaphore(value: 0)
-        var result: CVPixelBuffer?
-        decoder.setCallback { output in
-            result = (output.buffer as? LKRTCCVPixelBuffer)?.pixelBuffer
-            decoded.signal()
-        }
-        guard decoder.decode(encoded, missingFrames: false, codecSpecificInfo: nil, renderTimeMs: 0) == 0 else {
-            throw OpenSkydiveError.message("H.264 回环解码失败。")
-        }
-        guard decoded.wait(timeout: .now() + 2) == .success else {
-            throw OpenSkydiveError.message("H.264 回环解码超时。")
-        }
-        guard let result, isNV12(result), CVPixelBufferGetWidth(result) == Int(width),
+        let result = try decodeProbeFrame(encoded.buffer)
+        guard isNV12(result), CVPixelBufferGetWidth(result) == Int(width),
               CVPixelBufferGetHeight(result) == Int(height),
               CVPixelBufferLockBaseAddress(result, .readOnly) == kCVReturnSuccess else {
             throw OpenSkydiveError.message("H.264 回环未返回同尺寸的可读 NV12 帧。")
@@ -216,22 +195,10 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
                                    timestampNS timestamp: Int64 = Int64(DispatchTime.now().uptimeNanoseconds),
                                    onEncoded: (@MainActor @Sendable (Int64) -> Void)? = nil) throws -> CVPixelBuffer {
         guard isNV12(pixels) else { throw OpenSkydiveError.message("H.264 回环输入需要 NV12 帧。") }
-        guard let codec = LKRTCVideoEncoderH264.supportedCodecs().first else {
-            throw OpenSkydiveError.message("当前环境不支持 H.264 编码。")
-        }
-        let encoder = ExternalScreenEncoder(codecInfo: codec)
-        let decoder = LKRTCVideoDecoderH264()
-        defer {
-            _ = encoder.release()
-            _ = decoder.release()
-        }
-        guard decoder.startDecode(withNumberOfCores: 2) == 0 else {
-            throw OpenSkydiveError.message("无法启动 H.264 回环解码器。")
-        }
+        let encoder = ExternalScreenEncoder()
         let capture = RealtimeInspection.captureNTP(timestampNS: timestamp)
         let frame = captureFrame(pixels, timestampNS: timestamp, onEncoded: onEncoded)
-        frame.timeStamp = Int32(truncatingIfNeeded: capture * 90)
-        let (encoded, output) = try probeRoundTrip(frame, encoder: encoder, decoder: decoder)
+        let (encoded, output) = try probeRoundTrip(frame, encoder: encoder)
         guard encoded.ntpTimeMs == capture, probeStamp(encoded.buffer, near: capture) == capture else {
             throw OpenSkydiveError.message("H.264 回环的采集时间不符。")
         }
@@ -246,19 +213,12 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
         try probeTiming()
         let points = CGSize(width: 1440, height: 900)
         let native = CGSize(width: 2880, height: 1800)
-        guard let size = RealtimeInspection.videoSize(points: points, native: native),
-              let codec = LKRTCVideoEncoderH264.supportedCodecs().first else { throw failure() }
+        guard let size = RealtimeInspection.videoSize(points: points, native: native) else { throw failure() }
         let geometry = ScreenGeometry(width: Int(size.width), height: Int(size.height),
                                       displayBounds: CGRect(origin: .zero, size: points))
         let inspection = RealtimeInspection()
-        let encoder = ExternalScreenEncoder(codecInfo: codec)
-        let decoder = LKRTCVideoDecoderH264()
-        defer {
-            inspection.reset()
-            _ = encoder.release()
-            _ = decoder.release()
-        }
-        guard decoder.startDecode(withNumberOfCores: 2) == 0 else { throw failure() }
+        let encoder = ExternalScreenEncoder()
+        defer { inspection.reset() }
         let host = Int64(DispatchTime.now().uptimeNanoseconds)
         func roundTrip(_ size: CGSize, index: Int64, detail: Bool = false,
                        snapshot: Snapshot? = nil, expectedView: Data = Data()) throws -> Int64 {
@@ -286,12 +246,12 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
             attachDisplayTime(CMTime(value: timestamp, timescale: 1_000_000_000), to: pixels)
             attachView((3, 2, 10, 20), to: pixels)
             attachView(snapshot, to: pixels)
-            let frame = captureFrame(pixels, timestampNS: timestamp)
+            var frame = captureFrame(pixels, timestampNS: timestamp)
             guard CVBufferCopyAttachment(pixels, viewKey, nil) == nil else { throw failure() }
             attachView((1, 1, 0, 0), to: pixels)
             defer { attachView(nil, to: pixels) }
-            frame.timeStamp = Int32(truncatingIfNeeded: (capture + 2) * 90)
-            let (encoded, image) = try probeRoundTrip(frame, encoder: encoder, decoder: decoder)
+            frame.rtp = UInt32(truncatingIfNeeded: (capture + 2) * 90)
+            let (encoded, image) = try probeRoundTrip(frame, encoder: encoder)
             guard encoded.ntpTimeMs == capture else { throw failure() }
             let bytes = encoded.buffer
             guard let stamp = probeStamp(bytes, near: capture), stamp == capture,
@@ -337,13 +297,26 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
         guard resumed > stamp, !inspection.waitingForAcknowledgement else { throw failure() }
     }
 
-    private final class CaptureBuffer: LKRTCCVPixelBuffer {
-        let timing: Timing?
-        let submission: RealtimeInspection.Submission?
-        let onEncoded: (@MainActor @Sendable (Int64) -> Void)?
+    struct Image {
+        let buffer: Data
+        let ntpTimeMs: Int64
+        let key: Bool
+    }
+
+    struct Frame: @unchecked Sendable {
+        fileprivate let pixelBuffer: CVPixelBuffer
+        fileprivate let timing: Timing?
+        fileprivate let submission: RealtimeInspection.Submission?
+        fileprivate let onEncoded: (@MainActor @Sendable (Int64) -> Void)?
+        let timestampNS: Int64
+        var width: Int { CVPixelBufferGetWidth(pixelBuffer) }
+        var height: Int { CVPixelBufferGetHeight(pixelBuffer) }
+        var rtp: UInt32
 
         @MainActor
         init(_ pixels: CVPixelBuffer, timestampNS: Int64, onEncoded: (@MainActor @Sendable (Int64) -> Void)?) {
+            self.pixelBuffer = pixels
+            self.timestampNS = timestampNS
             self.onEncoded = onEncoded
             let display = CVBufferCopyAttachment(pixels, ExternalScreenEncoder.displayTimeKey, nil) as? NSNumber
             if display != nil { CVBufferRemoveAttachment(pixels, ExternalScreenEncoder.displayTimeKey) }
@@ -355,88 +328,47 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
                        displayUS: display?.int64Value ?? .min, view: view)
             }
             submission = RealtimeInspection.takeSubmission(pixels, captureNTP: capture?.milliseconds ?? 0)
-            let width = Int32(CVPixelBufferGetWidth(pixels))
-            let height = Int32(CVPixelBufferGetHeight(pixels))
-            super.init(pixelBuffer: pixels, adaptedWidth: width, adaptedHeight: height,
-                       cropWidth: width, cropHeight: height, cropX: 0, cropY: 0)
+            rtp = UInt32(truncatingIfNeeded: (capture?.milliseconds ?? 0) * 90)
         }
     }
 
     @MainActor
     static func captureFrame(_ pixels: CVPixelBuffer, timestampNS: Int64,
-                             onEncoded: (@MainActor @Sendable (Int64) -> Void)? = nil) -> LKRTCVideoFrame {
-        LKRTCVideoFrame(buffer: CaptureBuffer(pixels, timestampNS: timestampNS, onEncoded: onEncoded),
-                        rotation: ._0, timeStampNs: timestampNS)
+                             onEncoded: (@MainActor @Sendable (Int64) -> Void)? = nil) -> Frame {
+        Frame(pixels, timestampNS: timestampNS, onEncoded: onEncoded)
     }
 
     private var session: VTCompressionSession?
-    private var output: RTCVideoEncoderCallback?
-    private var bitrate: UInt32 = 0
-    fileprivate var captureFPS: Double?
+    private var size: (Int, Int)?
     private var fps: Double = 1
-
-    private func effectiveFPS(_ limit: UInt32) -> Double {
-        let maximum = Double(max(1, limit))
-        return min(maximum, captureFPS ?? maximum)
-    }
-    private var pixels = 0
     private var forceKey = true
-    private(set) var fallback = false
     private(set) var warmed = false
     private(set) var reused = false
-    private var preparedSize: (UInt16, UInt16)?
-    private var profile = kVTProfileLevel_H264_Baseline_AutoLevel
 
-    override init(codecInfo: LKRTCVideoCodecInfo) {
-        let prefix = codecInfo.parameters["profile-level-id"]?.prefix(2).lowercased()
-        if prefix == "64" { profile = kVTProfileLevel_H264_High_AutoLevel }
-        if prefix == "4d" { profile = kVTProfileLevel_H264_Main_AutoLevel }
-        super.init(codecInfo: codecInfo)
+    private func sessionMetric(_ key: CFString) -> String {
+        guard let session else { return "na" }
+        var value: Unmanaged<CFTypeRef>?
+        guard VTSessionCopyProperty(session, key: key, allocator: nil, valueOut: &value) == noErr,
+              let number = value?.takeRetainedValue() as? NSNumber else { return "na" }
+        return number.stringValue
     }
 
-    override func setCallback(_ callback: RTCVideoEncoderCallback?) {
-        output = callback
-        super.setCallback(callback)
-    }
-
-    override func startEncode(with settings: LKRTCVideoEncoderSettings, numberOfCores: Int32) -> Int {
-        defer {
-            if CommandLine.arguments.contains("--latency-metrics") {
-                print("metric h264 warmed=\(warmed) reused=\(reused) fallback=\(fallback) size=\(settings.width)x\(settings.height)")
-            }
+    func prepare(width: Int, height: Int, fps: Double) -> Bool {
+        guard width > 0, height > 0, width.isMultiple(of: 2), height.isMultiple(of: 2),
+              UInt16(exactly: width) != nil, UInt16(exactly: height) != nil,
+              fps.isFinite, (1...Double(UInt32.max)).contains(fps) else { return false }
+        if let size, size == (width, height), session != nil, self.fps == fps {
+            reused = true
+            return true
         }
-        reused = false
-        if let size = preparedSize, size == (settings.width, settings.height), session != nil {
-            preparedSize = nil
-            bitrate = settings.startBitrate
-            fps = effectiveFPS(settings.maxFramerate)
-            if configureRate() == noErr {
-                reused = true
-                return 0
-            }
-        }
-        if configure(settings) { return 0 }
-        fallback = true
-        return super.startEncode(with: settings, numberOfCores: numberOfCores)
-    }
-
-    fileprivate func prepare(_ settings: LKRTCVideoEncoderSettings) -> Bool {
-        guard configure(settings), warmed else { return false }
-        preparedSize = (settings.width, settings.height)
-        return true
-    }
-
-    private func configure(_ settings: LKRTCVideoEncoderSettings) -> Bool {
         closeSession()
-        fallback = false
+        reused = false
         warmed = false
         forceKey = true
-        bitrate = settings.startBitrate
-        fps = effectiveFPS(settings.maxFramerate)
-        pixels = Int(settings.width) * Int(settings.height)
+        self.fps = fps
         let specification = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: true] as CFDictionary
-        let status = VTCompressionSessionCreate(allocator: nil, width: Int32(settings.width),
-            height: Int32(settings.height), codecType: kCMVideoCodecType_H264,
+        let status = VTCompressionSessionCreate(allocator: nil, width: Int32(width),
+            height: Int32(height), codecType: kCMVideoCodecType_H264,
             encoderSpecification: specification, imageBufferAttributes: nil, compressedDataAllocator: nil,
             outputCallback: nil, refcon: nil, compressionSessionOut: &session)
         if status == noErr, let session {
@@ -444,13 +376,22 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
                 kVTCompressionPropertyKey_RealTime: true,
                 kVTCompressionPropertyKey_AllowFrameReordering: false,
                 kVTCompressionPropertyKey_AllowTemporalCompression: true,
-                kVTCompressionPropertyKey_ProfileLevel: profile,
+                kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_Baseline_AutoLevel,
                 kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: 2
             ]
             if VTSessionSetProperties(session, propertyDictionary: properties as CFDictionary) == noErr,
-               configureRate() == noErr, VTCompressionSessionPrepareToEncodeFrames(session) == noErr {
-                warmed = warmUp(session, width: Int(settings.width), height: Int(settings.height))
-                return true
+               configureRate(pixels: width * height, fps: fps) == noErr {
+                VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 0))
+                if VTCompressionSessionPrepareToEncodeFrames(session) == noErr {
+                    warmed = warmUp(session, width: width, height: height)
+                    size = (width, height)
+                    if CommandLine.arguments.contains("--latency-metrics") {
+                        let hardware = sessionMetric(kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder)
+                        let delay = sessionMetric(kVTCompressionPropertyKey_MaxFrameDelayCount)
+                        print("metric h264 warmed=\(warmed) size=\(width)x\(height) hardware=\(hardware) maxFrameDelay=\(delay)")
+                    }
+                    return true
+                }
             }
         }
         closeSession()
@@ -479,7 +420,7 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
             && result.sample != nil
     }
 
-    private func configureRate() -> OSStatus {
+    private func configureRate(pixels: Int, fps: Double) -> OSStatus {
         guard let session else { return -1 }
         var properties: [CFString: Any] = [
             kVTCompressionPropertyKey_ExpectedFrameRate: fps,
@@ -490,7 +431,7 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
                                  value: NSNumber(value: fps))
         }
         let target = Self.targetBitrate(pixels: pixels, fps: fps, scale: 1)
-        properties[kVTCompressionPropertyKey_AverageBitRate] = bitrate == 0 ? target : min(target, Int(bitrate) * 1000)
+        properties[kVTCompressionPropertyKey_AverageBitRate] = target
         return VTSessionSetProperties(session, propertyDictionary: properties as CFDictionary)
     }
 
@@ -503,78 +444,48 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
         return max(1, Int((base * max(60, fps) / 60 * scale).rounded()))
     }
 
-    override func setBitrate(_ bitrateKbit: UInt32, framerate: UInt32) -> Int32 {
-        if fallback { return super.setBitrate(bitrateKbit, framerate: framerate) }
-        bitrate = bitrateKbit
-        if framerate > 0 { fps = effectiveFPS(framerate) }
-        return configureRate()
-    }
-
     private func closeSession() {
-        preparedSize = nil
+        size = nil
         if let session { VTCompressionSessionInvalidate(session) }
         session = nil
     }
 
     deinit { closeSession() }
 
-    override func release() -> Int {
-        closeSession()
-        output = nil
-        return fallback ? super.release() : 0
-    }
-
-    override func encode(_ frame: LKRTCVideoFrame, codecSpecificInfo info: LKRTCCodecSpecificInfo?,
-                         frameTypes: [NSNumber]) -> Int {
-        if fallback { return super.encode(frame, codecSpecificInfo: info, frameTypes: frameTypes) }
-        guard let session, let output, let buffer = frame.buffer as? LKRTCCVPixelBuffer else { return -1 }
-        let capture = buffer as? CaptureBuffer
-        let key = forceKey || capture?.submission != nil || frameTypes.contains(NSNumber(value: LKRTCFrameType.videoFrameKey.rawValue))
-        let options = key ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
-        let time = CMTime(value: frame.timeStampNs, timescale: 1_000_000_000)
+    func encode(_ frame: Frame, key: Bool, output: (Image) -> Bool) -> Bool {
+        guard let session, let size, size == (frame.width, frame.height) else { return false }
+        let requestKey = forceKey || frame.submission != nil || key
+        let options = requestKey ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
+        let time = CMTime(value: frame.timestampNS, timescale: 1_000_000_000)
         let result = EncodedSample()
         let encodeStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
-        let status = VTCompressionSessionEncodeFrame(session, imageBuffer: buffer.pixelBuffer,
+        let status = VTCompressionSessionEncodeFrame(session, imageBuffer: frame.pixelBuffer,
             presentationTimeStamp: time, duration: .invalid, frameProperties: options, infoFlagsOut: nil) {
                 status, _, sample in
                 if status == noErr { result.sample = sample }
             }
         forceKey = true
         guard status == noErr, VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: time) == noErr,
-              let sample = result.sample else { return -1 }
+              let sample = result.sample else { return false }
         let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]]
         let sync = attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool != true
-        guard let bytes = Self.annexB(sample, sync: sync, timing: capture?.timing) else { return -1 }
-        let image = LKRTCEncodedImage()
-        image.buffer = bytes
-        image.encodedWidth = frame.width
-        image.encodedHeight = frame.height
-        image.timeStamp = UInt32(bitPattern: frame.timeStamp)
-        image.captureTimeMs = frame.timeStampNs / 1_000_000
-        let stamp = capture?.timing?.capture.milliseconds
-        image.ntpTimeMs = stamp ?? RealtimeInspection.captureNTP(timestampNS: frame.timeStampNs)
-        image.rotation = frame.rotation
-        image.contentType = .screenshare
-        image.frameType = sync ? .videoFrameKey : .videoFrameDelta
-        let codec = LKRTCCodecSpecificInfoH264()
-        codec.packetizationMode = .nonInterleaved
-        guard output(image, codec) else { return -1 }
-        RealtimeTrace.shared?.frame(captureNTP: stamp, bytes: bytes, key: sync, width: frame.width, height: frame.height,
+        guard let timing = frame.timing, let bytes = Self.annexB(sample, sync: sync, timing: timing) else { return false }
+        let stamp = timing.capture.milliseconds
+        guard output(Image(buffer: bytes, ntpTimeMs: stamp, key: sync)) else { return false }
+        RealtimeTrace.shared?.frame(captureNTP: stamp, bytes: bytes, key: sync, width: Int32(frame.width), height: Int32(frame.height),
                                     encodeMS: Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - encodeStart) / 1e6)
-        if let stamp {
-            capture?.submission?.accepted(captureNTP: stamp, rtp: image.timeStamp)
-            if let notify = capture?.onEncoded { DispatchQueue.main.async { notify(stamp) } }
-        }
-        RealtimeInspection.recordEncoded(captureNTP: stamp, timestampNS: frame.timeStampNs, rtp: image.timeStamp)
+        frame.submission?.accepted(captureNTP: stamp, rtp: frame.rtp)
+        if let notify = frame.onEncoded { DispatchQueue.main.async { notify(stamp) } }
+        RealtimeInspection.recordEncoded(captureNTP: stamp, timestampNS: frame.timestampNS, rtp: frame.rtp)
         forceKey = false
-        return 0
+        return true
     }
 
     private final class EncodedSample: @unchecked Sendable {
         var sample: CMSampleBuffer?
     }
 
-    private static func annexB(_ sample: CMSampleBuffer, sync: Bool, timing: Timing?) -> Data? {
+    private static func annexB(_ sample: CMSampleBuffer, sync: Bool, timing: Timing) -> Data? {
         guard let format = sample.formatDescription, let block = sample.dataBuffer else { return nil }
         var count = 0
         var length: Int32 = 0
@@ -582,6 +493,7 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
             parameterSetPointerOut: nil, parameterSetSizeOut: nil, parameterSetCountOut: &count,
             nalUnitHeaderLengthOut: &length) == noErr, length == 4 else { return nil }
         let prefix: [UInt8] = [0, 0, 0, 1]
+        guard block.dataLength > 0 else { return nil }
         var data = Data()
         if sync {
             for index in 0..<count {
@@ -595,8 +507,11 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
             }
         }
         var offset = data.count
-        guard let payload = try? block.dataBytes(), !payload.isEmpty else { return nil }
-        data.append(payload)
+        let sei = timing.sei
+        data.reserveCapacity(offset + block.dataLength + sei.count)
+        do {
+            try block.withContiguousStorage { data.append(contentsOf: $0) }
+        } catch { return nil }
         while offset < data.count {
             guard data.count - offset >= 4 else { return nil }
             let size = data[offset..<offset+4].reduce(0) { ($0 << 8) | Int($1) }
@@ -604,11 +519,10 @@ final class ExternalScreenEncoder: LKRTCVideoEncoderH264 {
             data.replaceSubrange(offset..<offset+4, with: prefix)
             offset += 4 + size
         }
-        guard let timing else { return data }
         // The same placement as Windows (`SessionCore.WithTiming`): VideoToolbox emits no access
         // unit delimiter, so core answers 0 and the SEIs lead the frame.
         guard let at = prefixOffset(data) else { return nil }
-        data.insert(contentsOf: timing.sei, at: at)
+        data.insert(contentsOf: sei, at: at)
         return data
     }
 

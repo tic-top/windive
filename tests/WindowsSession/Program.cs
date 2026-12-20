@@ -87,6 +87,52 @@ static void RunApplicationFixtures()
 }
 
 RunApplicationFixtures();
+RunReservationFixtures();
+
+static void RunReservationFixtures()
+{
+    var root = Environment.GetEnvironmentVariable("SKYDIVE_CORE_FIXTURES") ??
+        Path.GetFullPath(Path.Combine(SourceDirectory(), "../../core/tests/fixtures"));
+    int calls = 0;
+    var actions = new HashSet<ReservationCore.ActionType>();
+    foreach (var file in Directory.GetFiles(Path.Combine(root, "reservation"), "*.json").Order(StringComparer.Ordinal))
+    {
+        using var core = new ReservationCore();
+        var steps = JsonNode.Parse(File.ReadAllText(file))!.AsArray();
+        for (int index = 0; index < steps.Count; index++)
+        {
+            var step = steps[index]!;
+            var request = step["request"]!.ToJsonString();
+            var expected = step["response"]!.AsObject();
+            var replies = new string[step["count"]?.GetValue<int>() ?? 1];
+            if (replies.Length == 1) replies[0] = core.Call(request);
+            else Parallel.For(0, replies.Length, i => replies[i] = core.Call(request));
+            var decoded = replies.Select(reply => JsonNode.Parse(reply)).ToArray();
+            if (decoded.Count(reply => Same(reply, expected)) != 1 ||
+                decoded.Count(reply => Same(reply, step["others"])) != replies.Length - 1)
+                throw new InvalidDataException($"{Path.GetFileName(file)} reservation step {index}: {string.Join(", ", replies)}");
+            if (!expected.ContainsKey("error"))
+            {
+                foreach (var reply in replies)
+                {
+                    if (ReservationCore.DecodeAction(reply) is not { } action) continue;
+                    Check(action.Type switch
+                    {
+                        ReservationCore.ActionType.Prepare or ReservationCore.ActionType.ConnectOrdinary => true,
+                        ReservationCore.ActionType.Invalidate => action.Reason.HasValue,
+                        ReservationCore.ActionType.ConnectReserved => action.Handle is > 0,
+                        ReservationCore.ActionType.ConnectionReady => action.Path.HasValue,
+                        _ => throw new InvalidDataException("Unknown reservation action")
+                    });
+                    actions.Add(action.Type);
+                }
+            }
+            calls += replies.Length;
+        }
+    }
+    Check(actions.SetEquals(Enum.GetValues<ReservationCore.ActionType>()));
+    Console.WriteLine($"PASS {calls} reservation fixture calls");
+}
 
 static void TestLatencyLogs()
 {

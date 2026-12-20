@@ -33,8 +33,19 @@ int skydive_abi_check(void) {
     reply = skydive_history_call(NULL, "not json", 0.0);
     ok = ok && reply && strstr(reply, "badRequest") != NULL;
     skydive_string_free(reply);
+    reply = skydive_history_call(NULL, "{\"op\":\"ledgerQuery\",\"account\":\"a\",\"target\":\"t\",\"query\":{\"type\":\"list\"}}", 0.0);
+    ok = ok && reply && strstr(reply, "\"revision\":0") && strstr(reply, "\"status\":\"ok\"");
+    skydive_string_free(reply);
     skydive_history_free(history);
     if (!ok) return 13;
+    SkydiveReservation *reservation = skydive_reservation_new();
+    if (!reservation) return 106;
+    reply = skydive_reservation_call(reservation,
+        "{\"version\":1,\"generation\":0,\"now\":0,\"event\":{\"type\":\"tick\"}}");
+    ok = reply && strcmp(reply, "{\"action\":null,\"generation\":0,\"phase\":\"empty\",\"version\":1}") == 0;
+    skydive_string_free(reply);
+    skydive_reservation_free(reservation);
+    if (!ok) return 107;
     SkydiveApplication *app = skydive_application_new();
     if (!app) return 80;
     reply = skydive_application_call(app, "{\"version\":1,\"op\":\"start\",\"voice\":true}");

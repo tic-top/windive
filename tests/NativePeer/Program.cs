@@ -1,24 +1,22 @@
 using System.Diagnostics;
-using System.Net;
 using System.Threading.Channels;
 using Concentus;
 using SIPSorcery.Net;
 
 LatencyChecks.Run();
+await RtcFrameChecks.Run();
 
-using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 var token = deadline.Token;
 OpusCodecFactory.AttemptToUseNativeLibrary = false;
 await CheckDuplexAsync(token);
+await CheckInvalidAnswersAsync(token);
 await CheckMicrophoneReleaseAsync(token);
 for (var index = 0; index < 12; index++) await CheckPublicLoopbackAsync(token);
 
-var bindAddress = IPAddress.Loopback;
-var senderTransport = new NativePeerTransport(offerer: true, bindAddress);
-var receiverTransport = new NativePeerTransport(offerer: false, bindAddress);
-using var peer = new NativePeer(senderTransport, () => throw new Exception("Receive-only session opened an input."));
+var receiverTransport = new NativePeerTransport();
+await using var peer = new TailRtcPeer(true, NativeLoopback.Executable, openInput: () => throw new Exception("Receive-only session opened an input."));
 using var loopback = new NativeLoopback(receiverTransport);
-var sender = senderTransport.Peer;
 var receiver = receiverTransport.Peer;
 var requests = Channel.CreateUnbounded<string>();
 var replies = Channel.CreateUnbounded<string>();
@@ -47,11 +45,8 @@ await peer.StartAsync(async offer =>
 try { peer.SetMicrophoneEnabled(true); throw new Exception("Receive-only peer enabled capture."); }
 catch (InvalidOperationException) { }
 Check(!peer.MicrophoneEnabled && peer.MicrophoneLevel == 0, "Receive-only peer has an active microphone.");
-foreach (var connection in new[] { sender, receiver })
-{
-    var channel = connection.DataChannels.Single();
-    Check(channel.id == 0 && channel.negotiated && channel.ordered, "Unexpected data channel settings.");
-}
+var channel = receiver.DataChannels.Single();
+Check(channel.id == 0 && channel.negotiated && channel.ordered, "Unexpected data channel settings.");
 Check(await replies.Reader.ReadAsync(token) == "{\"opened\":true}", "Missing Opened message.");
 for (var index = 0; index < 32; index++)
 {
@@ -78,20 +73,19 @@ for (var index = 0; index < 5; index++)
     Check(received.SequenceEqual(frame), $"H.264 Annex B mismatch: {received.Length} / {frame.Length} bytes.");
     var timestamp = await timestamps.Reader.ReadAsync(token);
     if (index == 0) timestampStart = timestamp;
-    Check(unchecked(timestamp - timestampStart) == elapsed * 90_000 / Stopwatch.Frequency, "H.264 timestamp mismatch.");
+    static uint Rtp(long ticks) => unchecked((uint)((Int128)ticks * 1_000_000 / Stopwatch.Frequency * 9 / 100));
+    Check(unchecked(timestamp - timestampStart) == unchecked(Rtp(captureStart + elapsed) - Rtp(captureStart)), "H.264 timestamp mismatch.");
 }
 
 byte[] opusSilence = [0xf8, 0xff, 0xfe];
-var dtmfPayloadType = receiver.AudioLocalTrack.Capabilities.Single(format => format.Name() == "telephone-event").ID;
-receiver.SendRtpRaw(SDPMediaTypesEnum.audio, [1, 0x80, 0, 0x80], 0, 0, dtmfPayloadType);
+receiver.SendRtpRaw(SDPMediaTypesEnum.audio, [1, 0x80, 0, 0x80], 0, 0, 101);
 receiver.SendAudio(960, opusSilence);
 var audio = await audioPackets.Reader.ReadAsync(token);
 Check(audio.SequenceEqual(opusSilence), "Opus event did not contain exactly the Opus RTP payload.");
 
 var feedbackSender = receiver.AudioLocalTrack.Ssrc;
 var videoSsrc = receiver.VideoRemoteTrack.Ssrc;
-var audioSsrc = sender.AudioLocalTrack.Ssrc;
-receiver.SendRtcpFeedback(SDPMediaTypesEnum.video, new RTCPFeedback(feedbackSender, audioSsrc, PSFBFeedbackTypesEnum.PLI));
+receiver.SendRtcpFeedback(SDPMediaTypesEnum.video, new RTCPFeedback(feedbackSender, feedbackSender, PSFBFeedbackTypesEnum.PLI));
 receiver.SendRtcpFeedback(SDPMediaTypesEnum.video, new RTCPFeedback(feedbackSender, videoSsrc, PSFBFeedbackTypesEnum.PLI));
 await keyFrameRequests.Reader.ReadAsync(token);
 receiver.SendRtcpFeedback(SDPMediaTypesEnum.video, RTCPFeedback.CreateFullIntraRequest(feedbackSender, videoSsrc, 1));
@@ -103,11 +97,11 @@ Check(!failures.Reader.TryRead(out _), "Transport failed before interruption.");
 
 receiver.GetRtpChannel().RtpSocket.Close();
 var disconnect = await failures.Reader.ReadAsync(token);
-Check(disconnect is IOException && disconnect.Message.Contains("disconnected"), $"Expected ICE disconnect, got {disconnect}.");
+Check(disconnect is IOException, $"Expected helper disconnect, got {disconnect}.");
 try { peer.Send("{}"); throw new Exception("Send is still available after disconnect."); }
 catch (InvalidOperationException) { }
 
-using var abandoned = new NativePeer(new NativePeerTransport(offerer: true, bindAddress));
+await using var abandoned = new TailRtcPeer(true, NativeLoopback.Executable);
 var unresolvedSignal = new TaskCompletionSource<string>();
 var signalingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 var startup = abandoned.StartAsync(_ => { signalingStarted.SetResult(); return unresolvedSignal.Task; }, token);
@@ -116,7 +110,7 @@ abandoned.Dispose();
 try { await startup.WaitAsync(token); throw new Exception("Disposal did not stop startup."); }
 catch (ObjectDisposedException) { }
 
-using var canceledPeer = new NativePeer(new NativePeerTransport(offerer: true, bindAddress));
+await using var canceledPeer = new TailRtcPeer(true, NativeLoopback.Executable);
 using var cancellation = new CancellationTokenSource();
 var cancellationFailures = 0;
 canceledPeer.Failed += _ => Interlocked.Increment(ref cancellationFailures);
@@ -128,7 +122,7 @@ try
 catch (OperationCanceledException error) when (error.CancellationToken == cancellation.Token) { }
 Check(cancellationFailures == 0, "Cancellation reported as failure.");
 
-using var broken = new NativePeer(new NativePeerTransport(offerer: true, bindAddress));
+await using var broken = new TailRtcPeer(true, NativeLoopback.Executable);
 var invalidFailures = 0;
 broken.Failed += _ => Interlocked.Increment(ref invalidFailures);
 try
@@ -136,8 +130,8 @@ try
     await broken.StartAsync(_ => Task.FromResult("not SDP"), token);
     throw new Exception("Invalid SDP was accepted.");
 }
-catch (InvalidDataException) { }
-Check(invalidFailures == 1, $"Invalid SDP reported {invalidFailures} failures.");
+catch (EndOfStreamException) { }
+Check(invalidFailures == 0, $"Invalid SDP reported twice: {invalidFailures} asynchronous failures.");
 peer.Dispose();
 Check(!failures.Reader.TryRead(out _), "Disconnect failure was repeated.");
 
@@ -146,11 +140,10 @@ Console.WriteLine("PASS: 12 successive public loopbacks, SDP/ICE, 64 ordered UTF
 static async Task CheckDuplexAsync(CancellationToken token)
 {
     using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
-    var local = new NativePeerTransport(true, IPAddress.Loopback, duplexAudio: true);
-    var remote = new NativePeerTransport(false, IPAddress.Loopback, duplexAudio: true);
+    var remote = new NativePeerTransport(duplexAudio: true);
     var inputs = new List<SyntheticInput>();
     bool deny = false;
-    using var peer = new NativePeer(local, () =>
+    await using var peer = new TailRtcPeer(true, NativeLoopback.Executable, sendAudio: true, openInput: () =>
     {
         if (deny) throw new IOException("Input unavailable");
         var input = new SyntheticInput();
@@ -173,11 +166,6 @@ static async Task CheckDuplexAsync(CancellationToken token)
         CheckSdp(offer, MediaStreamStatusEnum.SendRecv, MediaStreamStatusEnum.SendOnly);
         var answer = await loopback.AnswerAsync(offer);
         CheckSdp(answer, MediaStreamStatusEnum.SendRecv, MediaStreamStatusEnum.RecvOnly);
-        foreach (var invalid in new[] { answer.Replace("a=sendrecv", "a=sendonly"), answer.Replace("opus/48000/2", "PCMU/8000") })
-        {
-            try { local.ApplyRemote(RTCSdpType.answer, invalid); throw new Exception("Non-duplex audio accepted."); }
-            catch (InvalidDataException) { }
-        }
         return answer;
     }, lifetime.Token);
     Check(!peer.MicrophoneEnabled && inputs.Count == 0, "Negotiation started the microphone.");
@@ -230,10 +218,11 @@ static async Task CheckMicrophoneReleaseAsync(CancellationToken token)
 {
     foreach (var reason in new[] { "dispose", "disconnect", "read failure" })
     {
-        var local = new NativePeerTransport(true, IPAddress.Loopback, duplexAudio: true);
-        var remote = new NativePeerTransport(false, IPAddress.Loopback, duplexAudio: true);
+        var remote = new NativePeerTransport(duplexAudio: true);
         var input = new SyntheticInput();
-        using var peer = new NativePeer(local, () => input);
+        Process? helper = null;
+        await using var peer = new TailRtcPeer(true, NativeLoopback.Executable, sendAudio: true, openInput: () => input,
+            processLauncher: start => helper = Process.Start(start));
         using var loopback = new NativeLoopback(remote);
         var failed = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
         peer.Failed += error => failed.TrySetResult(error);
@@ -246,10 +235,10 @@ static async Task CheckMicrophoneReleaseAsync(CancellationToken token)
         }
         else
         {
-            if (reason == "disconnect") local.ReportFailure(new IOException(reason));
+            if (reason == "disconnect") helper!.Kill();
             else input.Fail();
             var error = await failed.Task.WaitAsync(token);
-            Check(error is IOException && error.Message == reason, $"Unexpected microphone failure: {error}.");
+            Check(error is IOException && (reason == "disconnect" || error.Message == reason), $"Unexpected microphone failure: {error}.");
         }
         Check(!peer.MicrophoneEnabled && peer.MicrophoneLevel == 0 && input.Disposals == 1, $"Capture survived {reason}.");
         peer.Dispose();
@@ -260,9 +249,29 @@ static async Task CheckMicrophoneReleaseAsync(CancellationToken token)
     Console.WriteLine("PASS: microphone released on disposal, simulated transport failure and device read failure.");
 }
 
+static async Task CheckInvalidAnswersAsync(CancellationToken token)
+{
+    foreach (var change in new[] { ("a=sendrecv", "a=sendonly"), ("opus/48000/2", "PCMU/8000") })
+    {
+        using var remote = new NativeLoopback(new NativePeerTransport(duplexAudio: true));
+        await using var peer = new TailRtcPeer(true, NativeLoopback.Executable, sendAudio: true);
+        try
+        {
+            await peer.StartAsync(async offer =>
+            {
+                var answer = await remote.AnswerAsync(offer);
+                Check(answer.Contains(change.Item1), "Missing audio field in SDP answer.");
+                return answer.Replace(change.Item1, change.Item2);
+            }, token);
+            throw new Exception($"Invalid duplex audio accepted: {change.Item2}");
+        }
+        catch (EndOfStreamException) { }
+    }
+}
+
 static async Task CheckPublicLoopbackAsync(CancellationToken token)
 {
-    using var peer = new NativePeer(loopback: true);
+    await using var peer = new TailRtcPeer(true, NativeLoopback.Executable);
     using var loopback = new NativeLoopback();
     var request = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
     var reply = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -276,7 +285,7 @@ static async Task CheckPublicLoopbackAsync(CancellationToken token)
     peer.Send("{}");
     Check(await request.Task.WaitAsync(token) == "{}", "Missing public loopback request.");
     byte[] annexB = [0, 0, 0, 1, 0x65, .. Enumerable.Repeat((byte)0xab, 4096)];
-    peer.Push(annexB, Stopwatch.GetTimestamp());
+    Check(peer.TryPush(annexB, Stopwatch.GetTimestamp()), "Initial frame rejected.");
     Check((await frame.Task.WaitAsync(token)).SequenceEqual(annexB), "Public loopback lost or corrupted H.264 fragments.");
 }
 
@@ -288,7 +297,7 @@ static void Check(bool passed, string message)
 static void CheckSdp(string sdp, MediaStreamStatusEnum audioDirection, MediaStreamStatusEnum videoDirection)
 {
     var description = SDP.ParseSDPDescription(sdp);
-    Check(sdp.Contains("a=end-of-candidates") && sdp.Contains("a=candidate:") && sdp.Contains("a=group:BUNDLE"), "Missing ICE/BUNDLE.");
+    Check(sdp.Contains("a=candidate:") && sdp.Contains("a=group:BUNDLE"), "Missing ICE/BUNDLE.");
     var audio = description.Media.Single(media => media.Media == SDPMediaTypesEnum.audio);
     var video = description.Media.Single(media => media.Media == SDPMediaTypesEnum.video);
     var application = description.Media.Single(media => media.Media == SDPMediaTypesEnum.application);

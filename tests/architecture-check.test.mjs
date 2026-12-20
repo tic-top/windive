@@ -21,6 +21,12 @@ test('client boundaries cover new files on both platforms', context => {
   const clean = run()
   assert.equal(clean.status, 0, clean.stderr)
   const regressions = {
+    'windows/Transport/Legacy.cs': 'using SIPSorcery.Net;',
+    'macos/Transport/Legacy.swift': 'import LiveKitWebRTC',
+    'macos/Transport/TailRtcPeer.swift': 'image.buffer.base64EncodedString()',
+    'windows/Transport/TailRtcPeer.cs': 'reply.GetProperty("opus").GetBytesFromBase64()',
+    'linux/rtc.mjs': "frame.toString('base64')",
+    'tailrtc/src/peer.rs': 'BASE64_STANDARD.decode(annex_b)?',
     'windows/Session/Held.cs': 'if (AnyInputHeld()) return;',
     'macos/Session/Held.swift': 'private var physicalKeys = Set<UInt16>()',
     'windows/UI/Controls.cs': 'if (Live) _ = Apply(application.Dispatch("stop"));',

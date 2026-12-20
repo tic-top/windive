@@ -1,5 +1,5 @@
 {
-  "originHash" : "853805b5666b27a3ee6e17e2a8ee4bf0a1878b3f288a0dcf529e3afb19fdf401",
+  "originHash" : "24f37832752bbef8bfbc3cc535285981bbbd6e8147f15ea986e1c22700369bb2",
   "pins" : [
     {
       "identity" : "sparkle",
@@ -8,15 +8,6 @@
       "state" : {
         "revision" : "bef2743ccad93e1c04e70c44cd80252d90d2637f",
         "version" : "2.11.0"
-      }
-    },
-    {
-      "identity" : "webrtc-xcframework",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/livekit/webrtc-xcframework.git",
-      "state" : {
-        "revision" : "0aeab84526aa1ab982ecf67378a3b4ef967b8fbe",
-        "version" : "150.7871.10"
       }
     }
   ],

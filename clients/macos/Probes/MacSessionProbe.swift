@@ -8,6 +8,7 @@ extension RealtimeProbe {
         print("PASS \(try UICore.probeFixtures()) UI flow and copy fixture calls")
         try RealtimeSessionInfo.probe()
         try await SessionDiagnostics.probe()
+        print("PASS \(try await ReservationProbe.replay()) reservation fixture calls")
         try RealtimeNack.probe()
         try CommandCore.probe()
         try SessionProbe.probeControl()
@@ -19,7 +20,10 @@ extension RealtimeProbe {
         try MultiDisplayLayout.selfTest()
         try checkDisplayPointer()
         try await MacDisplayProbe.probe()
+        try checkRtcWire()
         try SyntheticAudioDevice.probe()
+        try TailRtcInput.probe(SyntheticAudioDevice(samples: [Int16](repeating: 1024, count: 1920)))
+        print("PASS Windive RTC PCM conversion, pause, resume and release")
         print("PASS display selection, thumbnail isolation and composed video")
         try RealtimeInspection.probe()
         print("PASS inspect sizing, coordinate mapping, acknowledgements and timeout")
@@ -34,6 +38,32 @@ extension RealtimeProbe {
         try await checkActions()
         try await RealtimeInputProbe.run()
         try checkEncoder()
+    }
+
+    private static func checkRtcWire() throws {
+        let failure = OpenSkydiveError.message("Windive RTC 二进制管道回放失败。")
+        let pipe = Pipe()
+        let output = pipe.fileHandleForWriting
+        let input = pipe.fileHandleForReading
+        let control = Data(#"{"type":"ready"}"#.utf8)
+        let samples = Data((0..<3840).map { UInt8(truncatingIfNeeded: $0) })
+        try TailRtcWire.write(output, type: 0, data: control)
+        try TailRtcWire.write(output, type: 2, timestamp: 0xff00_0102, data: samples)
+        try TailRtcWire.write(output, type: 1, timestamp: 0x0102_0304_0506_0708, data: Data([0, 10, 255]))
+        try output.close()
+        guard case .control(let message) = try TailRtcWire.receive(input), message == control,
+              case .playback(let pcm) = try TailRtcWire.receive(input), pcm == samples,
+              try input.readToEnd() == Data([1, 11, 0, 0, 0, 8, 7, 6, 5, 4, 3, 2, 1, 0, 10, 255]) else { throw failure }
+        let invalid: [[UInt8]] = [[1, 0, 0], [0, 255, 255, 255, 255], [2, 9, 0, 0, 0], [2, 8, 0, 0, 0, 1], [3, 1, 0, 0, 0, 1]]
+        for bytes in invalid {
+            let bad = Pipe()
+            try bad.fileHandleForWriting.write(contentsOf: Data(bytes))
+            try bad.fileHandleForWriting.close()
+            do { _ = try TailRtcWire.receive(bad.fileHandleForReading) }
+            catch { continue }
+            throw failure
+        }
+        print("PASS Windive RTC binary media, control, truncation and size limits")
     }
 
     private static func checkHandshake() throws {

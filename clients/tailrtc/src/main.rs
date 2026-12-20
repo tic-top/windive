@@ -1,4 +1,5 @@
 mod audio;
+mod ipc;
 mod packetizer;
 mod peer;
 mod session;

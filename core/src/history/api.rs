@@ -207,6 +207,11 @@ fn on_history(history: &mut History, op: &str, request: &Value, now: f64) -> Out
 
 fn stateless(op: &str, request: &Value) -> Outcome {
     match op {
+        "ledgerScope" | "ledgerQuery" | "ledgerCommit" => Ok(super::ledger::call(op, request)),
+        "ledgerFormat" => Ok(super::ledger_format::contract()),
+        "ledgerRowAAD" => {
+            super::ledger_format::row_aad(text(request, "slot")?).ok_or_else(|| bad("invalid ledger slot"))
+        }
         "encodeReply" => {
             let mut reply =
                 request.get("reply").filter(|reply| reply.is_object()).ok_or(Failure::InvalidRequest)?.clone();

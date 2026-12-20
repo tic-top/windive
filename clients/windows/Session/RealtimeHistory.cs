@@ -286,6 +286,26 @@ public sealed class RealtimeHistory
         return response["ok"];
     }
 
+    internal static JsonObject LedgerMutation(Continuation continuation)
+    {
+        Require(continuation.IsValid);
+        return new JsonObject { ["type"] = "saveHistory", ["continuation"] = continuation.Blob };
+    }
+
+    internal static Continuation? LedgerContinuation(JsonObject snapshot) =>
+        snapshot["status"]?.GetValue<string>() == "ok" && snapshot["result"] is JsonObject result &&
+        result["continuation"] is JsonValue blob && blob.TryGetValue<string>(out _)
+            ? new Continuation(result, new Permission()) : null;
+
+    internal static JsonObject LedgerCall(JsonObject request)
+    {
+        string encoded;
+        try { encoded = request.ToJsonString(); }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+        { throw new InvalidDataException("Invalid ledger request JSON", error); }
+        return Ok(Invoke(IntPtr.Zero, encoded, 0))?.AsObject() ?? throw new InvalidDataException("Invalid ledger result");
+    }
+
     /// One JSON request through the C ABI (`handle` zero for stateless ops).
     internal static JsonObject Invoke(IntPtr handle, string request, double now)
     {

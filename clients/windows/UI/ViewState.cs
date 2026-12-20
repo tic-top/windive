@@ -36,7 +36,7 @@ sealed class ViewState(SessionController session)
         UICore.Text("windows.sharing", new()
         {
             ["number"] = displayIndex + 1,
-            ["microphone"] = UICore.Text(session.Voice ? "windows.microphone.on" : "windows.microphone.off")
+            ["microphone"] = UICore.Text(session.Microphone.Enabled ? "windows.microphone.on" : "windows.microphone.off")
         });
 
     internal UICore.MenuInput MenuInput => new(session.Running, session.Settings.RememberPrompts, SessionController.ResumeNext,

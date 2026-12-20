@@ -73,7 +73,7 @@ node tools/sd-probe.mjs
 
 ## 项目结构与贡献
 
-[Rust 核心](core/README.md)负责会话状态、命令顺序和用户接管。[Swift 客户端](clients/macos/)和 [C# / C++ 客户端](clients/windows/README.md)负责视频采集、编码、WebRTC 传输和系统输入。想了解一次任务经过哪些代码，可从[状态机](core/APPLICATION.md)和[开发与验证指南](DEVELOPMENT.zh-CN.md)开始。
+[Rust 核心](core/README.md)负责会话状态、命令顺序和用户接管。[Swift 客户端](clients/macos/)和 [C# / C++ 客户端](clients/windows/README.md)负责视频采集、编码和系统输入，与 Linux 共用 [Rust WebRTC 进程](clients/tailrtc/README.md)。想了解一次任务经过哪些代码，可从[状态机](core/APPLICATION.md)和[开发与验证指南](DEVELOPMENT.zh-CN.md)开始。
 
 提交 PR 前请阅读[贡献指南](CONTRIBUTING.md)和[行为准则](CODE_OF_CONDUCT.md)。[安全问题请私下报告](SECURITY.md)，不要附上真实会话轨迹或桌面录像。
 
@@ -83,4 +83,4 @@ Windive 自有代码默认采用 [Apache-2.0](LICENSE)。Windows 视频助手 `N
 
 在[发布页](https://github.com/tic-top/windive/releases)找到对应版本，下载 **Source code** 即可获得视频助手的对应源码和构建脚本。再分发视频助手时，须按 AGPL 提供对应源码。来源和修改记录见 [NOTICE](NOTICE)。
 
-其他第三方组件保留各自的许可条款。分发 Windows 构建前，请阅读构建产物中 `licenses/SIPSorcery.md` 的额外限制。
+`windive-rtc` 也包含 TailRemote 代码，整个进程按 GNU AGPL v3 分发。其他第三方组件保留各自的许可条款。

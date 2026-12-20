@@ -17,11 +17,10 @@ internal sealed class LatencyRecorder : IDisposable
 
     readonly SessionDiagnostics? diagnostics;
 
-    internal LatencyRecorder(NativePeer peer, bool synthetic, ISessionHost host, SessionDiagnostics diagnostics)
+    internal LatencyRecorder(IRealtimePeer peer, bool synthetic, ISessionHost host, SessionDiagnostics diagnostics)
         : this(synthetic, Stopwatch.GetTimestamp(), false, null)
     {
         this.diagnostics = diagnostics;
-        Metrics.Attach(peer.Connection);
         peer.KeyFrameRequested += Metrics.Keyframe;
         if (!synthetic) display = host.OpenLatencyDisplay();
         timer = host.CreateTimer(1000, () => Sample(false));

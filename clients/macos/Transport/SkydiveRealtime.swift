@@ -1,5 +1,4 @@
 import Foundation
-import LiveKitWebRTC
 import CoreVideo
 
 struct SkydiveRealtimeSignal {
@@ -95,16 +94,11 @@ struct SkydiveRealtimeSignal {
 }
 
 @MainActor
-final class SkydiveRealtimePeer: NSObject {
+final class SkydiveRealtimePeer {
     private let signaling: SkydiveRealtimeSignal
-    private var factory: LKRTCPeerConnectionFactory?
-    private let screenEncoders = ExternalScreenEncoderFactory()
-    private var peer: LKRTCPeerConnection?
-    private var channel: LKRTCDataChannel?
-    private var microphoneSender: LKRTCRtpSender?
-    private var videoSender: LKRTCRtpSender?
-    private var videoSource: LKRTCVideoSource?
-    private var videoCapturer: LKRTCVideoCapturer?
+    private var tail: TailRtcPeer?
+    private var channelOpen: Bool { tail?.ready == true }
+    private var transportID: ObjectIdentifier? { tail.map(ObjectIdentifier.init) }
     private var expectedSessionID: String?
     private var createdSession: String?
     private var verified = false
@@ -133,49 +127,19 @@ final class SkydiveRealtimePeer: NSObject {
             return
         }
         if let startupError { throw OpenSkydiveError.message(startupError) }
-        guard let channel, channel.readyState == .open, verified else {
+        guard let transportID, channelOpen, verified else {
             throw OpenSkydiveError.message("实时会话已关闭。")
         }
         onEvent = handler
         for event in backlog.drain() {
-            guard self.channel === channel else { break }
+            guard self.transportID == transportID else { break }
             handler(event)
         }
     }
 
-    static func checkSyntheticDevice(_ device: LKRTCAudioDevice) throws {
-        _ = try SkydiveRealtimePeer().makeFactory(syntheticDevice: device)
-    }
-
-    private static let fieldTrials =
-        "WebRTC-ForceDtls13/Enabled/" +
-        "WebRTC-Sctp-Snap/Enabled/" +
-        "WebRTC-IceHandshakeDtls/Enabled/" +
-        "WebRTC-ProbingScreenshareBwe/2.0,2875,80,40,-60,3/" +
-        "WebRTC-Pacer-PadInSilence/Enabled/" +
-        "WebRTC-Bwe-ProbingBehavior/min_packet_size:0/"
-    private static var configuredFieldTrials = false
-
-    private static func ensureFieldTrials() {
-        guard !configuredFieldTrials else { return }
-        configuredFieldTrials = true
-        LKRTCPeerConnectionFactory.configureFieldTrials(fieldTrials)
-    }
-
-    private func makeFactory(syntheticDevice: LKRTCAudioDevice?) throws -> LKRTCPeerConnectionFactory {
-        Self.ensureFieldTrials()
-        guard let syntheticDevice else {
-            return LKRTCPeerConnectionFactory(encoderFactory: screenEncoders, decoderFactory: LKRTCDefaultVideoDecoderFactory())
-        }
-        let factory = LKRTCPeerConnectionFactory(encoderFactory: screenEncoders,
-            decoderFactory: LKRTCDefaultVideoDecoderFactory(), audioDevice: syntheticDevice)
-        guard syntheticDevice.isInitialized else { throw OpenSkydiveError.message("未启用独立测试音频设备。") }
-        return factory
-    }
-
     func connect(credentials: ChatGPTSession?, sendVideo: Bool = false, sendAudio: Bool = false,
                  microphoneEnabled: Bool = true,
-                 syntheticDevice: LKRTCAudioDevice? = nil,
+                 syntheticDevice: SyntheticAudioDevice? = nil,
                  reasoning: Reasoning = .medium,
                  ink: Bool = true,
                  telemetry: Bool = CommandLine.arguments.contains("--latency-metrics"),
@@ -183,93 +147,55 @@ final class SkydiveRealtimePeer: NSObject {
                  progress: (String) -> Void) async throws {
         guard replay == nil else { throw OpenSkydiveError.message("本地回放禁止联网。") }
         guard !sendAudio || syntheticDevice == nil else { throw OpenSkydiveError.message("测试音轨不能与麦克风混用。") }
-        let factory = try makeFactory(syntheticDevice: syntheticDevice)
-        self.factory = factory
-        let config = LKRTCConfiguration()
-        config.sdpSemantics = .unifiedPlan
-        config.bundlePolicy = .maxBundle
-        let constraints = LKRTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
-        guard let peer = factory.peerConnection(with: config, constraints: constraints, delegate: nil) else {
-            throw OpenSkydiveError.message("无法创建 WebRTC peer。")
-        }
-        self.peer = peer
-
-        let direction = LKRTCRtpTransceiverInit()
-        direction.direction = .sendRecv
-        direction.streamIds = ["desktop"]
-        let video = factory.rtpSenderCapabilities(forKind: "video").codecs.filter { $0.name.caseInsensitiveCompare("H264") == .orderedSame }
-        let audio = factory.rtpSenderCapabilities(forKind: "audio").codecs.filter { $0.name.caseInsensitiveCompare("opus") == .orderedSame }
-        let audioTrack: LKRTCRtpTransceiver?
-        if sendAudio || syntheticDevice != nil {
-            audioTrack = peer.addTransceiver(with: factory.audioTrack(withTrackId: "audio"), init: direction)
-        } else {
-            audioTrack = peer.addTransceiver(of: .audio, init: direction)
-        }
-        let videoTrack: LKRTCRtpTransceiver?
-        if sendVideo {
-            let source = factory.videoSource(forScreenCast: true)
-            videoSource = source
-            videoCapturer = LKRTCVideoCapturer(delegate: source)
-            videoTrack = peer.addTransceiver(with: factory.videoTrack(with: source, trackId: "screen"), init: direction)
-        } else {
-            videoTrack = peer.addTransceiver(of: .video, init: direction)
-        }
-        guard let audioTrack, let videoTrack, !audio.isEmpty, !video.isEmpty else {
-            throw OpenSkydiveError.message("无法协商 Opus 与 H.264 媒体轨。")
-        }
-        try audioTrack.setCodecPreferences(audio, error: ())
-        try videoTrack.setCodecPreferences(video, error: ())
-        if sendAudio || syntheticDevice != nil {
-            microphoneSender = audioTrack.sender
-            setMicrophoneEnabled(microphoneEnabled)
-        }
-
-        let dataConfig = LKRTCDataChannelConfiguration()
-        dataConfig.isNegotiated = true
-        dataConfig.channelId = 0
-        guard let channel = peer.dataChannel(forLabel: "", configuration: dataConfig) else {
-            throw OpenSkydiveError.message("无法创建 Skydive DataChannel。")
-        }
-        self.channel = channel
-        channel.delegate = self
-
-        let offer: LKRTCSessionDescription = try await withCheckedThrowingContinuation { continuation in
-            peer.offer(for: constraints) { description, error in
-                if let description { continuation.resume(returning: description) }
-                else { continuation.resume(throwing: error ?? OpenSkydiveError.message("无法生成 SDP offer。")) }
-            }
-        }
-        try await peer.setLocalDescription(offer)
-        try await wait(seconds: 8, description: "ICE 候选收集") { peer.iceGatheringState == .complete }
-        guard let sdp = peer.localDescription?.sdp else { throw OpenSkydiveError.message("本地 SDP offer 缺失。") }
-        progress("已生成 H.264 / Opus / SCTP offer，正在 POST /realtime/sd…")
+        defer { if tail != nil && !verified { close() } }
+        let sdp = try await createOffer(sendVideo: sendVideo, sendAudio: sendAudio, syntheticDevice: syntheticDevice)
+        try Task.checkCancellation()
+        progress("已生成 \(sendVideo ? "H.264 / " : "")Opus / SCTP offer，正在 POST /realtime/sd…")
         let answer = try await signaling.exchange(sdp: sdp, credentials: credentials, reasoning: reasoning,
                                                   telemetry: telemetry, ink: ink, resume: resume)
         try Task.checkCancellation()
         progress("已收到 SDP answer，正在建立 ICE / DTLS / SCTP…")
         expectedSessionID = answer.session.id
-        try await peer.setRemoteDescription(LKRTCSessionDescription(type: .answer, sdp: answer.transport.sdp))
-        if sendVideo {
-            videoSender = videoTrack.sender
-            configureVideoRate(60)
-        }
-        try await wait(seconds: 20, description: "Skydive DataChannel") { channel.readyState == .open }
+        guard let tail else { throw CancellationError() }
+        try tail.answer(answer.transport.sdp)
+        try await wait(seconds: 20, description: "Skydive DataChannel") { channelOpen }
         progress("DataChannel 0 已打开，等待 session.created…")
         try await wait(seconds: 12, description: "SD 会话创建确认") { createdSession != nil || startupError != nil }
         if let startupError { throw OpenSkydiveError.message(startupError) }
+        try Task.checkCancellation()
+        guard self.tail === tail, channelOpen else { throw CancellationError() }
+        try tail.setMicrophoneEnabled(microphoneEnabled)
         verified = true
         _ = RealtimeInspection.timestamp
         progress("Skydive 已连接 · DataChannel 0 · session.created 已验证")
     }
 
+    private func createOffer(sendVideo: Bool, sendAudio: Bool,
+                             syntheticDevice: SyntheticAudioDevice?) async throws -> String {
+        let helper = TailRtcPeer()
+        tail = helper
+        helper.onMessage = { [weak self, weak helper] data in
+            guard let helper else { return }
+            self?.receive(data, from: ObjectIdentifier(helper))
+        }
+        helper.onFailure = { [weak self, weak helper] reason in
+            guard let self, let helper, self.tail === helper else { return }
+            self.startupError = reason
+            self.onClosed?()
+        }
+        try helper.start(endpoint: signaling.endpoint, video: sendVideo, microphone: sendAudio, synthetic: syntheticDevice)
+        try await wait(seconds: 8, description: "Windive RTC offer") { helper.offer != nil }
+        guard let offer = helper.offer else { throw OpenSkydiveError.message("Windive RTC offer 缺失。") }
+        return offer
+    }
+
     func closeAndCollectTotals() async -> RealtimeSessionInfo.Totals? {
-        guard verified, !closing, channel?.readyState == .open else {
+        guard verified, !closing, channelOpen else {
             if !closing { close() }
             return nil
         }
         closing = true
-        microphoneSender?.track?.isEnabled = false
-        videoSender?.track?.isEnabled = false
+        setMicrophoneEnabled(false)
         onClosed = nil
         var totals: RealtimeSessionInfo.Totals?
         onEvent = { event in
@@ -281,14 +207,14 @@ final class SkydiveRealtimePeer: NSObject {
         defer { close() }
         do {
             try send(ApplicationCore.closeMessage())
-            try await wait(seconds: 2, description: "SD 会话关闭确认") { !verified || channel?.readyState != .open }
+            try await wait(seconds: 2, description: "SD 会话关闭确认") { !verified || !channelOpen }
         } catch { return totals }
         return totals
     }
 
     func close() {
         replay?.receive = nil
-        if verified, !closing, channel?.readyState == .open {
+        if verified, !closing, channelOpen {
             _ = try? send(ApplicationCore.closeMessage())
         }
         closing = false
@@ -296,77 +222,26 @@ final class SkydiveRealtimePeer: NSObject {
         onClosed = nil
         onEvent = nil
         backlog = RealtimeEventBuffer()
-        channel?.delegate = nil
-        channel?.close()
-        peer?.close()
-        channel = nil
-        peer = nil
-        microphoneSender = nil
-        videoSender = nil
-        factory = nil
-        videoCapturer = nil
-        videoSource = nil
+        tail?.dispose()
+        tail = nil
         expectedSessionID = nil
         createdSession = nil
         startupError = nil
     }
 
-    func microphoneLevel() async -> Double {
-        guard let peer, let microphoneSender else { return 0 }
-        return await withCheckedContinuation { continuation in
-            peer.statistics(for: microphoneSender) { report in
-                let source = report.statistics.values.first { $0.type == "media-source" }
-                continuation.resume(returning: (source?.values["audioLevel"] as? NSNumber)?.doubleValue ?? 0)
-            }
-        }
-    }
+    func microphoneLevel() async -> Double { tail?.microphoneLevel ?? 0 }
 
     func setMicrophoneEnabled(_ enabled: Bool) {
-        microphoneSender?.track?.isEnabled = enabled
-    }
-
-    func configureVideoRate(_ fps: Double) {
-        guard let videoSender else { return }
-        let parameters = videoSender.parameters
-        parameters.encodings.first?.maxFramerate = NSNumber(value: max(1, ceil(fps)))
-        parameters.degradationPreference = 0
-        videoSender.parameters = parameters
+        guard !enabled || (verified && !closing) else { return }
+        do { try tail?.setMicrophoneEnabled(enabled) }
+        catch {
+            startupError = error.localizedDescription
+            onClosed?()
+        }
     }
 
     func prepareScreen(width: Int, height: Int, fps: Double) {
-        guard videoSender != nil else { return }
-        let parameters = videoSender?.parameters.codecs.first { $0.name.uppercased() == "H264" }?.parameters
-        screenEncoders.prepare(width: width, height: height, fps: fps,
-                               profile: parameters?["profile-level-id"] as? String)
-    }
-
-    func reportVideoMetrics() async {
-        guard let peer else { return }
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            peer.statistics { report in
-                for sample in report.statistics.values {
-                    let values = sample.values
-                    if sample.type == "outbound-rtp", values["kind"] as? String == "audio",
-                       let packets = values["packetsSent"] as? NSNumber {
-                        print("metric audioPacketsSent \(packets)")
-                    }
-                    if sample.type == "outbound-rtp", values["kind"] as? String == "video" {
-                        for field in ["framesEncoded", "framesSent", "framesPerSecond", "frameWidth", "frameHeight"] {
-                            if let value = values[field] as? NSNumber { print("metric \(field) \(value)") }
-                        }
-                        if let count = values["framesEncoded"] as? NSNumber, count.doubleValue > 0,
-                           let seconds = values["totalEncodeTime"] as? NSNumber {
-                            print("metric meanEncodeMS \(seconds.doubleValue * 1000 / count.doubleValue)")
-                        }
-                    }
-                    if sample.type == "transport", let pair = values["selectedCandidatePairId"] as? String,
-                       let rtt = report.statistics[pair]?.values["currentRoundTripTime"] as? NSNumber {
-                        print("metric iceRoundTripMS \(rtt.doubleValue * 1000)")
-                    }
-                }
-                continuation.resume()
-            }
-        }
+        tail?.prepareScreen(width: width, height: height, fps: fps)
     }
 
     func pushVideo(_ pixels: CVPixelBuffer, timestampNS: Int64,
@@ -375,9 +250,8 @@ final class SkydiveRealtimePeer: NSObject {
             replay.encode(pixels, timestampNS: timestampNS, onEncoded: onEncoded)
             return
         }
-        guard !closing, let videoSource, let videoCapturer else { return }
-        let frame = ExternalScreenEncoder.captureFrame(pixels, timestampNS: timestampNS, onEncoded: onEncoded)
-        videoSource.capturer(videoCapturer, didCapture: frame)
+        guard !closing else { return }
+        tail?.tryPush(pixels, timestampNS: timestampNS, onEncoded: onEncoded)
     }
 
     @discardableResult
@@ -391,12 +265,10 @@ final class SkydiveRealtimePeer: NSObject {
             try replay.record(data)
             return id
         }
-        guard let channel, channel.readyState == .open else {
-            throw OpenSkydiveError.message("Skydive DataChannel 已关闭。")
+        guard channelOpen, let tail else {
+            throw OpenSkydiveError.message(startupError ?? "Skydive DataChannel 已关闭。")
         }
-        guard data.count <= 65_536, channel.sendData(LKRTCDataBuffer(data: data, isBinary: false)) else {
-            throw OpenSkydiveError.message("Skydive 控制事件发送失败。")
-        }
+        try tail.send(data)
         return id
     }
 
@@ -415,26 +287,12 @@ final class SkydiveRealtimePeer: NSObject {
             try await Task.sleep(for: .milliseconds(50))
         }
     }
-}
 
-extension SkydiveRealtimePeer: LKRTCDataChannelDelegate {
-    nonisolated func dataChannelDidChangeState(_ dataChannel: LKRTCDataChannel) {
-        guard dataChannel.readyState == .closed else { return }
-        let identifier = ObjectIdentifier(dataChannel)
-        DispatchQueue.main.async { [self] in
-            guard let channel, ObjectIdentifier(channel) == identifier else { return }
-            startupError = startupError ?? "Skydive DataChannel 已关闭。"
-            onClosed?()
-        }
-    }
-
-    nonisolated func dataChannel(_ dataChannel: LKRTCDataChannel, didReceiveMessageWith buffer: LKRTCDataBuffer) {
-        let data = buffer.data
+    private nonisolated func receive(_ data: Data, from source: ObjectIdentifier) {
         RealtimeTrace.shared?.control("in", data)
-        let identifier = ObjectIdentifier(dataChannel)
         let json = data.count <= 65_536 ? (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] : nil
         DispatchQueue.main.async { [self] in
-            guard let channel, ObjectIdentifier(channel) == identifier else { return }
+            guard transportID == source else { return }
             guard let json, let handshake = try? ApplicationCore.handshake(json, expectedSessionID: expectedSessionID) else {
                 startupError = "收到过大或无效的实时控制事件。"
                 onClosed?()

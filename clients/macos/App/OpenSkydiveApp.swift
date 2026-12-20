@@ -67,6 +67,7 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
     private weak var previousApp: NSRunningApplication?
 
     static func main() {
+        HistoryLedgerProbe.writeAndExitIfRequested(Array(CommandLine.arguments.dropFirst()))
         let app = NSApplication.shared
         let delegate = OpenSkydiveApp()
         app.delegate = delegate
@@ -134,8 +135,9 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         controller.refreshPermissions()
         reconcileInput()
-        if setup.step == .account, setupWindow?.isVisible == true {
-            Task { await setup.checkAccount() }
+        if setupWindow?.isVisible == true {
+            setup.refreshMicrophonePermission()
+            if setup.step == .account { Task { await setup.checkAccount() } }
         }
     }
 
@@ -175,6 +177,7 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
     }
 
     private func showSetup() {
+        setup.refreshMicrophonePermission()
         if setupWindow == nil {
             let visible = (window?.screen ?? NSScreen.main)?.visibleFrame ??
                 NSRect(x: 0, y: 0, width: SkydiveSetup.size, height: SkydiveSetup.size)

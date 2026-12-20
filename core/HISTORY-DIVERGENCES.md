@@ -59,6 +59,8 @@ id that `BindSession` received from the HTTP answer.
 
 ## Probe coverage
 
+The offline ledger uses a local VFS and storage contract. Its file command names, example paths and attachment limit follow the evidence in issue 115. File update fields and patch semantics still need protocol verification. See [Offline history ledger v4](HISTORY-LEDGER.md).
+
 Every assertion in `RealtimeHistory.probe()` and its helpers maps to a fixture step or a Rust unit test, as does `RealtimeArchive.probeAttachments`: about 100 guard statements, 300 conditions, 14 `rejects` and 8 `catch` checks. Each probe section maps as follows:
 
 | Swift probe | Covered by |
