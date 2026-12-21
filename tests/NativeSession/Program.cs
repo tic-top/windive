@@ -132,6 +132,12 @@ void Post(Action action) => events.Writer.TryWrite(action);
 void Fail(Exception error) => completed.TrySetException(error);
 using var test = new NativeTest(stats, steady, Post, Fail, message => completed.TrySetResult(message));
 await using IRealtimePeer peer = new TailRtcPeer(true, desktop == null ? NativeLoopback.Executable : Path.Combine(desktop, "windive-rtc.exe"));
+var transport = new WindowsLatency();
+if (stats && peer is TailRtcPeer rtc)
+{
+    rtc.VideoStats += transport.ReceiveStats;
+    rtc.VideoWritten += transport.Written;
+}
 var pointer = Point.Empty;
 var size = stats ? new Size(1600, 1000) : new Size(640, 480);
 bool second = false;
@@ -203,7 +209,10 @@ try
         (await action)();
         await pending.WaitAsync(token);
     }
-    Console.WriteLine(await completed.Task);
+    var result = await completed.Task;
+    if (stats && transport.Snapshot(Stopwatch.GetTimestamp()) is not { WrittenFrames: > 0, RtpPackets: > 0, RtpBytes: > 0 })
+        throw new InvalidOperationException("Missing video transport statistics");
+    Console.WriteLine(result);
 }
 finally
 {

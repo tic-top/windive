@@ -166,6 +166,7 @@ SkydiveSize skydive_edge_size(SkydiveSize native);
 SkydiveSize skydive_strip_size(SkydiveSize base, double strip);
 SkydiveSize skydive_stream_size(SkydiveSize base, SkydiveSize points, SkydiveSize native, SkydiveSize extra);
 int64_t skydive_size_blocks(SkydiveSize size, SkydiveSize extra);
+int64_t skydive_target_bitrate(int64_t pixels, double fps, double scale);
 int64_t skydive_capture_time(uint64_t ntp_ns, uint64_t *fixed);
 int64_t skydive_encoder_ntp(uint32_t rtp, int64_t capture_ntp);
 double skydive_map_pixel(double value, double source, double destination);

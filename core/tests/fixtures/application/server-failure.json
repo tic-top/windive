@@ -2,7 +2,7 @@
   {"request":{"version":1,"op":"start","voice":true},"expect":{"generation":1}},
   {"request":{"version":1,"op":"server","generation":1,"expectedSessionId":"one","event":{"type":"session.created","session":{"id":"one"}}},"expect":{"connection":"ready"}},
   {"request":{"version":1,"op":"execute","generation":1,"kind":"computer.click"},"expect":{"operation":1,"action":"input"}},
-  {"request":{"version":1,"op":"server","generation":1,"event":{"type":"error","error":{"type":"server_error","code":"server_error","client_event_id":"not-displayed","message":"The service is temporarily unavailable. Please try again shortly."}}},"expect":{"effects":["preserve","observe","history","failure"],"connection":"closing","execution":"idle","task":"idle","serverFailure":{"notice":"SD · server_error · The service is temporarily unavailable. Please try again shortly.","logCode":"server_error","logType":"server_error","reconnectVoice":true}}},
+  {"request":{"version":1,"op":"server","generation":1,"event":{"type":"error","error":{"type":"server_error","code":"server_error","client_event_id":"not-displayed","message":"The service is temporarily unavailable. Please try again shortly."}}},"expect":{"effects":["preserve","observe","history","failure"],"connection":"closing","execution":"idle","task":"idle","exitKind":"unexpectedExit","serverFailure":{"notice":"SD · server_error · The service is temporarily unavailable. Please try again shortly.","logCode":"server_error","logType":"server_error","reconnectVoice":true}}},
   {"request":{"version":1,"op":"complete","generation":1,"operation":1},"expect":{"ignored":true,"effects":[],"serverFailure":null}},
   {"request":{"version":1,"op":"resume","generation":1},"expect":{"ignored":true,"effects":[]}},
   {"request":{"version":1,"op":"disconnect","generation":1},"expect":{"connection":"idle","serverFailure":null}},
@@ -36,5 +36,9 @@
   {"request":{"version":1,"op":"disconnect","generation":8},"expect":{"connection":"idle"}},
   {"request":{"version":1,"op":"start","voice":true},"expect":{"generation":9}},
   {"request":{"version":1,"op":"server","generation":9,"expectedSessionId":"nine","event":{"type":"session.created","session":{"id":"nine"}}},"expect":{"voice":"listening"}},
-  {"request":{"version":1,"op":"server","generation":9,"event":{"type":"session.closed","reason":"server_closed"}},"expect":{"effects":["preserve","observe","history","closed"],"serverFailure":null}}
+  {"request":{"version":1,"op":"server","generation":9,"event":{"type":"session.closed","reason":"server_closed"}},"expect":{"effects":["preserve","observe","history","closed"],"serverFailure":null,"exitKind":"appQuit"}},
+  {"request":{"version":1,"op":"disconnect","generation":9},"expect":{"connection":"idle"}},
+  {"request":{"version":1,"op":"start","voice":false},"expect":{"generation":10}},
+  {"request":{"version":1,"op":"server","generation":10,"expectedSessionId":"ten","event":{"type":"session.created","session":{"id":"ten"}}},"expect":{"connection":"ready"}},
+  {"request":{"version":1,"op":"server","generation":10,"event":{"type":"session.closed","reason":"protocol_error"}},"expect":{"effects":["preserve","observe","history","closed"],"exitKind":"unexpectedExit"}}
 ]

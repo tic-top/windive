@@ -14,6 +14,7 @@ the Swift client. Each line below cites the evidence it relies on.
 | Video pixel to screen | Windows computed `floor((p + 0.5) * extent / pixels)` | core `frameToScreen` (`bounds.x + (p + 0.5) / pixels * width`, Desktop.position), floored to a physical pixel on Windows. The two orders can differ by one pixel when the product rounds across an integer | Swift `Desktop.position` (fallback: the original's mapping is not documented) |
 | Null stamp | Windows needed at least one ordinary picture; macOS answered with the ordinary frame | unchanged: Windows keeps that host check (`pictures`) | none (host pipeline) |
 | Commands against the detail picture | Windows mapped detail pixels straight to the screen | both remap them to ordinary video pixels through core `remap` (`floor((p + 0.5) · video / detail)`, relative moves rounded), then map video pixels to the screen; annotations still use the detail geometry. Fixture `remap.json` | macOS baseline; Swift `RealtimeInspection.remap` |
+| Encoder target bitrate | Windows H.264 started at a fixed 4,000,000; macOS used `max(500000, 4 × pixels) × max(60, fps) / 60 × scale` | both call core `targetBitrate` / `skydive_target_bitrate` (same formula as the original Mac and Windows samples, `compare-rate.sh`, 952 groups). Windows still does not apply RTC `video_bitrate` feedback | macOS baseline W5; `ExternalScreenEncoder.targetBitrate` |
 
 Left as it was:
 - Multi-display composition, thumbnails and their hit tests stay in Swift (`MultiDisplayLayout`); the core returns

@@ -17,7 +17,7 @@ same response.
 | File | Covers |
 |---|---|
 | `setup.json` | macOS steps, buttons, permission rows, back and forward, saved step; Windows skipping the steps that do not apply and its microphone privacy text |
-| `composer.json` | caption, trailing controls, the hover × (`dismiss`) and compact pill for idle, typing, working, voice starting, voice, paused, coach |
+| `composer.json` | caption, trailing controls, the hover × (`dismiss`) and compact pill for idle, typing, working, voice starting, locally buffered speech, voice, paused, coach |
 | `menu.json` | `canResume`, resume toggle, history count, tokens, canvases, tasks, prompts (prefixes), clear, settings |
 | `settings.json` | macOS and Windows rows, titles, help, launch defaults from arguments, change effects |
 | `stop.json` | the Esc-twice stop (within one second, repeats and injected keys filtered by the host) |

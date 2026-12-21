@@ -15,7 +15,7 @@ sealed class EffectExecutor(SessionController session, ISessionHost host)
                     session.History.BindSession(session.SessionId);
                     break;
                 case Effect.Preserve:
-                    session.Preserve();
+                    session.Preserve(state.ExitKind);
                     break;
                 case Effect.Observe:
                     session.Info = state.Info;

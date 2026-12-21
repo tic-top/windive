@@ -230,7 +230,10 @@ sealed partial class Realtime
         {
             // The capsule: 240 × 36 (172 × 27 beside the setup), its trailing controls 2 apart from 6 inside the
             // right end, the editor from 14 inside the left end up to them.
-            var capsuleSize = new Size(Px(coach ? 172 : 240), Px(coach ? 27 : 36));
+            prompt.Font = coach ? coachFont : editorFont;
+            int lines = coach ? 1 : Math.Clamp(prompt.Lines.Length, 1, 5);
+            int extra = (lines - 1) * prompt.Font.Height;
+            var capsuleSize = new Size(Px(coach ? 172 : 240), Px(coach ? 27 : 36) + extra);
             capsule.Fill = viewState.VoiceOn ? VoiceFill : CapsuleFill;
             capsule.Size = capsuleSize;
             UpdateFocusRing();
@@ -249,11 +252,11 @@ sealed partial class Realtime
                     composerTips.SetToolTip(b, b.Text);
                 }
             }
-            prompt.Font = coach ? coachFont : editorFont;
             prompt.BackColor = capsule.Fill;
             int leading = Px(coach ? 10 : 14);
-            prompt.SetBounds(leading, (capsuleSize.Height - prompt.PreferredHeight) / 2,
-                Math.Max(Px(20), right - leading), prompt.PreferredHeight);
+            int editorHeight = prompt.Font.Height + extra + Px(2);
+            prompt.SetBounds(leading, (capsuleSize.Height - editorHeight) / 2,
+                Math.Max(Px(20), right - leading), editorHeight);
 
             // The hover ×: 16 across, its centre 6 right of and 7 below the capsule's top-left corner.
             dismiss.Text = dismiss.AccessibleName = view.Label("dismiss");

@@ -21,6 +21,10 @@ final class SessionDiagnostics {
         skydive_diagnostics_free(handle)
     }
 
+    static func exitKind(source: String, reason: String? = nil) -> String {
+        (try? call(nil, ["op": "exitKind", "source": source, "reason": reason ?? NSNull()]))?["ok"] as? String ?? "appQuit"
+    }
+
     static var endpoint: URL {
         get throws {
             guard let text = try call(nil, ["op": "endpoint"])["ok"] as? String, let url = URL(string: text) else {
@@ -94,4 +98,7 @@ enum StopCause: String {
     case sessionError = "SessionError"
     case controlError = "ControlError"
     case reviewCancelled = "ReviewCancelled"
+    case displayChanged = "DisplayChanged"
+    case taskFinished = "TaskFinished"
+    case stopButton = "StopButton"
 }

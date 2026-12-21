@@ -16,12 +16,20 @@ internal sealed class LatencyRecorder : IDisposable
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     readonly SessionDiagnostics? diagnostics;
+    readonly TailRtcPeer? rtc;
 
     internal LatencyRecorder(IRealtimePeer peer, bool synthetic, ISessionHost host, SessionDiagnostics diagnostics)
         : this(synthetic, Stopwatch.GetTimestamp(), false, null)
     {
         this.diagnostics = diagnostics;
         peer.KeyFrameRequested += Metrics.Keyframe;
+        if (peer is TailRtcPeer rtc)
+        {
+            this.rtc = rtc;
+            rtc.VideoStats += Metrics.ReceiveStats;
+            rtc.VideoWritten += Metrics.Written;
+            rtc.VideoRejected += Metrics.Rejected;
+        }
         if (!synthetic) display = host.OpenLatencyDisplay();
         timer = host.CreateTimer(1000, () => Sample(false));
         timer.Start();
@@ -79,6 +87,7 @@ internal sealed class LatencyRecorder : IDisposable
     }
 
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> skipped = new();
+    internal void VoiceStartup(string stage, double fromStartMs) => Record("voiceStartup", new { stage, fromStartMs });
     internal void FrameSkipped(string reason) => skipped.AddOrUpdate(reason, 1, static (_, count) => count + 1);
 
     string? pausedBy;
@@ -119,7 +128,8 @@ internal sealed class LatencyRecorder : IDisposable
 
     void Sample(bool final)
     {
-        var sample = Metrics.Snapshot(Stopwatch.GetTimestamp());
+        var sample = Metrics.Snapshot(Stopwatch.GetTimestamp(), rtc?.PeakVideoQueue ?? 0, rtc?.DroppedVideos ?? 0);
+        if (final) rtc?.ResetAdmission();
         if (!skipped.IsEmpty)
         {
             var counts = new Dictionary<string, int>();

@@ -110,9 +110,13 @@ final class SessionController {
         promptAccount = account
     }
 
-    func preserveSession() {
+    var lastExitKind = "appQuit"
+
+    func preserveSession(exitKind: String? = nil) {
         guard view.rememberPrompts, history.localSnapshot != nil else { return }
-        view.save(history.makeContinuation(accountID: promptAccount, target: target))
+        guard let saved = history.makeContinuation(accountID: promptAccount, target: target, exitKind: exitKind) else { return }
+        view.save(saved)
+        view.updateTasks(view.tasks, previous: saved.tasks)
     }
 
     func openHistory(sessionID: String, selected: RealtimeHistory.Continuation?) throws {
@@ -161,13 +165,45 @@ final class SessionController {
         beginRealtime(prompt: ticket, voice: false)
     }
 
+    private var preparedVoice: SkydiveRealtimePeer?
+    private var preparedAt = ContinuousClock.now
+
+    func prepareVoice() {
+        guard !hasLiveSession, preparedVoice == nil, Self.microphoneStatus == .authorized else { return }
+        let candidate = SkydiveRealtimePeer(signaling: signaling)
+        do { try candidate.prepareOffer(sendAudio: true) }
+        catch { candidate.close(); return }
+        preparedVoice = candidate
+        preparedAt = .now
+        Task { [weak self, weak candidate] in
+            do { try await Task.sleep(for: .seconds(8)) } catch { return }
+            guard let self, let candidate, self.preparedVoice === candidate else { return }
+            self.discardVoice()
+        }
+    }
+
+    func discardVoice() {
+        preparedVoice?.close()
+        preparedVoice = nil
+    }
+
+    private func takeVoice() -> SkydiveRealtimePeer? {
+        guard let candidate = preparedVoice, candidate.canReuse, preparedAt.duration(to: .now) < .seconds(8) else {
+            discardVoice()
+            return nil
+        }
+        preparedVoice = nil
+        return candidate
+    }
+
     func toggleVoice() {
         if view.voiceOn || view.voiceStarting {
             disconnect()
             expand()
         } else if activeRun == nil, !view.working, checkPermissions() {
+            let prepared = takeVoice()
             disconnect()
-            beginRealtime(prompt: nil, voice: true)
+            beginRealtime(prompt: nil, voice: true, prepared: prepared)
         }
     }
 
@@ -207,10 +243,22 @@ final class SessionController {
         self.peer = peer
     }
 
-    private func beginRealtime(prompt: RealtimeHistory.Drafts.Ticket?, voice: Bool) {
+    private func beginRealtime(prompt: RealtimeHistory.Drafts.Ticket?, voice: Bool, prepared: SkydiveRealtimePeer? = nil) {
+        discardVoice()
         do { try dispatch("start", ["voice": voice]) }
-        catch { finish(error.localizedDescription); return }
-        let peer = SkydiveRealtimePeer(signaling: signaling)
+        catch { prepared?.close(); finish(error.localizedDescription); return }
+        let peer = prepared ?? SkydiveRealtimePeer(signaling: signaling)
+        peer.onVoiceBuffered = { [weak self, weak peer] in
+            guard let self, let peer, self.peer === peer else { return }
+            self.view.markVoiceBuffered()
+        }
+        if voice && CommandLine.arguments.contains("--latency-metrics") {
+            let start = DispatchTime.now().uptimeNanoseconds
+            peer.voiceTiming = { stage in
+                let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+                print("metric voiceStartup \(stage) \(elapsed)")
+            }
+        }
         let selected = view.canResume && view.resumeNext ? view.savedSession : nil
         let generation = drafts.generation
         view.resumeNext = false
@@ -227,14 +275,19 @@ final class SessionController {
                     }
                 }
                 try Task.checkCancellation()
+                let requiresLogin = signaling.usesChatGPTSession
+                async let login: ChatGPTSession? = requiresLogin ? ChatGPTSession.read() : nil
+                if prepared != nil { peer.voiceTiming?("reuse") }
+                else if voice || requiresLogin { try peer.prepareOffer(sendAudio: voice) }
                 let credentials: ChatGPTSession?
-                do { credentials = signaling.usesChatGPTSession ? try await ChatGPTSession.read() : nil }
+                do { credentials = try await login }
                 catch {
                     guard self.peer === peer, !Task.isCancelled else { return }
                     bindAccount(nil)
                     throw error
                 }
                 try Task.checkCancellation()
+                peer.voiceTiming?("login")
                 bindAccount(credentials?.accountID)
                 @MainActor func checkHistory() throws {
                     if let prompt, !self.drafts.isValid(prompt) {
@@ -247,16 +300,21 @@ final class SessionController {
                 try checkHistory()
                 let resume = try selected?.sessionFields(accountID: promptAccount, target: self.target) ?? [:]
                 try await peer.connect(credentials: credentials, sendVideo: true, sendAudio: voice,
-                                       microphoneEnabled: application.control.microphone != 0,
+                                       microphoneEnabled: application.control.microphone != 0, bufferInput: voice,
                                        reasoning: view.reasoning, ink: view.offerInk, telemetry: view.frameTelemetry, resume: resume) { _ in }
                 try Task.checkCancellation()
                 guard self.peer === peer, let sessionID = peer.sessionID else { return }
                 try checkHistory()
                 try openHistory(sessionID: sessionID, selected: selected)
                 let capture = attachCapture(to: peer, multiDisplay: view.multiDisplay)
+                if voice {
+                    try peer.deliverVoiceStart { try self.handle($0, expectedSessionID: sessionID) }
+                    guard self.peer === peer else { return }
+                }
                 let cursorID = try overlays.cursorID(for: view.captureOptions)
                 try await capture.start(cursorID: cursorID)
                 _ = try await capture.waitForFrame()
+                peer.voiceTiming?("frame")
                 try Task.checkCancellation()
                 guard self.peer === peer else { return }
                 try checkHistory()
@@ -306,6 +364,7 @@ final class SessionController {
         if op == "start" {
             diagnostics = SessionDiagnostics()
             sessionPrompts = []
+            lastExitKind = "appQuit"
         }
         let state = try application.dispatch(op, fields)
         guard !state.ignored else { return state }
@@ -331,6 +390,7 @@ final class SessionController {
             stop["reconnectVoice"] = serverFailure.reconnectVoice
         }
         diagnostics.record("stop", stop)
+        lastExitKind = SessionDiagnostics.exitKind(source: cause.rawValue, reason: reason)
         let abnormal = diagnostics.outcome(message)
         disconnect()
         view.notice = abnormal ?? message
@@ -363,6 +423,7 @@ final class SessionController {
     }
 
     func disconnect() {
+        discardVoice()
         view.setMicrophoneEnabled(false)
         if drafts.disconnect() { view.task = "" }
         runner.stopInput()
@@ -383,11 +444,11 @@ final class SessionController {
         }
         peer = nil
         runner.startSession()
-        preserveSession()
+        preserveSession(exitKind: lastExitKind)
         history.close()
         history = RealtimeHistory(application: application)
         _ = try? dispatch("disconnect")
-        view.updateTasks([], previous: [])
+        view.updateTasks([], previous: view.savedSession?.tasks ?? [])
         runner.reset()
         view.setActivity(nil)
         view.setPreview(nil)

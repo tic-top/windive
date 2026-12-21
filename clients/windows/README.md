@@ -1,5 +1,9 @@
 # OpenSkydive Windows
 
+## 启动和任务编辑
+
+引导页可选 Ctrl+Space、Ctrl+Shift+Space 或 Ctrl+Alt+Space。沿用现有默认 Ctrl+Alt+Space。若新组合注册失败，原快捷键继续生效。停止键 Ctrl+Shift+. 不可用时可从通知区菜单停止。任务框支持 Shift+Enter 换行、Enter 发送及 Ctrl+Enter 发送后在任务完成时重新打开输入框。
+
 ## 安装与更新
 
 统一 RTC 预览版用便携 ZIP，不覆盖稳定安装。请在 Windows 的「设置 → 系统 → 系统信息」确认系统类型：Intel 和 AMD 的 x64 系统用 `Windive-RTC-win-x64.zip`，骁龙等 ARM64 系统优先用 `Windive-RTC-win-arm64.zip`（若该版本提供）。解压到空目录，运行 `OpenSkydive.exe`，不要在不同架构或版本的包之间混用 DLL 或程序。
@@ -48,9 +52,10 @@ NMAKE 分别缓存视频程序和探针的 C++ 主体，各编译一次，再链
 
 | 指标 | 含义 |
 |---|---|
-| RTT / Jitter / Loss | 统一 RTC 进程未提供这三项，保留空值。 |
+| RTT / Jitter / Loss | 视频 RTCP 接收报告。等待首份报告时为 waiting，超过 10 秒没有新序号为 stale。未取得有效统计时留空。 |
 | PLI/FIR | 会话内请求视频关键帧的反馈次数。持续增加时结合丢包与解码情况排查。 |
-| Encode / Cap→send | 采样周期内的均值。前者从 Media Foundation 提交到编码输出，后者从采集时间戳到本机提交视频完成，包含编码。不可相加。 |
+| Encode / Cap→queue | 从 Media Foundation 提交到编码输出，以及采集到本机视频入队的区间均值。后者包含编码。 |
+| Cap→pipe / Pipe write | 采集至开始写入 RTC 管道、写入管道本身的区间均值。写入完成不能说明接收端已经显示。 |
 | Text ACK / Next act | 最后一次发文字到匹配的输入确认、到下一批 ready 动作。命令没有提示词 ID，连续发消息时无法判断具体对应哪条。包含网络与服务端时间，不能分离纯推理耗时。 |
 | Frame age | 命令批到达客户端时首个 ready 动作引用的画面已经过去多久。 |
 | Queue / Execute / Wait | 最近成功动作进入客户端队列到开始执行、执行本身、执行后到回执前的耗时。排队可能包含人工确认，最后一项可能包含等待新帧。 |

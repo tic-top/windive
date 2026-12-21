@@ -49,6 +49,10 @@ sealed class SessionDiagnostics : IDisposable
 
     internal static Uri Endpoint => new(Invoke(IntPtr.Zero, new JsonObject { ["op"] = "endpoint" }.ToJsonString())["ok"]!.GetValue<string>());
 
+    internal static string ExitKind(string source, string? reason = null) =>
+        Invoke(IntPtr.Zero, new JsonObject { ["op"] = "exitKind", ["source"] = source, ["reason"] = reason }.ToJsonString())["ok"]?.GetValue<string>()
+        ?? "appQuit";
+
     internal void Record(string kind, object? data = null)
     {
         var line = JsonSerializer.Serialize(new { kind, elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds, data = data ?? new { } }, Json);

@@ -174,6 +174,7 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
         controller.refreshPermissions()
         if setup.step != .complete { showSetup(); return }
         controller.expand()
+        controller.prepareVoice()
     }
 
     private func showSetup() {
@@ -241,7 +242,9 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
                                      voiceOn: state.voiceOn, expandedVisible: window?.isVisible == true && !state.compact) {
         case .show: showPanel()
         case .collapse: controller.setCompact(true)
-        case .hide: window?.orderOut(nil)
+        case .hide:
+            controller.discardVoice()
+            window?.orderOut(nil)
         case .disconnectAndHide: stopAndHide()
         }
     }
@@ -275,6 +278,7 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
         if state.voiceOn || state.working {
             controller.setCompact(true)
         } else if !state.voiceStarting, !state.needsPermissions, state.notice == nil {
+            controller.discardVoice()
             window.orderOut(nil)
         }
     }
@@ -282,7 +286,9 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
     private func dismissComposer(_ action: UICore.Dismiss) {
         switch action {
         case .collapse: controller.setCompact(true)
-        case .hide: window?.orderOut(nil)
+        case .hide:
+            controller.discardVoice()
+            window?.orderOut(nil)
         }
     }
 

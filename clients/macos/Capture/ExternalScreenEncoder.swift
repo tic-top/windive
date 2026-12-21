@@ -440,8 +440,7 @@ final class ExternalScreenEncoder {
     }
 
     static func targetBitrate(pixels: Int, fps: Double, scale: Double) -> Int {
-        let base = Double(max(500_000, pixels * 4))
-        return max(1, Int((base * max(60, fps) / 60 * scale).rounded()))
+        Int(skydive_target_bitrate(Int64(pixels), fps, scale))
     }
 
     private func closeSession() {

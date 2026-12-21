@@ -79,7 +79,7 @@ struct Composer: View {
     private var view: UICore.ComposerView {
         UICore.composer(voiceCoach: state.voiceCoach, voiceStarting: state.voiceStarting, voiceOn: state.voiceOn,
                         working: state.working, suppressCommands: state.suppressCommands, hasInput: hasInput,
-                        activityLabel: state.activityLabel, previewLabel: state.previewLabel)
+                        activityLabel: state.activityLabel, previewLabel: state.previewLabel, voiceBuffered: state.voiceBuffered)
     }
 
     var body: some View {

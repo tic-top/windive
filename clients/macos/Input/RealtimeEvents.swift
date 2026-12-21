@@ -3,7 +3,7 @@ import Foundation
 import SkydiveCore
 
 struct RealtimeEventBuffer {
-    private var events: [[String: Any]] = []
+    private var events: [(value: [String: Any], bytes: Int)] = []
     private var byteCount = 0
 
     mutating func append(_ event: [String: Any], bytes: Int) throws {
@@ -11,12 +11,19 @@ struct RealtimeEventBuffer {
             throw OpenSkydiveError.message("采屏就绪前收到过多会话事件，已断开。")
         }
         byteCount += bytes
-        events.append(event)
+        events.append((event, bytes))
+    }
+
+    mutating func takeCreation(expectedSessionID: String) throws -> [String: Any]? {
+        guard let first = events.first,
+              case .created = try ApplicationCore.handshake(first.value, expectedSessionID: expectedSessionID) else { return nil }
+        byteCount -= first.bytes
+        return events.removeFirst().value
     }
 
     mutating func drain() -> [[String: Any]] {
         defer { self = Self() }
-        return events
+        return events.map(\.value)
     }
 }
 

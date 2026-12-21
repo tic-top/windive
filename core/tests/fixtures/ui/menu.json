@@ -5,7 +5,7 @@
   {"request": {"op": "menu"},
    "expect": {"ok": {"canResume": false, "items": [{"kind": "button", "id": "settings", "title": "Settings…"}]}}},
   {"request": {"op": "menu", "rememberPrompts": true, "resumeNext": true,
-     "saved": {"canResumeRemotely": true, "hasTaskNotes": true, "historyItemCount": 3},
+     "saved": {"canResumeRemotely": true, "hasTaskNotes": true, "historyItemCount": 3, "exitKind": "appQuit"},
      "totals": {"input": 1200, "output": 34},
      "canvases": [{"title": "Plan", "open": true, "retained": false},
                   {"title": {"$text": ["ab", 40]}, "open": false, "retained": true}],
@@ -39,7 +39,28 @@
    "expect": {"ok": {"canResume": false, "items": [{"id": "settings"}]}}},
   {"request": {"op": "menu", "rememberPrompts": true,
      "saved": {"canResumeRemotely": false, "hasTaskNotes": false, "historyItemCount": 0}},
-   "expect": {"ok": {"canResume": false, "items": [{"id": "clearPrompts"}, {"id": "settings"}]}}},
+   "expect": {"ok": {"canResume": false, "items": [
+     {"kind": "text", "title": "No recent tasks to review"},
+     {"id": "clearPrompts"}, {"id": "settings"}]}}},
+  {"request": {"op": "menu", "rememberPrompts": true, "resumeNext": false,
+     "saved": {"canResumeRemotely": true, "hasTaskNotes": true, "historyItemCount": 1}},
+   "expect": {"ok": {"canResume": true, "items": [
+     {"kind": "toggle", "id": "resumeNext", "on": false},
+     {"kind": "text", "title": "Resuming can share 1 session history items"},
+     {"kind": "button", "id": "clearPrompts"}, {"kind": "button", "id": "settings"}]}}},
+  {"request": {"op": "menu", "rememberPrompts": true, "resumeNext": false,
+     "saved": {"canResumeRemotely": true, "hasTaskNotes": true, "historyItemCount": 1, "exitKind": "appQuit"}},
+   "expect": {"ok": {"canResume": true, "items": [
+     {"kind": "toggle", "id": "resumeNext", "on": false},
+     {"kind": "text", "title": "Resuming can share 1 session history items"},
+     {"kind": "button", "id": "clearPrompts"}, {"kind": "button", "id": "settings"}]}}},
+  {"request": {"op": "menu", "rememberPrompts": true, "resumeNext": false,
+     "saved": {"canResumeRemotely": true, "hasTaskNotes": true, "historyItemCount": 1, "exitKind": "unexpectedExit"}},
+   "expect": {"ok": {"canResume": true, "items": [
+     {"kind": "toggle", "id": "resumeNext", "on": false},
+     {"kind": "text", "title": "Last session ended unexpectedly · resume only if you choose"},
+     {"kind": "text", "title": "Resuming can share 1 session history items"},
+     {"kind": "button", "id": "clearPrompts"}, {"kind": "button", "id": "settings"}]}}},
   {"request": {"op": "menu", "canvases": [{"open": true}]}, "expect": {"error": "badRequest"}}
  ]
 }

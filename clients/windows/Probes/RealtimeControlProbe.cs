@@ -4,6 +4,31 @@ sealed partial class Realtime
 {
     static void RunControlProbe()
     {
+        var shared = new Rectangle(-1920, 0, 1920, 1080);
+        var clipped = new Rectangle(-100, 0, 100, 100);
+        if (!RealtimePointer.WheelTarget(2, 1, 2, 2, 0) || !RealtimePointer.WheelTarget(0, 1, 1, 1, 0) ||
+            RealtimePointer.WheelTarget(0, 1, 2, 2, 0) || RealtimePointer.WheelTarget(1, 1, 1, 2, 0) ||
+            RealtimePointer.WheelTarget(2, 1, 1, 1, 2) || RealtimePointer.WheelTarget(3, 1, 1, 1, 0) ||
+            !RealtimePointer.DragTarget(shared, clipped, new(-1, 0), 7, 7) ||
+            RealtimePointer.DragTarget(shared, shared, new(0, 0), 7, 0) ||
+            RealtimePointer.DragTarget(shared, clipped, new(-101, 0), 7, 7) ||
+            RealtimePointer.DragTarget(shared, clipped, new(-1, 0), 7, 9))
+            throw new InvalidDataException("Window routing or drag boundary mismatch");
+        using (var keys = Desktop.HeldInput.Recording(_ => { }))
+        {
+            keys.TryApply(JsonSerializer.SerializeToElement(new { type = "hold", keys = new[] { "ctrl" } }));
+            RealtimePointer.ReservedOpen = (3, 32);
+            try
+            {
+                foreach (var chord in new[] { new[] { "shift", "." }, new[] { "alt", "space" } })
+                {
+                    try { RealtimePointer.CheckShortcut(JsonSerializer.SerializeToElement(new { keys = chord }), keys); }
+                    catch (InvalidDataException error) when (error.Message.Contains("reserved")) { continue; }
+                    throw new InvalidDataException("Reserved shortcut was accepted");
+                }
+            }
+            finally { RealtimePointer.ReservedOpen = null; }
+        }
         ProbeComposerWindow();
         ProbeVoiceMeterControls();
         ProbeVoiceRecovery();
@@ -165,6 +190,38 @@ sealed partial class Realtime
             if (!window.dismiss.Visible || mark.GetBrightness() > 0.5f || face.GetBrightness() < 0.85f)
                 throw new InvalidDataException($"{state}: hover × not painted, cross {mark}, face {face}");
         }
+        int originalHeight = window.capsule.Height;
+        window.prompt.Text = "First";
+        window.prompt.SelectionStart = window.prompt.TextLength;
+        if (!window.prompt.EditKey(Keys.Shift | Keys.Enter) || window.prompt.Text != "First" + Environment.NewLine ||
+            window.capsule.Height <= originalHeight || window.controller.Running)
+            throw new InvalidDataException("Newline must expand the editor without submitting");
+        window.prompt.Clear();
+        var intents = new List<bool>();
+        using (var editor = new PromptEditor())
+        {
+            editor.SubmitRequested += intents.Add;
+            if (!editor.EditKey(Keys.Control | Keys.Enter) || !editor.EditKey(Keys.Enter) || !intents.SequenceEqual([true, false]))
+                throw new InvalidDataException("Editor completion intent mismatch");
+        }
+        if (window.capsule.Height != originalHeight) throw new InvalidDataException("Editor did not shrink");
+        window.reopenOnCompletion = true;
+        window.OnTaskEnded(false);
+        if (window.Visible || window.reopenOnCompletion) throw new InvalidDataException("Interrupted task reopened");
+        window.reopenOnCompletion = true;
+        window.OnTaskEnded(true);
+        if (!window.Visible || window.reopenOnCompletion) throw new InvalidDataException("Completed task did not reopen once");
+        window.Hide();
+        window.stopRegistered = false;
+        window.openRegistered = false;
+        window.UpdateShortcutLabels();
+        if (window.ActiveShortcut != null || !window.stopItem!.Text!.Contains("unavailable"))
+            throw new InvalidDataException("Unavailable shortcut still advertised");
+        window.openChoice = 1;
+        window.openRegistered = window.stopRegistered = true;
+        window.UpdateShortcutLabels();
+        if (window.ActiveShortcut != "Ctrl+Shift+Space" || !((ToolStripMenuItem)window.shortcutMenu!.DropDownItems[1]).Checked)
+            throw new InvalidDataException("Open shortcut selection mismatch");
         window.Location = new Point(20, 50);
         window.prompt.Text = "Synthetic draft";
         // Dragged from the capsule's background, keeping the grab offset.
@@ -413,7 +470,9 @@ sealed partial class Realtime
         using (var setup = new SetupState(null))
         {
             Check(setup.View.Step == "welcome" && setup.View.Heading == "Welcome to Skydive", "Setup did not open on welcome");
-            using var window = new SkydiveSetup(setup);
+            string[] labels = OpenShortcuts.Reverse().Select(key => key.Label).ToArray();
+            Check(labels.SequenceEqual(["Ctrl+Space", "Ctrl+Shift+Space", "Ctrl+Alt+Space"]), "Windows launcher shortcuts");
+            using var window = new SkydiveSetup(setup, () => labels[2], labels, _ => { });
             _ = window.Handle;
             Check(window.Text == "Set Up Skydive", "Setup title");
             Check(window.Icon == AppIcons.Window, "Setup icon");
@@ -421,6 +480,8 @@ sealed partial class Realtime
             setup.StepChanged += () => changes++;
             Check(setup.Send("continue") && setup.View.Step == "shortcut" && setup.View.Keys == "Ctrl Alt Space" &&
                 setup.View.Heading == "Press Ctrl+Alt+Space to open Skydive" && changes == 1, "Windows setup shows the open shortcut");
+            Check(window.Controls.Cast<Control>().SelectMany(Descendants).OfType<Button>()
+                .Select(button => button.Text).Where(labels.Contains).SequenceEqual(labels), "Setup shortcut choices");
             Check(setup.Send("continue") && setup.View.Step == "account" && changes == 2 &&
                 setup.View.Actions.Select(action => action.Id).SequenceEqual(["checkAgain", "openChatGPT"]), "Setup checks login");
             Check(setup.Send("accountReady") && setup.View.Step == "microphone" && setup.View.VoiceCoach && setup.View.Back &&
@@ -593,7 +654,7 @@ sealed partial class Realtime
                 "Settings window rows");
         }
         Settings.Set("rememberPrompts", true);
-        Check(controls.BuildMenu() && MenuTitles(controls.menu.Items).SequenceEqual(["Clear prompts and session history", "Settings…", "Latency monitor (next session)"]),
+        Check(controls.BuildMenu() && MenuTitles(controls.menu.Items).SequenceEqual(["No recent tasks to review", "Clear prompts and session history", "Settings…", "Latency monitor (next session)"]),
             "Menu with remembered prompts");
         Settings.Set("rememberPrompts", false);
         Check(UICore.Failure("missingBatch") == "缺少中间的操作批次，已停止执行。" && UICore.Closed("expired") == "Skydive session expired.",

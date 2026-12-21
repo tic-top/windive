@@ -1,6 +1,7 @@
 using System.Drawing.Drawing2D;
 using System.Text.Json;
 using System.Windows.Forms;
+using System.Runtime.InteropServices;
 
 sealed partial class RealtimePointer
 {
@@ -15,10 +16,74 @@ sealed partial class RealtimePointer
     RealtimePointer(PointerDisplay display, Desktop.HeldInput held, bool showModel)
         : this(display, new WindowsHost(display, held, showModel)) { }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct ThreadWindows
+    {
+        public uint Size, Flags;
+        public nint Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public int Left, Top, Right, Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    static extern bool GetGUIThreadInfo(uint thread, ref ThreadWindows info);
+    [DllImport("user32.dll")]
+    static extern bool GetClipCursor(out ClipBounds bounds);
+    [StructLayout(LayoutKind.Sequential)]
+    struct ClipBounds
+    {
+        public int Left, Top, Right, Bottom;
+    }
+    [DllImport("user32.dll")]
+    static extern nint WindowFromPoint(Point point);
+    [DllImport("user32.dll")]
+    static extern nint GetAncestor(nint window, uint flags);
+    [DllImport("user32.dll")]
+    static extern nint GetForegroundWindow();
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    static extern bool WheelRouting(uint action, uint parameter, out uint value, uint update);
+
+    internal static bool WheelTarget(uint mode, nint hovered, nint foreground, nint focused, nint captured) =>
+        hovered != 0 && captured == 0 && (mode == 2 || mode <= 1 && hovered == foreground && hovered == focused);
+
+    internal static bool DragTarget(Rectangle shared, Rectangle clip, Point point, nint original, nint capture) =>
+        shared.Contains(point) && clip.Contains(point) && original != 0 && (capture == 0 || capture == original);
+
+    internal static (uint Modifiers, uint Key)? ReservedOpen { get; set; }
+
+    internal static void CheckShortcut(JsonElement action, Desktop.HeldInput held)
+    {
+        JsonElement[] chords = action.TryGetProperty("chords", out var list)
+            ? list.EnumerateArray().ToArray() : [action.GetProperty("keys")];
+        foreach (var chord in chords)
+        {
+            var keys = chord.EnumerateArray().Select(item => Desktop.Key(item.GetString())).ToArray();
+            bool Down(ushort key) => keys.Contains(key) || held.HasKey(key);
+            uint modifiers = (Down(17) ? 2u : 0) | (Down(18) ? 1u : 0) | (Down(16) ? 4u : 0) | (Down(91) ? 8u : 0);
+            if (modifiers == 6 && Down(190) || ReservedOpen is { } open && modifiers == open.Modifiers && Down((ushort)open.Key))
+                throw new InvalidDataException("Shortcut reserved for user control");
+        }
+    }
+
+    static nint Root(nint window) => window == 0 ? 0 : GetAncestor(window, 2);
+
+    static ThreadWindows ForegroundWindows()
+    {
+        var info = new ThreadWindows { Size = (uint)Marshal.SizeOf<ThreadWindows>() };
+        if (!GetGUIThreadInfo(0, ref info)) throw new InvalidDataException("Cannot confirm the active window");
+        return info;
+    }
+
+    static Rectangle CursorBounds()
+    {
+        if (!GetClipCursor(out var rect)) throw new InvalidDataException("Cannot confirm pointer limits");
+        return Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+    }
+
     sealed class WindowsHost(PointerDisplay display, Desktop.HeldInput held, bool showModel) : IHost
     {
         readonly int thread = Environment.CurrentManagedThreadId;
         Arrow? modelPanel, userPanel;
+        nint dragOrigin;
 
         void CheckThread()
         {
@@ -66,12 +131,39 @@ sealed partial class RealtimePointer
         public void Move(Point expected, Point target, bool handover)
         {
             CheckThread();
+            var clip = CursorBounds();
+            if (!clip.Contains(target)) throw new InvalidDataException("Windows has restricted the pointer to another area");
+            if (Dragging)
+            {
+                var windows = ForegroundWindows();
+                var capture = windows.Capture == 0 ? 0 : Root(windows.Capture);
+                if (windows.Capture != 0 && capture == 0 || !DragTarget(display.Bounds, clip, target, dragOrigin, capture))
+                    throw new InvalidDataException("The drag left the shared display or another window captured the pointer");
+            }
             Desktop.MovePointer(display, expected, target, handover);
         }
 
         public void Perform(JsonElement action)
         {
             CheckThread();
+            string? kind = action.GetProperty("type").GetString();
+            if (kind is "hold" or "keypress") CheckShortcut(action, held);
+            if (kind is "scroll" or "drag")
+            {
+                Point point = Position;
+                if (!display.Bounds.Contains(point) || !CursorBounds().Contains(point))
+                    throw new InvalidDataException("Move the pointer onto the shared display first");
+                nint hovered = Root(WindowFromPoint(point));
+                var windows = ForegroundWindows();
+                if (hovered == 0 || windows.Capture != 0)
+                    throw new InvalidDataException("Cannot confirm the pointer target");
+                if (kind == "scroll" && (!WheelRouting(0x201C, 0, out var mode, 0) ||
+                    !WheelTarget(mode, hovered, GetForegroundWindow(), Root(windows.Focus), windows.Capture)))
+                    throw new InvalidDataException("Focus the window under the pointer before scrolling");
+                if (point != Position || Root(WindowFromPoint(point)) != hovered)
+                    throw new OperationCanceledException("Pointer target changed");
+                if (kind == "drag") dragOrigin = hovered;
+            }
             if (!held.TryApply(action)) Desktop.PerformAtPointer(action, display);
         }
 
@@ -79,6 +171,7 @@ sealed partial class RealtimePointer
         {
             CheckThread();
             held.Dispose();
+            dragOrigin = 0;
         }
 
         public void Present(Point? model, Point? user, double degrees)

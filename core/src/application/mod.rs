@@ -116,6 +116,7 @@ struct Transition {
     finish_task: bool,
     safety_failure: Option<&'static str>,
     server_failure: Option<Value>,
+    exit_kind: Option<&'static str>,
 }
 
 impl Application {
@@ -133,7 +134,7 @@ impl Application {
             "voiceStarting": self.voice == Voice::Starting, "suppressCommands": self.voice == Voice::Paused,
             "info": self.info.state(), "reply": transition.reply, "effects": transition.effects,
             "ignored": transition.ignored, "action": null, "returnPointer": false,
-            "releaseTarget": false, "waitForChange": false,
+            "releaseTarget": false, "waitForChange": false, "exitKind": transition.exit_kind,
         });
         if let Some(active) = self.active
             && let Value::Object(policy) = json!(active)
@@ -188,6 +189,9 @@ impl Application {
                         self.connection == Connection::Ready && self.voice == Voice::Listening,
                     ));
                 }
+                let source = if matches!(kind, Event::Failure) { "ServerFailure" } else { "SessionClosed" };
+                transition.exit_kind =
+                    Some(crate::diagnostics::session_exit_kind(source, event.get("reason").and_then(Value::as_str)));
                 self.close();
                 transition.effects.push(Preserve);
                 Some(if matches!(kind, Event::Failure) { Failure } else { Closed })

@@ -148,6 +148,13 @@ extension RealtimeProbe {
     private static func checkEvents() throws {
         let failure = OpenSkydiveError.message("Realtime event sequencing regression")
         var buffer = RealtimeEventBuffer()
+        try buffer.append(["type": "session.created", "session": ["id": "voice"]], bytes: 64)
+        try buffer.append(["type": "memory.update"], bytes: 128)
+        guard try buffer.takeCreation(expectedSessionID: "old") == nil,
+              try buffer.takeCreation(expectedSessionID: "voice") != nil,
+              try buffer.takeCreation(expectedSessionID: "voice") == nil else { throw failure }
+        try buffer.append([:], bytes: 2_097_152 - 128)
+        guard buffer.drain().first?["type"] as? String == "memory.update" else { throw failure }
         try buffer.append(["type": "session.created"], bytes: 64)
         try buffer.append(["type": "memory.update"], bytes: 128)
         guard (try? buffer.append([:], bytes: 2_097_152)) == nil,

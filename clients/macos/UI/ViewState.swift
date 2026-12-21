@@ -49,6 +49,7 @@ final class ViewState: ObservableObject {
     @Published private(set) var working = false
     @Published private(set) var voiceOn = false
     @Published private(set) var voiceStarting = false
+    @Published private(set) var voiceBuffered = false
     @Published private(set) var microphoneEnabled = false
     @Published private(set) var voiceLevel = 0.0
     @Published private(set) var compact = false
@@ -66,6 +67,7 @@ final class ViewState: ObservableObject {
     func updateStatus(working: Bool, voiceOn: Bool, voiceStarting: Bool, suppressCommands: Bool) {
         if self.working != working { self.working = working }
         if self.voiceOn != voiceOn { self.voiceOn = voiceOn }
+        if !voiceStarting && voiceBuffered { voiceBuffered = false }
         if self.voiceStarting != voiceStarting { self.voiceStarting = voiceStarting }
         if self.suppressCommands != suppressCommands { self.suppressCommands = suppressCommands }
     }
@@ -114,7 +116,14 @@ final class ViewState: ObservableObject {
     func setPreview(_ label: String?) { previewLabel = label }
     func setMicrophoneEnabled(_ enabled: Bool) {
         if microphoneEnabled != enabled { microphoneEnabled = enabled }
-        if !enabled { setVoiceLevel(0) }
+        if !enabled {
+            if voiceBuffered { voiceBuffered = false }
+            setVoiceLevel(0)
+        }
+    }
+
+    func markVoiceBuffered() {
+        if voiceStarting { voiceBuffered = true }
     }
 
     func setVoiceLevel(_ level: Double) {

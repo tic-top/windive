@@ -98,7 +98,9 @@ pub const COPY: &[(&str, &str)] = &[
     // Composer menu (Composer.swift contextMenu).
     ("menu.resumeCheckpoint", "Resume checkpoint on next task"),
     ("menu.resumeNotes", "Show previous task notes on next task"),
+    ("menu.resumeUnexpected", "Last session ended unexpectedly · resume only if you choose"),
     ("menu.resumeShares", "Resuming can share {count} session history items"),
+    ("menu.noRecentTasks", "No recent tasks to review"),
     ("menu.frameTokens", "Frame tokens · {input} in · {output} out"),
     ("menu.canvases", "Canvases"),
     ("menu.canvas.retained", "{title} · In memory"),
@@ -213,6 +215,7 @@ pub const COPY: &[(&str, &str)] = &[
     // Windows only: controls and states the macOS client has no counterpart for.
     ("windows.consent", "{host} will see and control the selected screen."),
     ("windows.consent.resume", "Starting sends the previous checkpoint to {host}."),
+    ("windows.consent.unexpected", "Last session ended unexpectedly. Starting sends the previous checkpoint only if you chose Resume."),
     ("windows.display", "Display {number} · {width}×{height}"),
     ("windows.display.primary", "Display {number} · {width}×{height} · Primary"),
     ("windows.voicePaused", "Stopped · Still connected with the microphone off · Click ▶ to resume voice control"),

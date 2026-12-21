@@ -17,7 +17,37 @@ sealed partial class Realtime
     readonly Button resumeVoice = new ComposerButton("resume") { Text = UICore.Text("composer.resumeVoice"), Visible = false };
     readonly Control spacer = new() { Visible = false };
     readonly Button stop = new ComposerButton("stop") { Text = UICore.Text("composer.stop"), Visible = false };
-    readonly TextBox prompt = new() { Dock = DockStyle.Fill, MaxLength = 16384 };
+    sealed class PromptEditor : TextBox
+    {
+        bool composing;
+        internal event Action<bool>? SubmitRequested;
+
+        protected override void WndProc(ref Message message)
+        {
+            if (message.Msg == 0x010D) composing = true;
+            if (message.Msg is 0x010E or 0x0008) composing = false;
+            base.WndProc(ref message);
+        }
+
+        internal bool EditKey(Keys keys)
+        {
+            if (composing || ReadOnly || !Enabled) return false;
+            if (keys == (Keys.Shift | Keys.Enter))
+            {
+                if (TextLength - SelectionLength + 2 <= MaxLength) SelectedText = Environment.NewLine;
+                return true;
+            }
+            if (keys != Keys.Enter && keys != (Keys.Control | Keys.Enter)) return false;
+            SubmitRequested?.Invoke(keys != Keys.Enter);
+            return true;
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData) =>
+            EditKey(keyData) || base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    readonly PromptEditor prompt = new() { Dock = DockStyle.Fill, MaxLength = 16384, Multiline = true,
+        WordWrap = true, AcceptsReturn = true, AccessibleDescription = "Enter to send, Shift+Enter for a new line, Ctrl+Enter to reopen on completion" };
     readonly ContextMenuStrip menu = new();
     readonly NotifyIcon tray = new() { Icon = AppIcons.Tray };
     bool voiceCoach, escapeDown, inputMonitored;
@@ -35,6 +65,61 @@ sealed partial class Realtime
     static double? lastEscape;
     static readonly nint StopHotKey = 0x4F53, OpenHotKey = 0x4F4F;
 
+    static readonly (string Label, uint Modifiers, uint Key)[] OpenShortcuts =
+        [("Ctrl+Alt+Space", 3, 0x20), ("Ctrl+Shift+Space", 6, 0x20), ("Ctrl+Space", 2, 0x20)];
+    const string ShortcutPath = @"HKEY_CURRENT_USER\Software\OpenSkydive";
+    int openChoice;
+    bool stopRegistered, openRegistered;
+    ToolStripMenuItem? shortcutMenu;
+    ToolStripItem? stopItem;
+    string? ActiveShortcut => openRegistered ? OpenShortcuts[openChoice].Label : null;
+
+    static int PreferredShortcut()
+    {
+        try
+        {
+            return Microsoft.Win32.Registry.GetValue(ShortcutPath, "OpenShortcut", 0) is int i &&
+                i >= 0 && i < OpenShortcuts.Length ? i : 0;
+        }
+        catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException or IOException) { return 0; }
+    }
+
+    void ChooseShortcut(int choice)
+    {
+        if (openRegistered && choice == openChoice) return;
+        var key = OpenShortcuts[choice];
+        if (!RegisterHotKey(Handle, (int)OpenHotKey + choice, key.Modifiers | 0x4000, key.Key))
+        {
+            tray.ShowBalloonTip(5000, Text, $"{key.Label} is unavailable. Use {ActiveShortcut ?? "Open from the tray"}.", ToolTipIcon.Warning);
+            return;
+        }
+        if (openRegistered && !UnregisterHotKey(Handle, (int)OpenHotKey + openChoice))
+        {
+            UnregisterHotKey(Handle, (int)OpenHotKey + choice);
+            tray.ShowBalloonTip(5000, Text, "Could not change the open shortcut.", ToolTipIcon.Warning);
+            return;
+        }
+        openRegistered = true;
+        openChoice = choice;
+        RealtimePointer.ReservedOpen = (key.Modifiers, key.Key);
+        UpdateShortcutLabels();
+        try { Microsoft.Win32.Registry.SetValue(ShortcutPath, "OpenShortcut", choice); }
+        catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            tray.ShowBalloonTip(5000, Text, "The shortcut changed for this window only.", ToolTipIcon.Warning);
+        }
+    }
+
+    void UpdateShortcutLabels()
+    {
+        if (stopItem == null || shortcutMenu == null) return;
+        stopItem.Text = UICore.Text("status.stop") + (stopRegistered ? " (Ctrl+Shift+.)" : " (shortcut unavailable)");
+        shortcutMenu.Text = ActiveShortcut == null ? "Open shortcut (unavailable)" : $"Open shortcut ({ActiveShortcut})";
+        for (int i = 0; i < OpenShortcuts.Length; i++)
+            ((ToolStripMenuItem)shortcutMenu.DropDownItems[i]).Checked = openRegistered && openChoice == i;
+        setupWindow?.RefreshShortcut();
+    }
+
     bool Live => viewState.Live;
     bool Working => viewState.Working;
 
@@ -44,7 +129,12 @@ sealed partial class Realtime
         resumesCheckpoint = restoring;
         SetComposerStatus(viewState.Consent(restoring), controller.SignalError != null, copy: controller.SignalError != null);
         prompt.Text = controller.InitialTask;
+        controller.TaskEnded += OnTaskEnded;
         AcceptButton = share;
+        prompt.SubmitRequested += reopen =>
+        {
+            if (share.Visible && share.Enabled) Submit(reopen);
+        };
         // macOS `.contextMenu` on the composer.
         ContextMenuStrip = status.ContextMenuStrip = menu;
         menu.Opening += (_, opening) => opening.Cancel = !BuildMenu();
@@ -73,6 +163,7 @@ sealed partial class Realtime
         prompt.GotFocus += FocusChanged;
         prompt.LostFocus += FocusChanged;
         VisibleChanged += FocusChanged;
+        VisibleChanged += (_, _) => { if (!Visible) controller.DiscardVoice(); };
         Resize += FocusChanged;
         Settings.Changed += SettingChanged;
         Disposed += (_, _) => Settings.Changed -= SettingChanged;
@@ -80,7 +171,11 @@ sealed partial class Realtime
         {
             if (setup is { Complete: false }) ShowSetup();
             else if (autoStart) Begin(controller.Voice);
-            else if (!probing) prompt.Focus();
+            else if (!probing)
+            {
+                prompt.Focus();
+                _ = controller.PrepareVoiceAsync();
+            }
         };
         ConfigureTray();
         floatingReady = true;
@@ -112,9 +207,23 @@ sealed partial class Realtime
             (uint)Marshal.SizeOf<Device>());
         RealtimeTrace.Shared?.Note("input_monitor", new { mouseAndKeyboard = inputMonitored, touchpad });
         // MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_OEM_PERIOD. Like macOS, a key taken by another app is not an error.
-        RegisterHotKey(Handle, (int)StopHotKey, 0x2 | 0x4 | 0x4000, 0xBE);
+        stopRegistered = RegisterHotKey(Handle, (int)StopHotKey, 0x2 | 0x4 | 0x4000, 0xBE);
         // MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE.
-        RegisterHotKey(Handle, (int)OpenHotKey, 0x2 | 0x1 | 0x4000, 0x20);
+        openChoice = PreferredShortcut();
+        var shortcut = OpenShortcuts[openChoice];
+        openRegistered = RegisterHotKey(Handle, (int)OpenHotKey + openChoice, shortcut.Modifiers | 0x4000, shortcut.Key);
+        RealtimePointer.ReservedOpen = openRegistered ? (shortcut.Modifiers, shortcut.Key) : null;
+        BeginInvoke(() =>
+        {
+            if (IsDisposed || !tray.Visible) return;
+            UpdateShortcutLabels();
+            if (!stopRegistered || !openRegistered)
+            {
+                var stopWarning = stopRegistered ? "" : "Ctrl+Shift+. unavailable. Use Stop in the tray menu. ";
+                var openWarning = openRegistered ? "" : $"{OpenShortcuts[openChoice].Label} unavailable. Choose another open shortcut in the tray menu.";
+                tray.ShowBalloonTip(6000, UICore.Text("app.name"), stopWarning + openWarning, ToolTipIcon.Warning);
+            }
+        });
     }
 
     /// macOS `shortcutPressed`: on the setup's shortcut step it moves the setup on, otherwise it opens.
@@ -132,8 +241,10 @@ sealed partial class Realtime
             if (desktopHook != 0) UnhookWinEvent(desktopHook);
             desktopHook = 0;
             desktopChanged = null;
-            UnregisterHotKey(Handle, (int)StopHotKey);
-            UnregisterHotKey(Handle, (int)OpenHotKey);
+            if (stopRegistered) UnregisterHotKey(Handle, (int)StopHotKey);
+            if (openRegistered) UnregisterHotKey(Handle, (int)OpenHotKey + openChoice);
+            RealtimePointer.ReservedOpen = null;
+            openRegistered = stopRegistered = false;
         }
         base.OnHandleDestroyed(e);
     }
@@ -162,25 +273,38 @@ sealed partial class Realtime
     /// macOS `stopAndHide`.
     void StopAndHide(StopCause source)
     {
+        reopenOnCompletion = false;
         LeaveCompact();
         if (Live) controller.Interrupt(source);
         Hide();
     }
 
-    void Submit()
+    bool reopenOnCompletion;
+
+    void OnTaskEnded(bool completed)
+    {
+        bool reopen = completed && reopenOnCompletion;
+        reopenOnCompletion = false;
+        if (reopen && !IsDisposed && !Disposing) ShowWindow();
+    }
+
+    void Submit(bool reopen = false)
     {
         string text = prompt.Text.Trim();
         if (text.Length == 0) return;
         if (controller.CanSubmit)
         {
             if (!controller.Submit(text)) return;
+            reopenOnCompletion = reopen;
             prompt.Clear();
             CollapseComposer();
             UpdateComposer();
             return;
         }
         if (controller.Running) return;
+        reopenOnCompletion = reopen;
         Begin(false);
+        if (!controller.Running && !retry) reopenOnCompletion = false;
     }
 
     /// The composer's microphone (macOS `activateMicrophone` and `toggleVoice`).
@@ -257,7 +381,8 @@ sealed partial class Realtime
         setup.RefreshMicrophonePermission();
         if (setupWindow is not { IsDisposed: false })
         {
-            var window = setupWindow = new SkydiveSetup(setup);
+            var window = setupWindow = new SkydiveSetup(setup, () => ActiveShortcut, OpenShortcuts.Reverse().Select(key => key.Label).ToArray(),
+                label => ChooseShortcut(Array.FindIndex(OpenShortcuts, key => key.Label == label)));
             setup.StepChanged += SetupStepChanged;
             window.FormClosed += (_, _) =>
             {
@@ -303,7 +428,11 @@ sealed partial class Realtime
         tray.Text = UICore.Text("app.name");
         var items = new ContextMenuStrip();
         items.Items.Add(UICore.Text("status.open"), null, (_, _) => ShowPanel());
-        items.Items.Add(UICore.Text("status.stop"), null, (_, _) => StopAndHide(StopCause.TrayStop));
+        stopItem = items.Items.Add(UICore.Text("status.stop"), null, (_, _) => StopAndHide(StopCause.TrayStop));
+        shortcutMenu = new ToolStripMenuItem("Open shortcut");
+        foreach (int i in Enumerable.Range(0, OpenShortcuts.Length))
+            shortcutMenu.DropDownItems.Add(new ToolStripMenuItem(OpenShortcuts[i].Label, null, (_, _) => ChooseShortcut(i)));
+        items.Items.Add(shortcutMenu);
         items.Items.Add(UICore.Text("status.settings"), null, (_, _) => ShowSettings());
         if (!probing && !controller.Pattern) AppUpdater.Attach(this, items, tray, () => controller.Running, Quit);
         items.Items.Add(UICore.Text("status.quit"), null, (_, _) => Quit());
@@ -360,6 +489,7 @@ sealed partial class Realtime
         if (!focus) return;
         Activate();
         prompt.Focus();
+        if (!probing) _ = controller.PrepareVoiceAsync();
     }
 
     /// Fills the right-click menu from the core's entries (macOS Composer.swift `contextMenu`).
@@ -522,6 +652,7 @@ sealed partial class Realtime
         if (string.IsNullOrWhiteSpace(status.Text)) SetComposerStatus(viewState.Consent(false), controller.SignalError != null, copy: controller.SignalError != null);
         if (compact) ShowWindow(false);
         UpdateComposer();
+        reopenOnCompletion = false;
     }
 
     /// A window runs one session; the next Send or Speak opens a new one (`Run`), started at once.

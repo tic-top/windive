@@ -22,7 +22,8 @@ sealed class ChatGPTSession
     /// Never reads a credential file: the helper is the only source, as on macOS.
     public static async Task<ChatGPTSession> Read(CancellationToken token = default)
     {
-        var helper = await Task.Run(CodexCLIExecutableLocator.Locate, token);
+        var helper = await Task.Run(CodexCLIExecutableLocator.Locate, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
         using var process = new Process { StartInfo = new ProcessStartInfo(helper.Executable)
         {
             Arguments = "app-server --listen stdio://",

@@ -14,6 +14,7 @@ final class TailRtcInput: @unchecked Sendable {
     private let emit: @Sendable (TailRtcInput, Data, UInt32) -> Void
 
     var running: Bool { lock.withLock { active } }
+    var hasSamples: Bool { lock.withLock { active && meter != nil } }
     var level: Double { level(at: .now) }
     var clock: UInt64 { lock.withLock { nextStamp } }
 

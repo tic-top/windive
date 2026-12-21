@@ -9,11 +9,12 @@ import { fileURLToPath } from 'node:url'
 const { MediaStreamTrack, RTCPeerConnection, useH264, useOPUS } = createRequire(new URL('../../tests/replay/package.json', import.meta.url))('werift')
 const linux = process.argv[2] === '--linux-view'
 const interrupt = linux && process.argv.includes('--interrupt')
+const buffered = !linux && process.argv.includes('--buffer-startup')
 const video = linux || process.argv.includes('--test-pattern')
 const executable = linux ? process.execPath : process.argv[2]
 if (!executable) throw Error('voice-probe.mjs --linux-view | PATH_TO_MAC_CLIENT [--test-pattern]')
 const id = `voice_${randomUUID()}`
-const peer = new RTCPeerConnection({ iceServers: [], iceInterfaceAddresses: { udp4: '127.0.0.1' }, iceUseIpv6: false,
+const peer = new RTCPeerConnection({ iceServers: [], iceUseDefaultStunServer: false, iceInterfaceAddresses: { udp4: '127.0.0.1' }, iceUseIpv6: false,
   codecs: { audio: [useOPUS()], video: [useH264({ parameters: 'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e034' })] } })
 const channel = peer.createDataChannel('', { negotiated: true, id: 0 })
 const echo = new MediaStreamTrack({ kind: 'audio' })
@@ -70,7 +71,7 @@ server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const endpoint = `http://127.0.0.1:${server.address().port}/realtime/sd`
 const args = linux ? [fileURLToPath(new URL('../linux/windive.mjs', import.meta.url)), '--pattern', '--voice', '--signal', endpoint]
-  : ['--tailrtc-audio-probe', ...(video ? ['--test-pattern'] : [])]
+  : ['--tailrtc-audio-probe', ...(video ? ['--test-pattern'] : []), ...(buffered ? ['--buffer-startup'] : [])]
 const env = { ...process.env, SKYDIVE_SIGNAL: endpoint }
 delete env.SKYDIVE_TRACE
 const client = spawn(executable, args, { env, timeout: 40000, stdio: ['ignore', 'inherit', 'pipe'] })
@@ -86,6 +87,7 @@ try {
     assert.ok(videoReceived)
     assert.match(diagnostics, /Received non-silent synthetic playback/)
   } else {
+    if (buffered) assert.ok(timestamps.length >= 68, 'missing buffered audio before session.created')
     assert.equal(gaps.length, 1)
     assert.ok(gaps[0] >= 9600 && gaps[0] < 48000, 'expected one mute interval')
   }

@@ -10,11 +10,11 @@
 
 use std::collections::HashMap;
 
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 
 use super::api;
 use super::json::{base64_decode, base64_encode, canonical, is_uuid};
-use super::{CHUNK_BYTES, History};
+use super::{History, CHUNK_BYTES};
 
 /// Wall clock used when a step gives no `now`: later than every fixture expiry.
 const DEFAULT_NOW: f64 = 1_800_000_000.0;
@@ -410,6 +410,18 @@ impl Runner {
     fn make_continuation(&mut self, step: &Value) -> Step {
         let mut request = Self::scope(step);
         request["op"] = json!("makeContinuation");
+        if let Some(kind) = step.get("exitKind") {
+            request["exitKind"] = kind.clone();
+        }
+        if step.get("error").is_some() {
+            let on = Self::on(step)?;
+            let history = self.histories.get_mut(&on).ok_or_else(|| format!("unknown history {on}"))?;
+            let response = api::call(Some(history), &request, Self::now(step));
+            self.transcript.push(json!({
+                "history": on, "request": request, "now": Self::now(step), "response": response
+            }));
+            return Self::outcome(step, &response).map(|_| ());
+        }
         let made = self.call(Some(&Self::on(step)?), request, Self::now(step))?["ok"].clone();
         match (step.get("expect"), &made) {
             (Some(Value::Null), Value::Object(_)) => return Err("expected no continuation".into()),
@@ -417,7 +429,8 @@ impl Runner {
             (Some(Value::Object(expect)), Value::Object(_)) => {
                 let found = json!({
                     "can_resume": made["canResumeRemotely"], "has_task_notes": made["hasTaskNotes"],
-                    "items": made["historyItemCount"],
+                    "items": made["historyItemCount"], "exit_kind": made["exitKind"],
+                    "texts": made["texts"], "tasks": made["tasks"],
                 });
                 for (key, value) in expect {
                     if !same(value, &found[key]) {

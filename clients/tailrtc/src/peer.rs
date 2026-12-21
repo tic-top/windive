@@ -157,10 +157,25 @@ pub fn run() -> Result<()> {
     }
     let socket = UdpSocket::bind((address, 0))?;
     let local = socket.local_addr()?;
+    let report =
+        (std::env::var("WINDIVE_VIDEO_STATS").as_deref() == Ok("1") && !no_video && !linux_view)
+            .then(|| {
+                let (tx, rx) = mpsc::sync_channel::<serde_json::Value>(1);
+                std::thread::spawn(move || {
+                    use std::io::Write;
+                    for value in rx {
+                        if writeln!(io::stderr(), "video-stats-v1 {value}").is_err() {
+                            break;
+                        }
+                    }
+                });
+                tx
+            });
     let mut config = Rtc::builder()
         .clear_codecs()
         .enable_opus(true, false)
         .set_rtp_mode(true)
+        .set_stats_interval(report.as_ref().map(|_| Duration::from_secs(1)))
         .set_sctp_max_message_size(65536);
     config
         .codec_config()
@@ -224,6 +239,20 @@ pub fn run() -> Result<()> {
             }
             Output::Event(event) => {
                 match event {
+                    Event::MediaEgressStats(stats) if Some(stats.mid) == video_mid && ready => {
+                        if let Some(tx) = &report {
+                            let remote = stats.remote.as_ref();
+                            let _ = tx.try_send(json!({
+                                "sequence":remote.map(|r| *r.maximum_sequence_number),
+                                "jitterMs":remote.map(|r| f64::from(r.jitter) / 90.0),
+                                "lost":remote.map(|r| r.packets_lost),
+                                "lossPercent":stats.loss.map(|v| 100.0 * v),
+                                "rttMs":stats.rtt.map(|r| r.as_secs_f64() * 1000.0),
+                                "bytes":stats.bytes,
+                                "packets":stats.packets
+                            }));
+                        }
+                    }
                     Event::ChannelOpen(id, _) if id == channel => {
                         ready = true;
                         emit(json!({"type":"ready"}))?;

@@ -23,7 +23,7 @@
 //! Stateless ops: `videoSize {points, native, strip?}`, `detailSize {points,
 //! native, active?, composite?}`, `fit {native, budget, extra?}`, `edgeSize
 //! {native}`, `stripSize {base, strip}`, `streamSize {base, points, native,
-//! extra?}`, `blocks {size, extra?}`, `captureTime {ntpNS}`, `encoderNTP {rtp,
+//! extra?}`, `blocks {size, extra?}`, `targetBitrate {pixels, fps, scale}`, `captureTime {ntpNS}`, `encoderNTP {rtp,
 //! captureNTP}`, `pixel {value, source, destination}`, `frameToScreen {x, y,
 //! frame}`, `screenToFrame {x, y, frame, clamped?}`, `eventCapture {event}`,
 //! `fixtureTranscript {fixture}` (tests/fixtures/inspection; replies
@@ -151,6 +151,7 @@ fn stateless(request: &Value) -> Result<Value, Bad> {
             optional_size(request.get("extra"))?,
         )),
         "blocks" => json!(geometry::blocks(size(request.get("size"))?, optional_size(request.get("extra"))?)),
+        "targetBitrate" => json!(geometry::target_bitrate(int(request, "pixels")?, float(request, "fps")?, float(request, "scale")?)),
         "captureTime" => {
             let (fixed, milliseconds) = geometry::capture_time(unsigned(request.get("ntpNS")).ok_or(Bad)?);
             json!({"fixedPoint": fixed, "milliseconds": milliseconds})

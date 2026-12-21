@@ -28,10 +28,10 @@
 //! the hosts never parse) produced by this module; hosts store them and pass
 //! them back unchanged.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::json::base64_encode;
-use super::{Continuation, Failure, History, LocalSnapshot, Session, UserText, make_pages};
+use super::{make_pages, Continuation, Failure, History, LocalSnapshot, Session, UserText};
 
 enum Error {
     Failure(Failure),
@@ -122,7 +122,14 @@ fn continuation_info(made: &Continuation) -> Outcome {
         "historyItemCount": made.history_item_count(),
         "sessionId": made.snapshot().session_id(),
         "texts": made.snapshot().texts(),
+        "tasks": tasks(&made.task_summaries()),
+        "exitKind": made.exit_kind(),
     }))
+}
+
+fn exit_kind(request: &Value) -> Result<Option<&'static str>, Error> {
+    super::parse_exit_kind(optional_text(request, "exitKind")?)
+        .map_err(|_| bad("exitKind must be appQuit or unexpectedExit"))
 }
 
 fn snapshot_blob(snapshot: &LocalSnapshot) -> Outcome {
@@ -192,7 +199,12 @@ fn on_history(history: &mut History, op: &str, request: &Value, now: f64) -> Out
         }
         "state" => Ok(Value::Null),
         "makeContinuation" => {
-            match history.make_continuation(optional_text(request, "account")?, text(request, "target")?, now) {
+            match history.make_continuation(
+                optional_text(request, "account")?,
+                text(request, "target")?,
+                now,
+                exit_kind(request)?,
+            ) {
                 Some(made) => continuation_info(&made),
                 None => Ok(Value::Null),
             }

@@ -15,6 +15,46 @@
    }
   },
   {
+   "request": {"op": "exitKind", "source": "StopButton"},
+   "response": {"ok": "appQuit"}
+  },
+  {
+   "request": {"op": "exitKind", "source": "DisplayChanged"},
+   "response": {"ok": "appQuit"}
+  },
+  {
+   "request": {"op": "exitKind", "source": "TaskFinished"},
+   "response": {"ok": "appQuit"}
+  },
+  {
+   "request": {"op": "exitKind", "source": "SessionClosed", "reason": "expired"},
+   "response": {"ok": "appQuit"}
+  },
+  {
+   "request": {"op": "exitKind", "source": "SessionClosed", "reason": "client_closed"},
+   "response": {"ok": "appQuit"}
+  },
+  {
+   "request": {"op": "exitKind", "source": "SessionClosed", "reason": "server_closed"},
+   "response": {"ok": "appQuit"}
+  },
+  {
+   "request": {"op": "exitKind", "source": "SessionClosed"},
+   "response": {"ok": "appQuit"}
+  },
+  {
+   "request": {"op": "exitKind", "source": "SessionClosed", "reason": "unknown"},
+   "response": {"ok": "unexpectedExit"}
+  },
+  {
+   "request": {"op": "exitKind", "source": "PeerFailure"},
+   "response": {"ok": "unexpectedExit"}
+  },
+  {
+   "request": {"op": "exitKind", "source": "SessionClosed", "reason": "protocol_error"},
+   "response": {"ok": "unexpectedExit"}
+  },
+  {
    "handle": "signedOut",
    "request": {
     "op": "record",
