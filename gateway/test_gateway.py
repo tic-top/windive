@@ -597,7 +597,8 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
         second_payload = calls[2][1]
         self.assertNotIn("<|im_start|>system", second_payload["text"])
         self.assertTrue(second_payload["text"].startswith("<|im_end|>\n<|im_start|>user\n"))
-        self.assertEqual(sglang_session.detect_profile_name("Qwen/Qwen3-Omni-30B-A3B-Instruct"), "qwen_vl")
+        self.assertEqual(sglang_session.detect_profile_name("Qwen/Qwen3-Omni-30B-A3B-Instruct"), "qwen3_omni")
+        self.assertEqual(sglang_session.detect_profile_name("Qwen/Qwen2.5-VL-7B-Instruct"), "qwen_vl")
         self.assertEqual(sglang_session.detect_profile_name("google/gemma-4-12b-it"), "gemma4")
         self.assertEqual(sglang_session.detect_profile_name("microsoft/Phi-4-multimodal-instruct"), "phi4mm")
         await stream.close()
@@ -639,3 +640,35 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("a=sendrecv", audio_lines)
         self.assertTrue(any("opus/48000/2" in line.lower() for line in audio_lines))
         self.assertFalse(remote_audio_sendrecv("v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendonly\r\n"))
+
+    def test_compact_dsl_covers_all_official_computer_commands(self):
+        cases = [
+            ("click 500 250", [{"type": "computer.move", "x": {"absolute": 500}, "y": {"absolute": 250}}, {"type": "computer.click", "button": "left"}]),
+            ("rclick 100 200", [{"type": "computer.move", "x": {"absolute": 100}, "y": {"absolute": 200}}, {"type": "computer.click", "button": "right"}]),
+            ("mclick 100 200", [{"type": "computer.move", "x": {"absolute": 100}, "y": {"absolute": 200}}, {"type": "computer.click", "button": "middle"}]),
+            ("move 300 400", [{"type": "computer.move", "x": {"absolute": 300}, "y": {"absolute": 400}}]),
+            ("drag 10 20 300 400", [
+                {"type": "computer.move", "x": {"absolute": 10}, "y": {"absolute": 20}},
+                {"type": "computer.mouse_button_hold", "button": "left"},
+                {"type": "computer.move", "x": {"absolute": 300}, "y": {"absolute": 400}},
+                {"type": "computer.mouse_button_release", "button": "left"},
+            ]),
+            ("scroll 400 300 -120", [{"type": "computer.move", "x": {"absolute": 400}, "y": {"absolute": 300}}, {"type": "computer.scroll", "dy": -120}]),
+            ("scroll 400 300 40 -120", [{"type": "computer.move", "x": {"absolute": 400}, "y": {"absolute": 300}}, {"type": "computer.scroll", "dy": -120, "dx": 40}]),
+            ("press CTRL+L", [{"type": "computer.press", "key": "CTRL+L"}]),
+            ("hotkey spotlight", [{"type": "computer.hotkey", "name": "spotlight"}]),
+            ("hold shift", [{"type": "computer.key_hold", "key": "shift"}]),
+            ("release shift", [{"type": "computer.key_release", "key": "shift"}]),
+            ("release", [{"type": "computer.release"}]),
+            ("text hello world", [{"type": "computer.text", "text": "hello world"}]),
+            ("confirm 500 500 3000", [{"type": "computer.confirm", "x": {"absolute": 500}, "y": {"absolute": 500}, "duration_ms": 3000}]),
+            ("sleep 500", [{"type": "computer.sleep", "ms": 500}]),
+            ("inspect", [{"type": "computer.inspect"}]),
+            ("wait", []),
+            ("<SILENT>", []),
+            ("finish", [{"type": "computer.stop"}]),
+        ]
+        for dsl, expected in cases:
+            with self.subTest(dsl=dsl):
+                action = sglang_session.parse_model_reply(dsl)
+                self.assertEqual(terra.commands(action, (1000, 1000)), expected)

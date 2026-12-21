@@ -193,6 +193,7 @@ static class Desktop
         /// <summary>The core hold actions performed since the last release (`CommandCore.Settle`).</summary>
         public System.Text.Json.Nodes.JsonArray Held => [.. holds.Select(hold => hold.DeepClone())];
         public bool Active => releases.Count > 0;
+        internal bool HasKey(ushort key) => releases.Any(input => input.Type == 1 && input.Data.Keyboard.Key == key);
         public bool Dragging => releases.Any(item => item.Type == 0);
         readonly Func<Input, bool> submit;
         readonly bool simulate;

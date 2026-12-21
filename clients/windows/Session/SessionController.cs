@@ -36,6 +36,7 @@ sealed partial class SessionController : IDisposable
     /// The modifiers the model holds, for NACK lines sent from the video thread.
     volatile string[] heldModifiers = [];
     RealtimeHistory.Continuation? saved;
+    string lastExitKind = "appQuit";
     RealtimeInspection? inspection;
     /// Index into `screens` the stream restarts on after a thumbnail click.
     int? switchTarget;
@@ -87,6 +88,8 @@ sealed partial class SessionController : IDisposable
     /// macOS `suppressCommands`: a voice session whose Stop halted the actions and the microphone.
     internal bool VoicePaused => voicePaused;
     internal bool Voice => voice;
+    bool showedBufferedAudio;
+    internal bool VoiceBuffered => peer is TailRtcPeer { HasBufferedAudio: true };
     internal bool Live => running && !stopping;
     internal (bool Enabled, double Level) Microphone
     {
@@ -101,6 +104,7 @@ sealed partial class SessionController : IDisposable
     internal bool Checking => commands?.Checking == true;
     internal bool ExitOnStop => exitOnStop;
     internal int Result => result;
+    internal event Action<bool>? TaskEnded;
     internal string InitialTask => task;
     internal string? SignalError => signalError;
     internal string? Authority => endpoint?.Authority;
@@ -227,6 +231,12 @@ sealed partial class SessionController : IDisposable
     internal void CheckState()
     {
         if (commands != null) heldModifiers = commands.HeldModifiers;
+        var buffered = VoiceBuffered;
+        if (showedBufferedAudio != buffered)
+        {
+            showedBufferedAudio = buffered;
+            host.RefreshComposer();
+        }
         if (pattern && Desktop.Stopped) Stop(StopCause.Cancelled, false, null, true);
         else if (!pattern && !DisplayCurrent()) Stop(StopCause.DisplayChanged, false, UICore.Text("notice.screenChanged"), true);
         else if (!pattern && ((host.HasFocus && Runner.ExpectedPosition == null) || commands is not { Paused: false, Stopped: false }))
@@ -254,6 +264,7 @@ sealed partial class SessionController : IDisposable
         string? reason = null, Exception? failure = null, ApplicationCore.ServerFailure? serverFailure = null)
     {
         if (stopping) return;
+        lastExitKind = SessionDiagnostics.ExitKind(source.ToString(), reason);
         stopping = true;
         submission = new(default, 0);
         latency ??= LatencyRecorder.ForVideoFailure(failure, pattern, origin);
@@ -396,9 +407,10 @@ sealed partial class SessionController : IDisposable
         }
     }
 
-    internal void Preserve()
+    internal void Preserve(string? exitKind)
     {
-        if (Settings.RememberPrompts) saved = history.MakeContinuation();
+        if (exitKind != null) lastExitKind = exitKind;
+        if (Settings.RememberPrompts) saved = history.MakeContinuation(exitKind) ?? saved;
     }
 
     internal void Ready()
@@ -430,6 +442,7 @@ sealed partial class SessionController : IDisposable
         Runner.ReleaseInput();
         annotations.CompleteTask();
         _ = effects.Apply(state, finished: true);
+        TaskEnded?.Invoke(!interrupted);
         host.RefreshComposer();
     }
 
@@ -496,8 +509,41 @@ sealed partial class SessionController : IDisposable
         return true;
     }
 
+    TailRtcPeer? preparedVoice;
+    long preparedAt;
+
+    internal async Task PrepareVoiceAsync()
+    {
+        if (pattern || running || stopping || endpoint == null || preparedVoice != null) return;
+        var candidate = new TailRtcPeer(endpoint.IsLoopback, sendAudio: true);
+        preparedAt = Stopwatch.GetTimestamp();
+        preparedVoice = candidate;
+        candidate.PrepareOffer(MeasureLatency);
+        await Task.Delay(TimeSpan.FromSeconds(8));
+        if (preparedVoice == candidate) DiscardVoice();
+    }
+
+    internal void DiscardVoice()
+    {
+        preparedVoice?.Dispose();
+        preparedVoice = null;
+    }
+
+    TailRtcPeer TakeConnection()
+    {
+        if (!pattern && voice && preparedVoice is { CanReuse: true } candidate &&
+            Stopwatch.GetElapsedTime(preparedAt) < TimeSpan.FromSeconds(8))
+        {
+            preparedVoice = null;
+            return candidate;
+        }
+        DiscardVoice();
+        return new TailRtcPeer(endpoint?.IsLoopback == true, sendAudio: !pattern && voice);
+    }
+
     internal void Begin(bool voiceSession, string prompt)
     {
+        showedBufferedAudio = false;
         voice = voiceSession;
         task = voice ? "" : prompt;
         PrepareDisplay();
@@ -549,7 +595,7 @@ sealed partial class SessionController : IDisposable
         inspection?.SetPaused(control.Submit == 0);
         if (control.Submit == 0) commands.Pause();
         else commands.Resume();
-        if (audioReady && previous.Control.Microphone != control.Microphone)
+        if ((audioReady || control.Microphone == 0) && previous.Control.Microphone != control.Microphone)
             peer?.SetMicrophoneEnabled(control.Microphone != 0);
         TraceVideoGate();
     }
@@ -591,6 +637,7 @@ sealed partial class SessionController : IDisposable
 
     internal async void Start()
     {
+        long startedAt = Stopwatch.GetTimestamp();
         running = true;
         void Cancel(object? sender, ConsoleCancelEventArgs cancel)
         {
@@ -602,14 +649,36 @@ sealed partial class SessionController : IDisposable
         try
         {
             if (signalError != null) throw new IOException(signalError);
+            await using var connection = TakeConnection();
+            var login = official ? ChatGPTSession.Read(shutdown.Token) : null;
+            if (login != null)
+                _ = login.ContinueWith(task => { _ = task.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
             if (!pattern)
             {
                 WindowCapturePolicy.IncludeOwnWindows = Settings.IncludeUI;
                 host.Collapse();
             }
-            if (official)
+            List<(string Stage, double Elapsed)> earlyTimings = [];
+            if (!pattern && voice)
             {
-                credentials = await ChatGPTSession.Read(shutdown.Token);
+                if (MeasureLatency)
+                    connection.VoiceTiming = stage =>
+                    {
+                        double elapsed = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
+                        Post(() =>
+                        {
+                            if (latency != null) latency.VoiceStartup(stage, elapsed);
+                            else earlyTimings.Add((stage, elapsed));
+                        });
+                    };
+                if (connection.Prepared) connection.VoiceTiming?.Invoke("reuse");
+                else connection.PrepareOffer(MeasureLatency);
+            }
+            if (login != null)
+            {
+                if (!voice) connection.PrepareOffer(MeasureLatency);
+                credentials = await login;
+                shutdown.Token.ThrowIfCancellationRequested();
                 // History and checkpoints set aside for SKYDIVE_ACCOUNT_ID never go to another account.
                 if (configuredAccount != null && credentials.AccountID != configuredAccount)
                     throw new IOException(UICore.Text("notice.draftInvalid"));
@@ -624,7 +693,9 @@ sealed partial class SessionController : IDisposable
                 try { history = OpenHistory(resuming); }
                 catch (InvalidDataException) { throw new IOException(UICore.Text("notice.resumeInvalid")); }
             }
+            double loginMs = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
             var generation = application.Dispatch("start", new() { ["voice"] = voice }).Generation;
+            lastExitKind = "appQuit";
             diagnostics.Record("start", new { synthetic = pattern, voice });
             history.Started(generation);
             if (!pattern)
@@ -639,10 +710,11 @@ sealed partial class SessionController : IDisposable
             clock.Start();
             watch.Start();
             using var audio = new NativeAudio();
-            await using IRealtimePeer connection = new TailRtcPeer(endpoint?.IsLoopback == true, sendAudio: !pattern && voice);
             if (MeasureLatency)
             {
                 latency = new LatencyRecorder(connection, pattern, host, diagnostics);
+                foreach (var timing in earlyTimings) latency.VoiceStartup(timing.Stage, timing.Elapsed);
+                if (!pattern && voice) latency.VoiceStartup("login", loginMs);
                 TraceVideoGate();
             }
             connection.KeyFrameRequested += NativeVideo.RequestKeyFrame;
@@ -683,12 +755,14 @@ sealed partial class SessionController : IDisposable
                 Post(() => _ = HandleMessage(json, generation, received));
             };
             var token = shutdown.Token;
+            if (!pattern && voice && Control.Microphone != 0) connection.BufferMicrophone(token);
             await connection.StartAsync(Signal, token).WaitAsync(token);
             token.ThrowIfCancellationRequested();
             await verified.Task.WaitAsync(TimeSpan.FromSeconds(12), token);
             token.ThrowIfCancellationRequested();
             if (voice && !pattern)
             {
+                latency?.VoiceStartup("verified", Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
                 audioReady = true;
                 connection.SetMicrophoneEnabled(Control.Microphone != 0);
             }
@@ -712,7 +786,7 @@ sealed partial class SessionController : IDisposable
             if (!pattern && !exitOnStop)
             {
                 // macOS `preserveSession`: a checkpoint is kept only while prompts are remembered.
-                if (Settings.RememberPrompts) saved ??= history.MakeContinuation();
+                if (Settings.RememberPrompts) saved = history.MakeContinuation(lastExitKind) ?? saved;
                 history.Close();
                 annotations.CompleteTask();
                 annotations.Disconnect();
@@ -826,6 +900,7 @@ sealed partial class SessionController : IDisposable
 
     public void Dispose()
     {
+        DiscardVoice();
         latency?.Dispose();
         diagnostics.Dispose();
         watch.Dispose();

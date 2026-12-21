@@ -58,6 +58,7 @@ struct TailEncoder {
         std::string error;
         D3D11_TEXTURE2D_DESC desc{};
         sample->GetDesc(&desc);
+        int bitrate = (int)skydive_target_bitrate((int64_t)desc.Width * (int64_t)desc.Height, 60.0, 1.0);
         if (desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM) {
             ComPtr<ID3D11Device> device;
             sample->GetDevice(&device);
@@ -67,15 +68,15 @@ struct TailEncoder {
             desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
             HR(device->CreateTexture2D(&desc, nullptr, &readback));
             nv12.resize(size_t(desc.Width) * desc.Height * 3 / 2);
-            encoder = tv::selectNv12Encoder(desc.Width, desc.Height, tv::VideoCodec::H264, 60, 4000000, implementation, {}, &error);
+            encoder = tv::selectNv12Encoder(desc.Width, desc.Height, tv::VideoCodec::H264, 60, bitrate, implementation, {}, &error);
         } else {
-            encoder = tv::selectEncoder(sample, 0, tv::VideoCodec::H264, 60, 4000000, implementation, {}, &error);
+            encoder = tv::selectEncoder(sample, 0, tv::VideoCodec::H264, 60, bitrate, implementation, {}, &error);
         }
         if (!encoder) {
             std::fprintf(stderr, "No H264 encoder: %s\n", error.c_str());
             videoFailure(E_FAIL, "encoderSelect", __LINE__);
         }
-        std::fprintf(stderr, "encoder=%s name=%s\n", implementation.c_str(), encoder->friendlyName().c_str());
+        std::fprintf(stderr, "encoder=%s name=%s bitrate=%d\n", implementation.c_str(), encoder->friendlyName().c_str(), bitrate);
     }
 
     void requestKey() {

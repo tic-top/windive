@@ -97,8 +97,8 @@ enum UICore {
     }
 
     static func composer(voiceCoach: Bool, voiceStarting: Bool, voiceOn: Bool, working: Bool, suppressCommands: Bool,
-                         hasInput: Bool, activityLabel: String?, previewLabel: String?) -> ComposerView {
-        let view = call(nil, ["op": "composer", "voiceCoach": voiceCoach, "voiceStarting": voiceStarting, "voiceOn": voiceOn,
+                         hasInput: Bool, activityLabel: String?, previewLabel: String?, voiceBuffered: Bool = false) -> ComposerView {
+        let view = call(nil, ["op": "composer", "voiceCoach": voiceCoach, "voiceBuffered": voiceBuffered, "voiceStarting": voiceStarting, "voiceOn": voiceOn,
                               "working": working, "suppressCommands": suppressCommands, "hasInput": hasInput,
                               "activityLabel": activityLabel ?? NSNull(), "previewLabel": previewLabel ?? NSNull()])["ok"]
             as? [String: Any] ?? [:]
@@ -176,8 +176,10 @@ enum UICore {
             "previousTasks": tasks(input.previousTasks), "tasks": tasks(input.tasks), "recentPrompts": input.recentPrompts
         ]
         if let saved = input.saved {
-            request["saved"] = ["canResumeRemotely": saved.canResumeRemotely, "hasTaskNotes": saved.hasTaskNotes,
-                                "historyItemCount": saved.historyItemCount]
+            var savedFields: [String: Any] = ["canResumeRemotely": saved.canResumeRemotely, "hasTaskNotes": saved.hasTaskNotes,
+                                              "historyItemCount": saved.historyItemCount]
+            if let kind = saved.exitKind { savedFields["exitKind"] = kind }
+            request["saved"] = savedFields
         }
         if let totals = input.totals { request["totals"] = ["input": totals.input, "output": totals.output] }
         let reply = call(nil, request)["ok"] as? [String: Any] ?? [:]

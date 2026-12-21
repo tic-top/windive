@@ -229,6 +229,11 @@ pub fn screen_to_frame(px: f64, py: f64, width: i64, height: i64, bounds: Rect, 
     Some((index((px - bounds.x) / bounds.width, width)?, index((py - bounds.y) / bounds.height, height)?))
 }
 
+pub fn target_bitrate(pixels: i64, fps: f64, scale: f64) -> i64 {
+    let base = max(500_000.0, pixels.saturating_mul(4) as f64);
+    max(1.0, (base * max(60.0, fps) / 60.0 * scale).round()) as i64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,5 +281,17 @@ mod tests {
         assert_eq!(screen_to_frame(400.0, 0.0, 100, 50, bounds, false), None);
         assert_eq!(screen_to_frame(400.0, 0.0, 100, 50, bounds, true), Some((99, 0)));
         assert_eq!(pixel(10.7, 100.0, 200.0), 21.0);
+    }
+
+    #[test]
+    fn target_bitrate_matches_compare_rate_samples() {
+        assert_eq!(target_bitrate(100, 30.0, 1.0), 500_000);
+        assert_eq!(target_bitrate(640 * 480, 60.0, 1.0), 1_228_800);
+        assert_eq!(target_bitrate(640 * 480, 120.0, 0.75), 1_843_200);
+        assert_eq!(target_bitrate(1600 * 900, 60.0, 1.0), 5_760_000);
+        assert_eq!(target_bitrate(16 * 16, 60.0, 1.0), 500_000);
+        assert_eq!(target_bitrate(3840 * 2160, 60.0, 1.0), 33_177_600);
+        assert_eq!(target_bitrate(640 * 480, 1.0, 0.0), 1);
+        assert_eq!(target_bitrate(640 * 480, 59.94, 1.0), 1_228_800);
     }
 }

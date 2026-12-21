@@ -28,6 +28,9 @@ public sealed class RealtimeHistory
         internal readonly Permission Permission;
         readonly bool canResume, hasNotes;
         readonly int items;
+        readonly string? exitKind;
+        readonly TaskSummary[] tasks;
+        readonly string[] texts;
 
         internal Continuation(JsonObject made, Permission permission)
         {
@@ -36,12 +39,18 @@ public sealed class RealtimeHistory
             canResume = made["canResumeRemotely"]?.GetValue<bool>() == true;
             hasNotes = made["hasTaskNotes"]?.GetValue<bool>() == true;
             items = made["historyItemCount"]?.GetValue<int>() ?? 0;
+            exitKind = made["exitKind"] is JsonValue kind && kind.TryGetValue<string>(out var name) ? name : null;
+            tasks = RealtimeHistory.Tasks(made["tasks"]);
+            texts = made["texts"]?.AsArray()?.Select(text => text!.GetValue<string>()).ToArray() ?? [];
         }
 
         public bool IsValid => !Permission.Revoked;
         public bool CanResumeRemotely => IsValid && canResume;
         public bool HasTaskNotes => IsValid && hasNotes;
         public int HistoryItemCount => IsValid ? items : 0;
+        public string? ExitKind => IsValid ? exitKind : null;
+        public IReadOnlyList<TaskSummary> Tasks => IsValid ? tasks : [];
+        public IReadOnlyList<string> Texts => IsValid ? texts : [];
         public void Clear() => Permission.Revoked = true;
     }
 
@@ -169,10 +178,12 @@ public sealed class RealtimeHistory
         }
     }
 
-    public Continuation? MakeContinuation()
+    public Continuation? MakeContinuation(string? exitKind = null)
     {
         if (closed || cleared || permission.Revoked || target == null) return null;
-        var made = Call(new JsonObject { ["op"] = "makeContinuation", ["account"] = accountId, ["target"] = target });
+        var request = new JsonObject { ["op"] = "makeContinuation", ["account"] = accountId, ["target"] = target };
+        if (exitKind != null) request["exitKind"] = exitKind;
+        var made = Call(request);
         return made is JsonObject info ? new Continuation(info, permission) : null;
     }
 

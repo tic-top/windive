@@ -96,7 +96,8 @@ sealed class ApplicationCore : SafeHandleZeroOrMinusOneIsInvalid
         bool SuppressCommands, bool Ignored, Effect[] Effects, SessionInfo? Info, JsonObject? Reply,
         Action? Action, bool ReturnPointer, bool ReleaseTarget, bool WaitForChange,
         bool MarkFrame, bool FinishTask, bool Checking, string? SafetyFailure,
-        bool NeedsFrame = true, bool RequireRecordedFrame = true, ServerFailure? ServerFailure = null);
+        bool NeedsFrame = true, bool RequireRecordedFrame = true, ServerFailure? ServerFailure = null,
+        string? ExitKind = null);
 
     readonly object gate = new();
     volatile Snapshot state;

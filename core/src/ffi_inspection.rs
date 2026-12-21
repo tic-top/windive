@@ -102,6 +102,11 @@ pub extern "C" fn skydive_size_blocks(size: Size, extra: Size) -> i64 {
     geometry::blocks(size, extra)
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn skydive_target_bitrate(pixels: i64, fps: f64, scale: f64) -> i64 {
+    geometry::target_bitrate(pixels, fps, scale)
+}
+
 /// NTP nanoseconds to milliseconds; writes the 32.32 fixed point to `fixed`
 /// when it is not null.
 ///

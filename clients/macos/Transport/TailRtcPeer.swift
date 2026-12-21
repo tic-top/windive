@@ -60,15 +60,21 @@ final class TailRtcPeer {
     private var writer: TailRtcWriter?
     private var speaker: TailRtcSpeaker?
     private var synthetic: SyntheticAudioDevice?
-    private var sendsAudio = false
+    private(set) var sendsAudio = false
     private var recording: TailRtcInput?
     private var microphoneWatch: Task<Void, Never>?
     private var nextStamp: UInt64 = 0
     var microphoneLevel: Double { recording?.level ?? 0 }
+    var hasMicrophoneSamples: Bool { recording?.hasSamples == true }
     private var requestKey = true
     private(set) var offer: String?
     private(set) var ready = false
     private var fps = 60.0
+    var running: Bool { process.isRunning }
+    var voiceTiming: (@Sendable (String) -> Void)? {
+        didSet { writer?.setVoiceTiming(voiceTiming) }
+    }
+    var onProgress: (() -> Void)?
     var onMessage: ((Data) -> Void)?
     var onFailure: ((String) -> Void)?
 
@@ -95,7 +101,7 @@ final class TailRtcPeer {
             throw OpenSkydiveError.message("无法配置 Windive RTC 管道。")
         }
         try process.run()
-        writer = TailRtcWriter(input.fileHandleForWriting) { [weak self] in self?.fail("Windive RTC 发送失败。") }
+        writer = TailRtcWriter(input.fileHandleForWriting, voiceTiming: voiceTiming) { [weak self] in self?.fail("Windive RTC 发送失败。") }
         let readQueue = DispatchQueue(label: "Windive.TailRtcReader", qos: .userInitiated)
         reader = Task { [weak self, handle = output.fileHandleForReading] in
             do {
@@ -129,8 +135,12 @@ final class TailRtcPeer {
             return
         }
         switch message.type {
-        case "offer" where offer == nil && message.sdp?.hasPrefix("v=0") == true: offer = message.sdp
-        case "ready" where !ready && offer != nil: ready = true
+        case "offer" where offer == nil && message.sdp?.hasPrefix("v=0") == true:
+            offer = message.sdp
+            onProgress?()
+        case "ready" where !ready && offer != nil:
+            ready = true
+            onProgress?()
         case "keyframe" where ready: requestKey = true
         case "data" where ready:
             guard let text = message.text else { throw OpenSkydiveError.message("控制消息缺失。") }
@@ -150,6 +160,12 @@ final class TailRtcPeer {
         try writer.send(["type": "answer", "sdp": sdp])
     }
 
+    func bufferMicrophone(onBuffered: (@MainActor @Sendable () -> Void)?) throws {
+        guard sendsAudio, recording == nil, let writer else { throw CancellationError() }
+        writer.beginAudio(onBuffered)
+        try startInput(writer)
+    }
+
     func setMicrophoneEnabled(_ enabled: Bool) throws {
         guard sendsAudio else { return }
         if !enabled {
@@ -157,10 +173,18 @@ final class TailRtcPeer {
             microphoneWatch = nil
             if let recording { nextStamp = recording.stop() }
             recording = nil
+            writer?.finishAudio(nil)
             return
         }
-        guard recording == nil else { return }
         guard ready, let writer else { throw CancellationError() }
+        if let recording {
+            writer.finishAudio(recording)
+            return
+        }
+        try startInput(writer)
+    }
+
+    private func startInput(_ writer: TailRtcWriter) throws {
         let source = TailRtcInput(after: nextStamp) { source, data, stamp in
             writer.pushPCM(source, data: data, timestamp: stamp)
         }
@@ -234,9 +258,21 @@ private final class TailRtcWriter: @unchecked Sendable {
     private let failure: @MainActor @Sendable () -> Void
     private let encoder = ExternalScreenEncoder()
     private var failed = false
+    private var buffering = false
+    private var startup: [(Data, UInt32)] = []
 
-    init(_ input: FileHandle, failure: @escaping @MainActor @Sendable () -> Void) {
+    private var voiceTiming: (@Sendable (String) -> Void)?
+
+    func setVoiceTiming(_ timing: (@Sendable (String) -> Void)?) {
+        queue.async { [self] in voiceTiming = timing }
+    }
+
+    private var firstSample = true
+    private var firstSubmission = true
+
+    init(_ input: FileHandle, voiceTiming: (@Sendable (String) -> Void)?, failure: @escaping @MainActor @Sendable () -> Void) {
         self.input = input
+        self.voiceTiming = voiceTiming
         self.failure = failure
     }
 
@@ -244,6 +280,10 @@ private final class TailRtcWriter: @unchecked Sendable {
         guard !failed else { return false }
         do {
             try TailRtcWire.write(input, type: type, timestamp: timestamp, data: data)
+            if type == 2 && firstSubmission {
+                firstSubmission = false
+                voiceTiming?("submitted")
+            }
             return true
         } catch {
             failed = true
@@ -262,11 +302,52 @@ private final class TailRtcWriter: @unchecked Sendable {
         }
     }
 
+    private var onBuffered: (@MainActor @Sendable () -> Void)?
+
+    func beginAudio(_ notify: (@MainActor @Sendable () -> Void)?) {
+        queue.async { [self] in
+            buffering = true
+            onBuffered = notify
+        }
+    }
+
+    func finishAudio(_ source: TailRtcInput?) {
+        queue.async { [self, weak source] in
+            guard buffering else { return }
+            buffering = false
+            onBuffered = nil
+            defer { startup.removeAll() }
+            for (data, stamp) in startup {
+                guard source?.running == true else { return }
+                if !write(type: 2, timestamp: UInt64(stamp), data: data) {
+                    DispatchQueue.main.async(execute: failure)
+                    return
+                }
+            }
+        }
+    }
+
     func pushPCM(_ source: TailRtcInput, data: Data, timestamp: UInt32) {
         guard audio.wait(timeout: .now()) == .success else { return }
         queue.async { [self, weak source] in
             defer { audio.signal() }
             guard source?.running == true else { return }
+            if firstSample {
+                firstSample = false
+                voiceTiming?("sample")
+            }
+            if buffering {
+                if startup.count == 5 * 48_000 / 960 { startup.removeFirst() }
+                startup.append((data, timestamp))
+                if let notify = onBuffered {
+                    onBuffered = nil
+                    DispatchQueue.main.async { [weak source] in
+                        guard source?.running == true else { return }
+                        notify()
+                    }
+                }
+                return
+            }
             if !write(type: 2, timestamp: UInt64(timestamp), data: data) {
                 DispatchQueue.main.async(execute: failure)
             }

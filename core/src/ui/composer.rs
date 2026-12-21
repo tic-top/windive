@@ -5,7 +5,7 @@
 //! host passes its state flags; the core answers which controls exist, their
 //! labels and the menu entries. Layout, glass and animation stay native.
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::copy::{prefix, text};
 
@@ -14,6 +14,7 @@ use super::copy::{prefix, text};
 pub struct State {
     pub voice_coach: bool,
     pub voice_starting: bool,
+    pub voice_buffered: bool,
     pub voice_on: bool,
     pub working: bool,
     pub suppress_commands: bool,
@@ -26,7 +27,10 @@ pub struct State {
 /// (Composer.swift:170-185), its caption, what its hover × does (`dismiss`:
 /// `collapse`, `hide` or null) and the compact pill (Composer.swift:206-243).
 pub fn view(state: &State) -> Value {
-    let caption = if state.voice_on {
+    let listening = state.voice_starting && state.voice_buffered && !state.suppress_commands;
+    let caption = if listening {
+        "composer.state.listening"
+    } else if state.voice_on {
         "composer.caption.voice"
     } else if state.voice_starting {
         "composer.caption.starting"
@@ -53,7 +57,9 @@ pub fn view(state: &State) -> Value {
             trailing.push(if state.working { "stop" } else { "speak" });
         }
     }
-    let label = if state.voice_starting {
+    let label = if listening {
+        text("composer.state.listening", &[])
+    } else if state.voice_starting {
         text("composer.state.starting", &[])
     } else if state.suppress_commands {
         text("composer.state.paused", &[])
@@ -112,6 +118,7 @@ pub struct Saved {
     pub can_resume_remotely: bool,
     pub has_task_notes: bool,
     pub history_item_count: i64,
+    pub exit_kind: Option<&'static str>,
 }
 
 pub struct Canvas {
@@ -152,6 +159,9 @@ pub fn menu(state: &MenuState) -> Value {
     if let (true, Some(saved)) = (resumable, state.saved) {
         let title = if saved.can_resume_remotely { "menu.resumeCheckpoint" } else { "menu.resumeNotes" };
         items.push(json!({"kind": "toggle", "id": "resumeNext", "title": text(title, &[]), "on": state.resume_next}));
+        if saved.exit_kind == Some("unexpectedExit") {
+            items.push(json!({"kind": "text", "title": text("menu.resumeUnexpected", &[])}));
+        }
         if saved.history_item_count > 0 {
             items.push(json!({"kind": "text", "title": text("menu.resumeShares", &[("count", json!(saved.history_item_count))])}));
         }
@@ -204,6 +214,15 @@ pub fn menu(state: &MenuState) -> Value {
     if state.remember_prompts && !state.recent_prompts.is_empty() {
         let prompts: Vec<Value> = state.recent_prompts.iter().map(|prompt| json!(prefix(prompt, 64))).collect();
         items.push(json!({"kind": "prompts", "id": "recentPrompts", "title": text("menu.recentPrompts", &[]), "entries": prompts}));
+    }
+    if state.remember_prompts
+        && !state.connected
+        && state.previous_tasks.is_empty()
+        && state.tasks.is_empty()
+        && state.recent_prompts.is_empty()
+        && !resumable
+    {
+        items.push(json!({"kind": "text", "title": text("menu.noRecentTasks", &[])}));
     }
     if state.remember_prompts {
         items.push(json!({"kind": "button", "id": "clearPrompts", "title": text("menu.clearPrompts", &[])}));

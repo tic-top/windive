@@ -17,7 +17,9 @@ enum EffectExecutor {
         let runner = session.runner
         switch effect {
         case .bind: break
-        case .preserve: session.preserveSession()
+        case .preserve:
+            if let kind = state.exitKind { session.lastExitKind = kind }
+            session.preserveSession(exitKind: state.exitKind)
         case .observe:
             if let reply = state.reply { try session.peer?.send(reply) }
             view.updateTotals(state.totals)
@@ -70,6 +72,7 @@ enum EffectExecutor {
             session.setCompact(true)
             session.capture?.updateSubmission(session.application.control)
         case .disconnect:
+            session.lastExitKind = SessionDiagnostics.exitKind(source: state.finishTask ? "TaskFinished" : "StopButton")
             session.disconnect()
         }
     }

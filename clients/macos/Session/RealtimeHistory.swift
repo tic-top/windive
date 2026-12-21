@@ -100,12 +100,32 @@ final class RealtimeHistory {
         let canResumeRemotely: Bool
         let hasTaskNotes: Bool
         let historyItemCount: Int
+        let exitKind: String?
+        let texts: [String]
+        let tasks: [TaskSummary]
 
         func sessionFields(accountID: String?, target: String) throws -> [String: Any] {
             let request: [String: Any] = ["op": "sessionFields", "continuation": blob,
                                           "account": accountID ?? NSNull(), "target": target]
             return try RealtimeHistory.ok(RealtimeHistory.call(nil, request)) as? [String: Any] ?? [:]
         }
+    }
+
+    private static func parseTasks(_ value: Any?) -> [TaskSummary] {
+        (value as? [[String: Any]] ?? []).compactMap { task in
+            guard let id = task["id"] as? Int, let title = task["title"] as? String,
+                  let state = task["state"] as? String else { return nil }
+            return TaskSummary(id: id, title: title, state: state)
+        }
+    }
+
+    private static func continuation(from made: [String: Any], blob: String) -> Continuation {
+        Continuation(blob: blob, canResumeRemotely: made["canResumeRemotely"] as? Bool ?? false,
+                     hasTaskNotes: made["hasTaskNotes"] as? Bool ?? false,
+                     historyItemCount: made["historyItemCount"] as? Int ?? 0,
+                     exitKind: made["exitKind"] as? String,
+                     texts: made["texts"] as? [String] ?? [],
+                     tasks: parseTasks(made["tasks"]))
     }
 
     private let application: ApplicationCore?
@@ -167,12 +187,11 @@ final class RealtimeHistory {
         try call(["op": "recordSelectedText", "text": text, "sessionId": sessionID])
     }
 
-    func makeContinuation(accountID: String?, target: String) -> Continuation? {
-        let request: [String: Any] = ["op": "makeContinuation", "account": accountID ?? NSNull(), "target": target]
+    func makeContinuation(accountID: String?, target: String, exitKind: String? = nil) -> Continuation? {
+        var request: [String: Any] = ["op": "makeContinuation", "account": accountID ?? NSNull(), "target": target]
+        if let exitKind { request["exitKind"] = exitKind }
         guard let made = (try? call(request)) as? [String: Any], let blob = made["continuation"] as? String else { return nil }
-        return Continuation(blob: blob, canResumeRemotely: made["canResumeRemotely"] as? Bool ?? false,
-                            hasTaskNotes: made["hasTaskNotes"] as? Bool ?? false,
-                            historyItemCount: made["historyItemCount"] as? Int ?? 0)
+        return Self.continuation(from: made, blob: blob)
     }
 
     func takeReceivedAttachment(id: String) -> Data? {
@@ -185,10 +204,8 @@ final class RealtimeHistory {
 
     static func ledgerContinuation(_ snapshot: [String: Any]) -> Continuation? {
         guard snapshot["status"] as? String == "ok", let result = snapshot["result"] as? [String: Any],
-              let blob = result["continuation"] as? String, let resume = result["canResumeRemotely"] as? Bool,
-              let notes = result["hasTaskNotes"] as? Bool, let items = result["historyItemCount"] as? Int
-        else { return nil }
-        return Continuation(blob: blob, canResumeRemotely: resume, hasTaskNotes: notes, historyItemCount: items)
+              let blob = result["continuation"] as? String else { return nil }
+        return continuation(from: result, blob: blob)
     }
 
     nonisolated static func ledgerCall(_ request: [String: Any]) throws -> [String: Any] {

@@ -25,8 +25,37 @@ static class RtcFrameChecks
 
         byte[] annexB = [0, 0, 0, 1, 0x65, 13, 10, 255, 0];
         var queue = new TailRtcOutbox();
-        if (!queue.TryPush(annexB, 123456789012345) || !queue.Reader.TryRead(out var frame) || !ReferenceEquals(frame.Data, annexB))
-            throw new Exception("Video enqueue copied or dropped the H.264 buffer");
+        TailRtcFrame frame;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        await using (var reader = queue.ReadAllAsync(deadline.Token).GetAsyncEnumerator())
+        {
+            if (!queue.TryPush(annexB, 123456789012345) || !await reader.MoveNextAsync() || !ReferenceEquals(reader.Current.Data, annexB))
+                throw new Exception("Video enqueue copied or dropped the H.264 buffer");
+            frame = reader.Current;
+        }
+        for (int i = 0; i < 10; ++i) queue.Send("control");
+        for (int i = 0; i < 6; ++i)
+            if (!queue.TryPush(annexB, i)) throw new Exception("Control backlog consumed video slots");
+        if (queue.TryPush(annexB, 6)) throw new Exception("Unbounded video queue");
+        if (queue.PeakVideos != 6 || queue.DroppedVideos < 1) throw new Exception("Video admission did not record peak or drop");
+        await using (var reader = queue.ReadAllAsync(deadline.Token).GetAsyncEnumerator())
+        {
+            for (int i = 0; i < 16; ++i)
+            {
+                if (!await reader.MoveNextAsync()) throw new Exception("Early queue closure");
+                var item = reader.Current;
+                if (i < 10 ? item.Type != 0 : item.Type != 1 || item.Timestamp != i - 10)
+                    throw new Exception("Control and video order changed");
+                if (i == 10 && queue.TryPush(annexB, 6)) throw new Exception("In-flight video slot released early");
+            }
+        }
+        if (!queue.TryPush(annexB, 7)) throw new Exception("Video queue did not recover");
+        queue.ResetAdmission();
+        if (queue.DroppedVideos != 0) throw new Exception("Video admission counts did not reset");
+        for (int i = 0; i < 64; ++i) queue.Send("receipt");
+        try { queue.Send("overflow"); throw new Exception("Unbounded control queue"); }
+        catch (InvalidOperationException) { }
+        if (!queue.TryPush(annexB, 8)) throw new Exception("Control backlog displaced video");
         stream.SetLength(0);
         await frame.WriteAsync(stream, default);
         var bytes = stream.ToArray();

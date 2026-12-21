@@ -306,7 +306,8 @@ static void TestDiagnostics()
           received.All(request => request.Method == "POST" && request.Path == "/v1/reports" &&
                                   request.Type == "application/json" && request.Body == body));
     listener.Stop();
-    var offline = SessionDiagnostics.Upload(client, endpoint, body, CancellationToken.None).GetAwaiter().GetResult();
+    using var offlineClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+    var offline = SessionDiagnostics.Upload(offlineClient, new Uri("http://127.0.0.1:9/v1/reports"), body, CancellationToken.None).GetAwaiter().GetResult();
     Check(offline == new SessionDiagnostics.Result(null, "诊断发送失败：无法连接服务器，可重试。", true));
     Console.WriteLine("PASS diagnostics ring, redaction, upload success, quota, rate limit, rejected schema, retry and offline");
 }

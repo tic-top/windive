@@ -1,0 +1,14 @@
+{
+  "name": "rate",
+  "source": "ExternalScreenEncoder.targetBitrate; tools/compare-rate.sh 952-group original Mac/Windows formula",
+  "steps": [
+    {"request": {"op": "targetBitrate", "pixels": 100, "fps": 30, "scale": 1}, "expect": {"ok": 500000}},
+    {"request": {"op": "targetBitrate", "pixels": 307200, "fps": 60, "scale": 1}, "expect": {"ok": 1228800}},
+    {"request": {"op": "targetBitrate", "pixels": 307200, "fps": 120, "scale": 0.75}, "expect": {"ok": 1843200}},
+    {"request": {"op": "targetBitrate", "pixels": 1440000, "fps": 60, "scale": 1}, "expect": {"ok": 5760000}},
+    {"request": {"op": "targetBitrate", "pixels": 256, "fps": 60, "scale": 1}, "expect": {"ok": 500000}},
+    {"request": {"op": "targetBitrate", "pixels": 8294400, "fps": 60, "scale": 1}, "expect": {"ok": 33177600}},
+    {"request": {"op": "targetBitrate", "pixels": 307200, "fps": 1, "scale": 0}, "expect": {"ok": 1}},
+    {"request": {"op": "targetBitrate", "pixels": 307200, "fps": 59.94, "scale": 1}, "expect": {"ok": 1228800}}
+  ]
+}

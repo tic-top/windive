@@ -111,10 +111,11 @@ public static class UICore
     }
 
     public static ComposerView Composer(bool voiceCoach, bool voiceStarting, bool voiceOn, bool working,
-        bool suppressCommands, bool hasInput, string? activityLabel, string? previewLabel = null)
+        bool suppressCommands, bool hasInput, string? activityLabel, string? previewLabel = null, bool voiceBuffered = false)
     {
         var view = Call(new JsonObject
         {
+            ["voiceBuffered"] = voiceBuffered,
             ["op"] = "composer", ["voiceCoach"] = voiceCoach, ["voiceStarting"] = voiceStarting, ["voiceOn"] = voiceOn,
             ["working"] = working, ["suppressCommands"] = suppressCommands, ["hasInput"] = hasInput,
             ["activityLabel"] = activityLabel, ["previewLabel"] = previewLabel
@@ -139,7 +140,7 @@ public static class UICore
     // Composer menu
 
     /// A saved checkpoint (`RealtimeHistory.Continuation`) and a task (`RealtimeHistory.TaskSummary`).
-    public sealed record Saved(bool CanResumeRemotely, bool HasTaskNotes, int HistoryItemCount);
+    public sealed record Saved(bool CanResumeRemotely, bool HasTaskNotes, int HistoryItemCount, string? ExitKind = null);
     public sealed record TaskEntry(string Title, string State);
 
     public sealed record MenuInput(bool Connected, bool RememberPrompts, bool ResumeNext,
@@ -164,11 +165,15 @@ public static class UICore
             ["recentPrompts"] = new JsonArray(input.RecentPrompts.Select(prompt => (JsonNode?)prompt).ToArray())
         };
         if (input.Saved is { } saved)
-            request["saved"] = new JsonObject
+        {
+            var fields = new JsonObject
             {
                 ["canResumeRemotely"] = saved.CanResumeRemotely, ["hasTaskNotes"] = saved.HasTaskNotes,
                 ["historyItemCount"] = saved.HistoryItemCount
             };
+            if (saved.ExitKind != null) fields["exitKind"] = saved.ExitKind;
+            request["saved"] = fields;
+        }
         if (input.Totals is { } totals) request["totals"] = new JsonObject { ["input"] = totals.Input, ["output"] = totals.Output };
         var reply = Call(request)["ok"]!;
         return (reply["canResume"]!.GetValue<bool>(), reply["items"]!.AsArray());

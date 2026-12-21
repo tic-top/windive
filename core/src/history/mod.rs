@@ -27,13 +27,13 @@ mod vfs;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 pub use archive::sha256_hex;
 pub use drafts::{Drafts, Ticket};
 pub use items::ItemStore;
-pub use session::{ARCHIVE_BYTES, CHUNK_BYTES, PAGE_BYTES, Session, UserText, make_pages, valid_item, valid_item_id};
+pub use session::{make_pages, valid_item, valid_item_id, Session, UserText, ARCHIVE_BYTES, CHUNK_BYTES, PAGE_BYTES};
 
 use archive::Archive;
 use json::{self as j, Object};
@@ -151,6 +151,8 @@ pub struct Continuation {
     snapshot: LocalSnapshot,
     summaries: BTreeMap<i64, TaskSummary>,
     checkpoint: Option<Checkpoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    exit_kind: Option<String>,
 }
 
 impl Continuation {
@@ -168,6 +170,14 @@ impl Continuation {
 
     pub fn snapshot(&self) -> &LocalSnapshot {
         &self.snapshot
+    }
+
+    pub fn task_summaries(&self) -> Vec<TaskSummary> {
+        self.summaries.values().cloned().collect()
+    }
+
+    pub fn exit_kind(&self) -> Option<&str> {
+        parse_exit_kind(self.exit_kind.as_deref()).ok().flatten()
     }
 
     /// Fields to add to the session offer: `history` and `state_checkpoint`
@@ -294,6 +304,15 @@ impl Default for History {
     }
 }
 
+pub(crate) fn parse_exit_kind(value: Option<&str>) -> Result<Option<&'static str>, ()> {
+    match value {
+        None => Ok(None),
+        Some("appQuit") => Ok(Some("appQuit")),
+        Some("unexpectedExit") => Ok(Some("unexpectedExit")),
+        Some(_) => Err(()),
+    }
+}
+
 impl History {
     /// A history that keeps nothing across sessions (no account or target).
     pub fn new() -> Self {
@@ -390,7 +409,13 @@ impl History {
         self.attachments.remove(id)
     }
 
-    pub fn make_continuation(&self, account: Option<&str>, target: &str, now: f64) -> Option<Continuation> {
+    pub fn make_continuation(
+        &self,
+        account: Option<&str>,
+        target: &str,
+        now: f64,
+        exit_kind: Option<&str>,
+    ) -> Option<Continuation> {
         let owner = self.owner.as_ref()?;
         if self.continuation_invalidated || Scope::new(account, target).as_ref() != Some(owner) {
             return None;
@@ -408,6 +433,7 @@ impl History {
             snapshot: snapshot.clone(),
             summaries: if saved.is_none() { self.tasks.clone() } else { self.confirmed_tasks.clone() },
             checkpoint: saved,
+            exit_kind: exit_kind.map(str::to_owned),
         })
     }
 

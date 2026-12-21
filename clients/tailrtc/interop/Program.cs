@@ -139,11 +139,18 @@ static async Task CheckWindowsPeer(string executable, byte[] frame, Cancellation
         if (!backlog.TryPush(frame, index * 20000)) throw new InvalidDataException("RTC queue rejected a fresh frame");
     if (backlog.TryPush(frame, 120000)) throw new InvalidDataException("RTC queue did not bound video backlog");
     backlog.Send("receipt");
-    for (int index = 0; index < 6; ++index)
-        if (!backlog.Reader.TryRead(out var queued) || queued.Type != 1 || queued.Timestamp != index * 20000 || !queued.Data.SequenceEqual(frame))
-            throw new InvalidDataException("RTC queue reordered messages");
-    if (!backlog.Reader.TryRead(out var control) || control.ParseControl().GetProperty("text").GetString() != "receipt" ||
-        !backlog.TryPush(frame, 140000)) throw new InvalidDataException("Backpressure lost a receipt or blocked recovery");
+    await using (var reader = backlog.ReadAllAsync(token).GetAsyncEnumerator())
+    {
+        for (int index = 0; index < 6; ++index)
+        {
+            if (!await reader.MoveNextAsync()) throw new InvalidDataException("RTC queue closed early");
+            var queued = reader.Current;
+            if (queued.Type != 1 || queued.Timestamp != index * 20000 || !queued.Data.SequenceEqual(frame))
+                throw new InvalidDataException("RTC queue reordered messages");
+        }
+        if (!await reader.MoveNextAsync() || reader.Current.ParseControl().GetProperty("text").GetString() != "receipt" ||
+            !backlog.TryPush(frame, 140000)) throw new InvalidDataException("Backpressure lost a receipt or blocked recovery");
+    }
     backlog.Close();
 
     using var peer = new TailRtcPeer(true, executable, openInput: () => throw new IOException("Receive-only audio opened an input"));

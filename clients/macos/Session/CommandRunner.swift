@@ -296,7 +296,8 @@ final class CommandRunner {
                     case .inspect, .review, .input: break
                     }
                     guard let geometry = capture.inputGeometry else {
-                        throw OpenSkydiveError.message(UICore.text("notice.screenChanged"))
+                        session.finish(UICore.text("notice.screenChanged"), cause: .displayChanged)
+                        return
                     }
                     let started = ContinuousClock.now
                     if action == .inspect {

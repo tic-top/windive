@@ -119,15 +119,17 @@ sealed partial class Realtime : Form, ISessionHost
                 if (args.Length > 0 && args[0] == "--realtime" && !args.Contains("--pattern"))
                     setup = new SetupState(SetupState.DefaultStore, requiresAccount: SessionController.RequiresAccount);
                 RealtimeHistory.Continuation? previous = null;
-                bool autoStart = false;
+                bool autoStart = false, reopen = false;
                 DisplaySource? selected = null;
                 while (true)
                 {
                     using var form = new Realtime(args, previous, autoStart: autoStart, selected: selected);
+                    form.reopenOnCompletion = reopen;
                     Application.Run(form);
                     result = form.controller.Result;
                     if (!form.retry) break;
                     previous = form.resumeHistory ? form.controller.Saved : null;
+                    reopen = form.reopenOnCompletion;
                     args = form.nextArgs;
                     selected = form.nextDisplay;
                     autoStart = true;
@@ -263,8 +265,8 @@ sealed partial class Realtime : Form, ISessionHost
 
     protected override void WndProc(ref Message message)
     {
-        if (message.Msg == 0x0312 && message.WParam == StopHotKey) StopAndHide(StopCause.StopShortcut);
-        if (message.Msg == 0x0312 && message.WParam == OpenHotKey) ShortcutPressed();
+        if (message.Msg == 0x0312 && stopRegistered && message.WParam == StopHotKey) StopAndHide(StopCause.StopShortcut);
+        if (message.Msg == 0x0312 && openRegistered && message.WParam == OpenHotKey + openChoice) ShortcutPressed();
         if (message.Msg == 0x001C) AppActivated(message.WParam != 0); // WM_ACTIVATEAPP
         if ((message.Msg == 0x001C && message.WParam != 0 || message.Msg == 0x02B1 && message.WParam == 8) &&
             !probing && !controller.Pattern && controller.Live) BeginInvoke(ReconcileInput);

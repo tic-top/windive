@@ -13,6 +13,8 @@ Both clients use `core/src/ui/` for flow and copy. The account step now offers â
 | Stop keys | â‡§âŒ˜. or Esc twice within a second (`OpenSkydiveApp.swift:1634-1643,1690-1693`) | one Esc (`Desktop.Stopped`) | `escape` op; Windows Ctrl+Shift+. (keymap cmd â†’ ctrl) |
 | Closing | the panel hides; the app stays in the menu bar (`OpenSkydiveApp.swift:1557,1620`) | closing the window quits | Windows hides to the notification area; Quit ends |
 | Tasks, canvases, checkpoint | context menu (`Composer.swift:81-130`), resume is a toggle applied on the next Send | label row, canvas buttons, "Clear history", "Continue previous task" | Core menu entries; Windows right-click menu |
+| Quit vs unexpected exit | original task states include `success`/`paused`/`appQuit`/`unexpectedExit` | in-memory continuation, no crash disk store | continuation stores `appQuit` or `unexpectedExit` only (`success`/`paused` map to no unexpected banner). Classification is `diagnostics::session_exit_kind`, the same sources as abnormal reports: expiry, display change, task finished, and user stop are `appQuit`; protocol/unknown `SessionClosed` and ABNORMAL sources are `unexpectedExit`. Both hosts reset the kind at `start`. Server closed and error snapshots carry `exitKind` so Preserve stores it before History closes. macOS `DisplayChanged` when capture geometry is gone is `appQuit`. Menu prompt lists stay session-scoped on both hosts. Resume stays a user toggle. Process crash still has no ledger wiring (`HISTORY-LEDGER.md`) |
+| Empty task list | Composer.swift:81-130 has no empty-state line | none | `menu.noRecentTasks` when prompts are remembered, idle, and there is nothing to resume (`menu.json`) |
 | Capture options | Settings only (`OpenSkydiveApp.swift:1616-1623`) | checkboxes in the window | Settings rows on both |
 | Reasoning, ink, frame totals | settings for new sessions (`OpenSkydiveApp.swift:1607-1615`) | fixed `medium`, on, off (`RealtimeSessionInfo.cs:78-79`) | Settings rows; Windows passes them into the offer |
 | Remember prompts | off by default; history items, checkpoint and recent prompts only when on (`OpenSkydiveApp.swift:40-42,195-198,207`) | always retained and offered | macOS |
@@ -30,3 +32,7 @@ Both clients use `core/src/ui/` for flow and copy. The account step now offers â
 
 Kept on Windows: one session per window (a new Send or Speak after a session opens a new window and starts at once),
 and an explicit manual Pause / Resume sharing control. Physical takeover behavior is the shared core effect.
+
+## Local voice readiness
+
+The original timing fields do not establish when the caption changes. We depart from the earlier Swift caption to signal when speech can be buffered locally (core/tests/fixtures/ui/composer.json:21-27). Both hosts report buffered audio to the same composer decision. Listening indicates local capture while cancellation remains available until verification. Only the local RTC offer can be prepared while idle. The official login helper starts after explicit submission.

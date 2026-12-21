@@ -74,6 +74,19 @@ const EXPECTED: &[&str] = &[
     "windows.microphone.denied",
     "windows.signal",
 ];
+pub(crate) fn session_exit_kind(source: &str, reason: Option<&str>) -> &'static str {
+    if ABNORMAL.contains(&source) {
+        return "unexpectedExit";
+    }
+    if source == "SessionClosed" {
+        return match reason {
+            None | Some("client_closed") | Some("expired") | Some("server_closed") => "appQuit",
+            _ => "unexpectedExit",
+        };
+    }
+    "appQuit"
+}
+
 const PLATFORMS: &[&str] = &["macos", "windows"];
 const INSTALLS: &[&str] = &["installed", "portable", "development"];
 
@@ -92,6 +105,16 @@ pub struct Diagnostics {
 
 fn bad(message: impl Into<String>) -> Value {
     json!({"error": "badRequest", "message": message.into()})
+}
+
+fn exit_kind_reply(request: &Value) -> Value {
+    let source = request.get("source").and_then(Value::as_str).unwrap_or("");
+    let reason = match request.get("reason") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) => Some(text.as_str()),
+        Some(_) => return bad("reason must be a string"),
+    };
+    json!({"ok": session_exit_kind(source, reason)})
 }
 
 fn flag(value: &Value) -> Option<Value> {
@@ -441,11 +464,8 @@ impl Diagnostics {
     fn abnormal(&self) -> bool {
         let Some((_, stop)) = &self.stop else { return false };
         let data = &stop["data"];
-        let source = data["source"].as_str().unwrap_or("");
-        let reason = data["reason"].as_str();
         data["success"] != true
-            && (ABNORMAL.contains(&source)
-                || (source == "SessionClosed" && matches!(reason, Some("protocol_error" | "unknown"))))
+            && session_exit_kind(data["source"].as_str().unwrap_or(""), data["reason"].as_str()) == "unexpectedExit"
             && !self.message.as_deref().is_some_and(expected)
     }
 
@@ -559,6 +579,7 @@ pub fn call(handle: Option<&mut Diagnostics>, request: &Value) -> Value {
         return match op {
             "endpoint" => json!({"ok": ENDPOINT}),
             "response" => response(request),
+            "exitKind" => exit_kind_reply(request),
             _ => bad(format!("unknown stateless op {op:?}")),
         };
     };
@@ -581,6 +602,7 @@ pub fn call(handle: Option<&mut Diagnostics>, request: &Value) -> Value {
         "report" => diagnostics.report(request).unwrap_or_else(|error| error),
         "endpoint" => json!({"ok": ENDPOINT}),
         "response" => response(request),
+        "exitKind" => exit_kind_reply(request),
         _ => bad(format!("unknown op {op:?}")),
     }
 }

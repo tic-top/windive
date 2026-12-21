@@ -96,6 +96,7 @@ final class ApplicationCore {
         let totals: RealtimeSessionInfo.Totals?
         let reply: [String: Any]?
         let effects: [Effect]
+        let exitKind: String?
 
         init(_ fields: [String: Any]) throws {
             guard fields["version"] as? Int == 1, let generation = fields["generation"] as? UInt64,
@@ -132,6 +133,7 @@ final class ApplicationCore {
             label = info?["label"] as? String
             totals = RealtimeSessionInfo.Totals(core: info?["totals"])
             reply = fields["reply"] as? [String: Any]
+            exitKind = fields["exitKind"] as? String
             effects = try names.map { name in
                 guard let effect = Effect(rawValue: name) else { throw CoreJSON.Invalid() }
                 return effect

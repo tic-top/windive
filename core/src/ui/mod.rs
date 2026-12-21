@@ -33,7 +33,7 @@ pub mod copy;
 pub mod settings;
 pub mod setup;
 
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 
 use crate::commands::fixture::{contains, expand};
 use crate::session_info::Platform;
@@ -156,6 +156,7 @@ fn composer_op(request: &Value) -> Result<Value, Error> {
     Ok(composer::view(&composer::State {
         voice_coach: flag(request, "voiceCoach")?,
         voice_starting: flag(request, "voiceStarting")?,
+        voice_buffered: flag(request, "voiceBuffered")?,
         voice_on: flag(request, "voiceOn")?,
         working: flag(request, "working")?,
         suppress_commands: flag(request, "suppressCommands")?,
@@ -183,6 +184,8 @@ fn menu_op(request: &Value) -> Result<Value, Error> {
             can_resume_remotely: flag(saved, "canResumeRemotely")?,
             has_task_notes: flag(saved, "hasTaskNotes")?,
             history_item_count: number(saved, "historyItemCount")?,
+            exit_kind: crate::history::parse_exit_kind(optional(saved, "exitKind")?)
+                .map_err(|_| bad("exitKind must be appQuit or unexpectedExit"))?,
         }),
     };
     let totals = match request.get("totals") {

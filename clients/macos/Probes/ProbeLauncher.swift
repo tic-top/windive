@@ -246,6 +246,7 @@ enum ProbeLauncher {
                     }
                     let speech = modes.first == "--voice-pattern" || modes.first == "--voice-window-pattern" || modes.first == "--voice-session-pattern"
                         ? try MacSpeechProbe() : nil
+                    if inputProbe && speech == nil { try peer.prepareOffer(sendAudio: false) }
                     let credentials = CommandLine.arguments.contains("--anonymous") || !SkydiveRealtimeSignal.current.usesChatGPTSession
                         ? nil : try await ChatGPTSession.read()
                     let connectionStart = ContinuousClock.now

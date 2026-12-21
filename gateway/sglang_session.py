@@ -49,6 +49,12 @@ MODEL_PROFILES = {
         "stop": [],
         "style": "raw",
     },
+    "qwen3_omni": {
+        "image_token": "<|vision_start|><|image_pad|><|vision_end|>",
+        "audio_token": "<|audio_start|><|audio_pad|><|audio_end|>",
+        "stop": ["<|im_end|>"],
+        "style": "chatml",
+    },
     "qwen_vl": {
         "image_token": "<|vision_start|><|image_pad|><|vision_end|>",
         "audio_token": "<|audio_bos|><|AUDIO|><|audio_eos|>",
@@ -84,6 +90,8 @@ def detect_profile_name(model_path):
         return "gemma4"
     if any(k in lower for k in ("phi-4", "phi4")):
         return "phi4mm"
+    if "qwen3" in lower and "omni" in lower:
+        return "qwen3_omni"
     if any(k in lower for k in ("qwen", "ui-tars", "uitars")):
         return "qwen_vl"
     return "raw"
@@ -205,6 +213,61 @@ def estimate_audio_tokens(pcm_bytes, sample_rate=16000):
     return max(1, math.ceil(seconds * 10))
 
 
+def parse_compact_action(text):
+    line = text.strip().splitlines()[0].strip()
+    if not line:
+        return None
+    head, _, rest = line.partition(" ")
+    op = head.lower()
+    rest = rest.strip()
+    if op in ("wait", "inspect", "finish", "release"):
+        if op == "release" and rest:
+            return {"type": "release", "key": rest}
+        return {"type": op}
+    if op == "text" and rest:
+        return {"type": "text", "text": rest}
+    if op == "press" and rest:
+        return {"type": "press", "key": rest}
+    if op == "hotkey" and rest:
+        return {"type": "hotkey", "name": rest}
+    if op == "hold" and rest:
+        return {"type": "hold", "key": rest}
+    parts = line.split()
+    if op in ("click", "rclick", "mclick") and len(parts) == 3:
+        btn = {"click": "left", "rclick": "right", "mclick": "middle"}[op]
+        return {"type": "click", "x": int(float(parts[1])), "y": int(float(parts[2])), "button": btn}
+    if op == "move" and len(parts) == 3:
+        return {"type": "move", "x": int(float(parts[1])), "y": int(float(parts[2]))}
+    if op in ("drag", "rdrag") and len(parts) == 5:
+        btn = "right" if op == "rdrag" else "left"
+        return {
+            "type": "drag",
+            "x": int(float(parts[1])),
+            "y": int(float(parts[2])),
+            "to_x": int(float(parts[3])),
+            "to_y": int(float(parts[4])),
+            "button": btn,
+        }
+    if op == "scroll" and len(parts) in (4, 5):
+        if len(parts) == 4:
+            return {"type": "scroll", "x": int(float(parts[1])), "y": int(float(parts[2])), "dy": int(float(parts[3]))}
+        return {
+            "type": "scroll",
+            "x": int(float(parts[1])),
+            "y": int(float(parts[2])),
+            "dx": int(float(parts[3])),
+            "dy": int(float(parts[4])),
+        }
+    if op == "confirm" and len(parts) in (3, 4):
+        act = {"type": "confirm", "x": int(float(parts[1])), "y": int(float(parts[2]))}
+        if len(parts) == 4:
+            act["duration_ms"] = int(float(parts[3]))
+        return act
+    if op == "sleep" and len(parts) == 2:
+        return {"type": "sleep", "ms": int(float(parts[1]))}
+    return None
+
+
 def parse_model_reply(raw_text):
     text = (raw_text or "").strip()
     if not text or text in ("<SILENT>", "<EOS>", "SILENT"):
@@ -220,13 +283,15 @@ def parse_model_reply(raw_text):
         except json.JSONDecodeError:
             decoder = json.JSONDecoder()
             action, _ = decoder.raw_decode(text[start:])
-    else:
-        action = json.loads(text)
-    if isinstance(action, list) and action and isinstance(action[0], dict):
-        action = action[0]
-    if not isinstance(action, dict):
-        raise ValueError("expected action object")
-    return action
+        if isinstance(action, list) and action and isinstance(action[0], dict):
+            action = action[0]
+        if not isinstance(action, dict):
+            raise ValueError("expected action object")
+        return action
+    compact = parse_compact_action(text)
+    if compact is not None:
+        return compact
+    raise ValueError("expected action object")
 
 
 class SglangStreamSession:

@@ -145,8 +145,22 @@ sealed class SkydiveSetup : Form
     static Label Wrapping() => new() { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, UseMnemonic = false,
         TextAlign = ContentAlignment.TopCenter, Margin = new Padding(0, 2, 0, 2) };
 
-    public SkydiveSetup(SetupState setup)
+    readonly FlowLayoutPanel choices = new() { AutoSize = true, Anchor = AnchorStyles.None, WrapContents = false };
+    readonly Func<string?>? shortcut;
+    internal void RefreshShortcut()
     {
+        if (!IsDisposed && setup.View.Step == "shortcut") Render();
+    }
+
+    public SkydiveSetup(SetupState setup, Func<string?>? shortcut = null, string[]? labels = null, Action<string>? choose = null)
+    {
+        this.shortcut = shortcut;
+        foreach (string label in labels ?? [])
+        {
+            var button = new Button { Text = label, AutoSize = true };
+            button.Click += (_, _) => choose?.Invoke(label);
+            choices.Controls.Add(button);
+        }
         this.setup = setup;
         Icon = AppIcons.Window;
         Text = UICore.Text("setup.title");
@@ -169,7 +183,7 @@ sealed class SkydiveSetup : Form
         var body = new TableLayoutPanel { Anchor = AnchorStyles.Left | AnchorStyles.Right, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Margin = Padding.Empty, Padding = new Padding(32, 28, 32, 14), ColumnCount = 1 };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (var text in new Control[] { heading, detail, note })
+        foreach (var text in new Control[] { heading, detail, note, choices })
         {
             body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.Controls.Add(text, 0, body.RowStyles.Count - 1);
@@ -226,7 +240,14 @@ sealed class SkydiveSetup : Form
         bool ready = view.Step == "ready";
         hero.Font = ready ? symbol : wordmark;
         hero.Text = ready ? CompletedGlyph : view.Keys ?? UICore.Text("setup.wordmark");
-        heading.Show(view.Heading);
+        choices.Visible = view.Step == "shortcut" && choices.Controls.Count > 0;
+        if (view.Step == "shortcut" && shortcut != null)
+        {
+            string? keys = shortcut();
+            hero.Text = keys?.Replace('+', ' ') ?? UICore.Text("setup.wordmark");
+            heading.Show(keys == null ? "Choose an available shortcut or open Skydive from the tray" : $"Press {keys} to open Skydive");
+        }
+        else heading.Show(view.Heading);
         detail.Text = view.Detail ?? "";
         note.Text = view.Note ?? "";
         note.Visible = view.Note != null;

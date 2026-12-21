@@ -145,6 +145,10 @@ int skydive_abi_check(void) {
                                                  (SkydiveSize){0, 0}, (SkydiveSize){0, 0});
         if (video.width != 1024 || video.height != 664 || detail.width != 1182 || detail.height != 768) return 30;
         if (skydive_size_blocks(detail, (SkydiveSize){0, 0}) != 888) return 30;
+        if (skydive_target_bitrate(640 * 480, 60.0, 1.0) != 1228800 ||
+            skydive_target_bitrate(100, 30.0, 1.0) != 500000 ||
+            skydive_target_bitrate(640 * 480, 120.0, 0.75) != 1843200 ||
+            skydive_target_bitrate(1600 * 900, 60.0, 1.0) != 5760000) return 30;
         uint64_t fixed = 0;
         if (skydive_capture_time(2208988800500000000ULL, &fixed) != 2208988800500LL || fixed != 0x83aa7e8080000000ULL)
             return 30;

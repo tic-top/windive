@@ -1,0 +1,24 @@
+{
+ "name": "exit",
+ "source": "RealtimeHistory makeContinuation exitKind",
+ "steps": [
+  {"op": "new", "as": "h", "account": "account", "target": "offline"},
+  {"op": "receive", "on": "h", "event": {"type": "session.created", "session": {"id": "first"}}, "replies": []},
+  {"op": "record", "on": "h", "text": "keep", "session_id": "first"},
+  {"op": "continuation", "on": "h", "account": "account", "target": "offline", "exitKind": "unexpectedExit",
+   "as": "saved",
+   "expect": {"can_resume": false, "has_task_notes": false, "exit_kind": "unexpectedExit", "texts": ["keep"], "tasks": []}},
+  {"op": "snapshot", "as": "fromSaved", "continuation": "saved"},
+  {"op": "resume", "as": "r", "session_id": "second", "continuation": "saved", "account": "account", "target": "offline"},
+  {"op": "receive", "on": "r", "event": {"type": "session.created", "session": {"id": "second"}}, "replies": []},
+  {"op": "check", "on": "r", "texts": ["keep"]},
+  {"op": "session_fields", "continuation": "saved", "account": "account", "target": "offline", "expect": {}},
+  {"op": "continuation", "on": "r", "account": "account", "target": "offline",
+   "expect": {"exit_kind": null, "texts": ["keep"]}},
+  {"op": "continuation", "on": "h", "account": "account", "target": "offline", "exitKind": "appQuit",
+   "expect": {"exit_kind": "appQuit"}},
+  {"op": "continuation", "on": "h", "account": "account", "target": "offline",
+   "expect": {"exit_kind": null}},
+  {"op": "continuation", "on": "h", "account": "account", "target": "offline", "exitKind": "crash", "error": "badRequest"}
+ ]
+}

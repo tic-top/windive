@@ -336,11 +336,16 @@ enum SessionProbe {
         guard !state.view.working, state.view.savedSession == nil, state.view.totals?.input == 37, state.view.totals?.output == 2,
               state.view.recentPrompts.isEmpty, state.view.tasks.isEmpty else { throw failure }
         try state.dispatch("start", ["voice": true])
-        guard state.view.voiceStarting, !state.view.voiceOn else { throw failure }
+        guard state.view.voiceStarting, !state.view.voiceOn, !state.view.voiceBuffered else { throw failure }
+        state.view.markVoiceBuffered()
+        guard state.view.voiceBuffered else { throw failure }
+        state.view.setMicrophoneEnabled(false)
+        guard !state.view.voiceBuffered else { throw failure }
+        state.view.markVoiceBuffered()
         try state.handle(["type": "session.created", "session": ["id": "voice"]], expectedSessionID: "voice")
         try? previousCommands.track("late")
         try state.handle(["type": "input.accepted", "delivery": "inference_transport", "client_event_id": "late"], expectedSessionID: "voice")
-        guard state.view.voiceOn, !state.view.voiceStarting, !state.view.working else { throw failure }
+        guard state.view.voiceOn, !state.view.voiceStarting, !state.view.voiceBuffered, !state.view.working else { throw failure }
         state.view.setVoiceLevel(0.5)
         guard state.view.voiceLevel == 0.5 else { throw OpenSkydiveError.message("语音启动后没有音量反馈。") }
         state.composerFocusChanged(true)
