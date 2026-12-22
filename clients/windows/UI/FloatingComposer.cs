@@ -23,7 +23,6 @@ sealed partial class Realtime
     /// Watches for the pointer leaving the capsule while the hover × shows.
     readonly System.Windows.Forms.Timer hoverWait = new() { Interval = 100 };
     readonly System.Windows.Forms.Timer voiceMeterTimer = new() { Interval = 120 };
-    Windows.UI.ViewManagement.UISettings? motionSettings;
     readonly Font editorFont = new("Segoe UI", 9.75f), coachFont = new("Segoe UI", 7.125f);
     bool outsidePending, hovering;
     int outsideReleased;
@@ -233,7 +232,7 @@ sealed partial class Realtime
             prompt.Font = coach ? coachFont : editorFont;
             int lines = coach ? 1 : Math.Clamp(prompt.Lines.Length, 1, 5);
             int extra = (lines - 1) * prompt.Font.Height;
-            var capsuleSize = new Size(Px(coach ? 172 : 240), Px(coach ? 27 : 36) + extra);
+            var capsuleSize = new Size(Px(coach ? CoachWidth : FieldWidth), Px(coach ? CoachHeight : FieldHeight) + extra);
             capsule.Fill = viewState.VoiceOn ? VoiceFill : CapsuleFill;
             capsule.Size = capsuleSize;
             UpdateFocusRing();
@@ -261,7 +260,7 @@ sealed partial class Realtime
             // The hover ×: 16 across, its centre 6 right of and 7 below the capsule's top-left corner.
             dismiss.Text = dismiss.AccessibleName = view.Label("dismiss");
             if (composerTips.GetToolTip(dismiss) != dismiss.Text) composerTips.SetToolTip(dismiss, dismiss.Text);
-            bool showDismiss = hovering && view.Dismiss != null;
+            bool showDismiss = hovering && view.Dismiss != null && !Folding;
 
             // The voice tip: 170 × 44, title over detail.
             bool tip = view.VoiceTip is not null;
@@ -300,6 +299,7 @@ sealed partial class Realtime
             var parts = new List<Control> { capsule };
             if (showDismiss) parts.Add(dismiss);
             if (tip) parts.Add(tipBubble);
+            composerShapes = parts.ToArray();
             composerParts = Shape(this, parts, composerParts);
             if (!probing && WindowState == FormWindowState.Normal) PlaceComposer(this, screen);
         }
@@ -396,10 +396,12 @@ sealed partial class Realtime
         if (pill == null || !pill.CanShow())
         {
             LeaveCompact();
+            RestMotion();
             WindowState = FormWindowState.Minimized;
             Show();
             return;
         }
+        FoldComposer(toCompact: true);
         if (!probing) pill.Present(display);
     }
 
@@ -438,7 +440,7 @@ sealed partial class Realtime
         if (voiceMeterTimer.Enabled)
         {
             var (capturing, level) = controller.Microphone;
-            meter = VoiceMeter.Sample(capturing, level, capturing && (motionSettings ??= new()).AnimationsEnabled);
+            meter = VoiceMeter.Sample(capturing, level, capturing && MotionClock.Animated);
         }
         disconnectVoice.Meter = meter;
         if (pill is { IsDisposed: false }) pill.Meter = meter;
@@ -493,12 +495,32 @@ sealed partial class Realtime
             BackColor = fill;
         }
 
-        float Corner => radius > 0 ? radius : Height / 2f;
+        float? faceWidth;
+        float faceScale = 1;
+
+        internal bool Show(float? width, float scale)
+        {
+            if (faceWidth == width && faceScale == scale) return false;
+            (faceWidth, faceScale) = (width, scale);
+            UpdateShape();
+            return true;
+        }
+
+        internal RectangleF Face
+        {
+            get
+            {
+                float width = Math.Min(Width, faceWidth ?? Width) * faceScale, height = Height * faceScale;
+                return new((Width - width) / 2, Height - height, width, height);
+            }
+        }
+
+        float Corner => radius > 0 ? radius : Face.Height / 2;
 
         void UpdateShape()
         {
             if (Width <= 0 || Height <= 0) return;
-            using var path = Outline(new RectangleF(0, 0, Width, Height), Corner);
+            using var path = Outline(Face, Corner);
             var old = Region;
             Region = new Region(path);
             old?.Dispose();
@@ -528,7 +550,7 @@ sealed partial class Realtime
             g.Clear(Border);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float inset = BorderWidth;
-            using var path = Outline(new RectangleF(inset, inset, Width - 2 * inset, Height - 2 * inset), Math.Max(1, Corner - inset));
+            using var path = Outline(RectangleF.Inflate(Face, -inset, -inset), Math.Max(1, Corner - inset));
             using var brush = new SolidBrush(fill);
             g.FillPath(brush, path);
         }
@@ -574,11 +596,14 @@ sealed partial class Realtime
 
     /// The composer's icon controls, drawn on the surface they sit on like the plain SF Symbols of
     /// Composer.swift `iconButton`; the pointer over one gives it a round highlight.
-    sealed class ComposerButton : Button
+    sealed class ComposerButton : IconButton
     {
         internal string Symbol { get; set; }
         VoiceMeter? voiceMeter;
         internal VoiceMeter? Meter { get => voiceMeter; set => SetVoiceMeter(this, ref voiceMeter, value); }
+
+        protected override bool Highlighted => Symbol is not ("stop" or "dismiss");
+        protected override bool Cued => Focused;
 
         public ComposerButton(string symbol)
         {
@@ -632,11 +657,9 @@ sealed partial class Realtime
                 g.FillRectangle(square, 10, 10, 12, 12);
                 return;
             }
-            if (hover)
-            {
-                using var highlight = new SolidBrush(Hover);
-                g.FillEllipse(highlight, 1, 1, 30, 30);
-            }
+            float points = side * 96 / DeviceDpi;
+            float circle = 32 * (points < 20 ? 16 : 24) / points;
+            PaintHighlight(g, new RectangleF(16 - circle / 2, 16 - circle / 2, circle, circle));
             switch (Symbol)
             {
                 case "send": Line(16, 24, 16, 8); Line(10, 14, 16, 8); Line(22, 14, 16, 8); break;

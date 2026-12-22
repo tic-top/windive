@@ -30,6 +30,7 @@ sealed partial class Realtime
             finally { RealtimePointer.ReservedOpen = null; }
         }
         ProbeComposerWindow();
+        ProbeComposerMotion();
         ProbeVoiceMeterControls();
         ProbeVoiceRecovery();
         ProbeOutsideClick();
@@ -164,6 +165,102 @@ sealed partial class Realtime
         button.Meter = compact.Meter = null;
         if (button.AccessibleDescription != null || compact.Orb.AccessibleDescription != null)
             throw new InvalidDataException("Idle composer controls should clear their microphone description.");
+    }
+
+    static void ProbeComposerMotion()
+    {
+        static void Check(bool condition, string message)
+        {
+            if (!condition) throw new InvalidDataException("Composer motion: " + message);
+        }
+        using var window = new Realtime(["--realtime"], null, probe: true);
+        int Px(float n) => Realtime.Px(window, n);
+        try
+        {
+            MotionClock.ProbeTime = 100;
+            Place(window);
+            float full = window.capsule.Face.Width;
+            window.CollapseComposer();
+            var pill = window.pill ?? throw new InvalidDataException("Missing floating composer");
+            Place(pill);
+            var bar = pill.Expand.Bounds;
+            bool Header(float fromCenter) => pill.Region!.IsVisible(pill.Width / 2 - Px(fromCenter), Px(18));
+            Check(window.compact && !window.Visible && Header(110), "the closing header starts at full width");
+            void Click() => ((ISessionHost)window).ProtectControls("click",
+                pill.Location + new Size(pill.Width / 2 - Px(110), Px(18)) - (Size)window.controller.Bounds.Location, false);
+            Click();
+            Check(!pill.Visible, "the model's click passes the closing header");
+            Place(pill);
+            MotionClock.ProbeTime = 100.15;
+            window.RenderMotion();
+            Check(!Header(110) && Header(36), "the header narrows");
+            MotionClock.ProbeTime = 102;
+            window.RenderMotion();
+            Check(!Header(36) && window.motion.FoldAt(102).Settled, "the header is gone at rest");
+            Click();
+            Check(pill.Visible, "the pill stays for a click beside it");
+
+            window.StartSubmitMotion();
+            MotionClock.ProbeTime = 102.2625;
+            window.RenderMotion();
+            Check(Math.Abs(pill.Expand.Top - bar.Top - 2.5f * pill.DeviceDpi / 96) <= 1 &&
+                pill.Region!.IsVisible(pill.Width / 2 + Px(28), bar.Top + Px(8)) &&
+                !pill.Region!.IsVisible(pill.Width / 2 + Px(28), bar.Top + 1), "the pill dips on submit");
+            MotionClock.ProbeTime = 103;
+            window.RenderMotion();
+            Check(pill.Expand.Bounds == bar && !window.motion.Moving(103), "the pill comes back");
+
+            window.ShowWindow(false);
+            float opening = window.capsule.Face.Width;
+            MotionClock.ProbeTime = 103.12;
+            window.RenderMotion();
+            float wider = window.capsule.Face.Width;
+            Check(window.Visible && !pill.Visible && opening < full / 2 && wider > opening && wider < full, "the capsule opens");
+            Check(window.composerParts is [var part] && part == window.capsule.Bounds, "the whole capsule stays protected while it opens");
+            window.CollapseComposer();
+            Check(Header(wider * 96 / window.DeviceDpi / 2 - 4) && !Header(116), "a collapse continues from the open width");
+            window.ShowWindow(false);
+            MotionClock.ProbeTime = 105;
+            window.RenderMotion();
+            Check(window.capsule.Face.Width == full && !window.motionTimer.Enabled, "the capsule rests at full width");
+
+            using var button = new ComposerButton("mic") { Size = new Size(48, 52) };
+            button.SetPointer(true, false);
+            MotionClock.ProbeTime = 105.25;
+            Check(button.HighlightOpacity == 0.12, "hover fades in");
+            button.SetPointer(true, true);
+            Check(button.HighlightOpacity == 0.36, "a press shows at once");
+            button.SetPointer(false, false);
+            Check(button.HighlightOpacity == 0.36, "a release starts from the press");
+            MotionClock.ProbeTime = 105.5;
+            Check(button.HighlightOpacity == 0, "a release fades out");
+
+            MotionClock.ProbeTime = null;
+            window.CollapseComposer();
+            window.StartSubmitMotion();
+            Check(!window.motion.Moving(MotionClock.Now) && !window.motionTimer.Enabled && !Header(36), "reduced motion moves at once");
+
+            static void Pump(double seconds)
+            {
+                for (double end = MotionClock.Now + seconds; MotionClock.Now < end; Thread.Sleep(5)) Application.DoEvents();
+            }
+            MotionClock.ProbeLive = true;
+            window.ShowWindow(false);
+            Check(window.motionTimer.Enabled && window.capsule.Face.Width < full / 2, "the timer starts with the opening");
+            Pump(1.5);
+            Check(!window.motionTimer.Enabled && window.capsule.Face.Width == full, "the timer opens the capsule and stops");
+            window.CollapseComposer();
+            window.StartSubmitMotion();
+            Check(window.motionTimer.Enabled && Header(36), "the timer starts with the closing");
+            Pump(1.5);
+            Check(!window.motionTimer.Enabled && !Header(36) && pill.Expand.Bounds == bar, "the timer closes the header and stops");
+        }
+        finally
+        {
+            MotionClock.ProbeTime = null;
+            MotionClock.ProbeLive = false;
+        }
+        Console.WriteLine("PASS composer motion: fold, retarget, submit, button highlight, click guard, live timer, rest and reduced motion");
     }
 
     static void ProbeComposerWindow()

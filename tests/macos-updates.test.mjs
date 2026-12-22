@@ -33,6 +33,9 @@ test('macOS bundle checks signed Windive feeds and verifies the archive before e
     'SUEnableAutomaticChecks', 'SUAutomaticallyUpdate']) assert.equal(plist[key], true, key)
   for (const key of ['SUAllowsKeyRotationBeforeExtraction', 'SUAllowsPackageUpdates']) assert.equal(plist[key], false, key)
   execFileSync('codesign', ['--verify', '--deep', '--strict', app])
+  const entitlements = execFileSync('codesign', ['-d', '--entitlements', '-', '--xml', app])
+  const rights = JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', '-'], { input: entitlements }))
+  assert.equal(rights['com.apple.security.device.audio-input'], true)
   for (const executable of ['MacOS/OpenSkydive', 'Helpers/CaptureBackdrop.app/Contents/MacOS/CaptureBackdrop']) {
     const loads = execFileSync('otool', ['-arch', 'all', '-l', join(app, 'Contents', executable)], { encoding: 'utf8' })
     for (const match of loads.matchAll(/cmd LC_RPATH\s+cmdsize \d+\s+path (.*?) \(offset/g)) {

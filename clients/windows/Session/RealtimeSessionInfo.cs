@@ -70,14 +70,13 @@ sealed class RealtimeSessionInfo : IDisposable
 
     /// The `POST /realtime/sd` body (core `offer` op). `pattern`, the
     /// synthetic run, asks for the minimal offer, which cannot resume.
-    /// `reasoning`, `ink` and `telemetry` are the settings for new sessions (as macOS `connect`).
     public static JsonObject Offer(string sdp, bool pattern, JsonObject resume, string reasoning = "medium",
-        bool ink = true, bool telemetry = false, string platform = "windows")
+        bool ink = true, string platform = "windows")
     {
         var request = new JsonObject
         {
             ["op"] = "offer", ["platform"] = platform, ["sdp"] = sdp, ["reasoning"] = reasoning,
-            ["ink"] = ink, ["telemetry"] = telemetry, ["minimal"] = pattern, ["resume"] = resume.DeepClone()
+            ["ink"] = ink, ["minimal"] = pattern, ["resume"] = resume.DeepClone()
         };
         var response = Invoke(IntPtr.Zero, request.ToJsonString());
         if (response["ok"] is JsonObject body) return body.DeepClone().AsObject();

@@ -360,12 +360,13 @@ foreach (var step in JsonNode.Parse(File.ReadAllText(Path.Combine(
 var offer = RealtimeSessionInfo.Offer("v=0", false, new());
 var computer = offer["session"]!["computer"]!;
 Check(computer["platform"]!.GetValue<string>() == "windows" && computer["inspect"]!.GetValue<bool>() &&
+      offer["session"]!["frame_telemetry"]!.GetValue<bool>() &&
       computer["keyboard"]!["keys"]!.AsArray().Count == 21 &&
       computer["keyboard"]!["symbolic_hotkeys"]!.AsArray().Count == 2 && offer["session"]!["history"] == null &&
       offer["transport"]!["dcid"]!.GetValue<int>() == 0 && offer["transport"]!["sdp"]!.GetValue<string>() == "v=0");
 var minimal = RealtimeSessionInfo.Offer("v=0", true, new());
 Check(minimal["session"]!["computer"]!["command_extensions"]!.AsArray().Count == 0 &&
-      minimal["session"]!["computer"]!["inspect"] == null);
+      minimal["session"]!["computer"]!["inspect"] == null && minimal["session"]!["frame_telemetry"] == null);
 var resumed = RealtimeSessionInfo.Offer("v=0", false, new() { ["history"] = new JsonObject { ["n"] = 1 },
                                                               ["state_checkpoint"] = new JsonObject() });
 Check(resumed["session"]!["history"]!["n"]!.GetValue<int>() == 1);

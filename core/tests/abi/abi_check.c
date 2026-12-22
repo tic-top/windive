@@ -245,5 +245,26 @@ int skydive_abi_check(void) {
         skydive_diagnostics_free(diagnostics);
         if (!ok) return 38;
     }
+    {
+        double duration = skydive_composer_submit_duration();
+        SkydiveComposerSubmit submit = skydive_composer_submit(0.225);
+        if (submit.settled || submit.press_scale < 0.9599 || submit.press_scale > 0.9601) return 39;
+        submit = skydive_composer_submit(duration);
+        if (!submit.settled || submit.press_scale != 1.0 || submit.pill_scale != 1.0 || submit.pill_shift != 0.0) return 40;
+        SkydiveComposerFoldSpring spring = skydive_composer_fold_spring(1.0);
+        if (spring.response != 0.48 || spring.damping_fraction != 0.72011 || spring.blend_duration != 0.25) return 41;
+        SkydiveComposerFold fold = {0.25, 1.0, 3.0};
+        SkydiveComposerFoldSample sample = skydive_composer_fold(fold, 0.0);
+        if (sample.settled || sample.progress != 0.25 || sample.velocity < 2.999 || sample.velocity > 3.001) return 42;
+        sample = skydive_composer_fold(fold, 5.0);
+        if (!sample.settled || sample.progress != 1.0 || sample.velocity != 0.0) return 43;
+        if (skydive_composer_fold_width(0.5, 240.0, 36.0) != 138.0) return 44;
+        SkydiveComposerHighlight highlight = skydive_composer_highlight_target(true, true, false, false);
+        if (highlight.to != 0.12 || highlight.duration != 0.2) return 45;
+        highlight.from = 0.36;
+        if (skydive_composer_highlight_opacity(highlight, 0.2) != 0.12) return 46;
+        if (skydive_composer_highlight_target(false, true, true, false).to != 0.0) return 47;
+        if (skydive_composer_fold_drop(1.0, 36.0, 54.0) != 9.0) return 48;
+    }
     return 0;
 }

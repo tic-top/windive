@@ -394,7 +394,7 @@ foreach (bool telemetry in new[] { true, false })
     var pending = test.InspectAsync(Stamp(time), default);
     var stamp = Stamp(time);
     var message = telemetry
-        ? JsonSerializer.SerializeToElement(new { type = "telemetry.frame", frame_id = 1, metrics = new { }, input_video_capture_ntp_ms = stamp })
+        ? JsonSerializer.SerializeToElement(new { type = "telemetry.frame", frame_id = 1, input_video_capture_ntp_ms = stamp })
         : JsonSerializer.SerializeToElement(new { op = "ready", command_id = "move", command = new { type = "computer.move" }, input_video_capture_ntp_ms = stamp });
     Check((telemetry ? test.Receive(message) : test.ReceiveUpdate(message)) && await pending == ("succeeded", null));
     Check(test.Ordinary(new(key, Advance(), true)));

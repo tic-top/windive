@@ -327,7 +327,7 @@ sealed partial class SessionController : IDisposable
         // core/SESSION-DIVERGENCES.md); any other gateway gets the Windows ones.
         var platform = official ? "macos" : "windows";
         var request = pattern ? RealtimeSessionInfo.Offer(offer, pattern, history.SessionFields(), platform: platform)
-            : RealtimeSessionInfo.Offer(offer, pattern, history.SessionFields(), Settings.Reasoning, Settings.OfferInk, Settings.FrameTelemetry, platform: platform);
+            : RealtimeSessionInfo.Offer(offer, pattern, history.SessionFields(), Settings.Reasoning, Settings.OfferInk, platform: platform);
         var answer = await SkydiveRealtimeSignal.Exchange(endpoint!, official, credentials, request, shutdown.Token);
         session = answer.SessionId;
         return answer.Sdp;

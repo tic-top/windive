@@ -21,6 +21,7 @@ let package = Package(
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
             path: "clients/macos",
+            exclude: ["OpenSkydive.entitlements"],
             linkerSettings: [.unsafeFlags([
                 "-L", coreLibrary,
                 "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",

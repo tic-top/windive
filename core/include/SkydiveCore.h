@@ -267,6 +267,26 @@ SkydiveDiagnostics *skydive_diagnostics_new(void);
 void skydive_diagnostics_free(SkydiveDiagnostics *handle);
 char *skydive_diagnostics_call(SkydiveDiagnostics *handle, const char *request);
 
+typedef struct {
+    double press_scale, pill_scale, pill_shift;
+    bool settled;
+} SkydiveComposerSubmit;
+typedef struct { double response, damping_fraction, blend_duration; } SkydiveComposerFoldSpring;
+typedef struct { double from, to, velocity; } SkydiveComposerFold;
+typedef struct {
+    double progress, velocity;
+    bool settled;
+} SkydiveComposerFoldSample;
+typedef struct { double from, to, duration; } SkydiveComposerHighlight;
+double skydive_composer_submit_duration(void);
+SkydiveComposerSubmit skydive_composer_submit(double elapsed);
+SkydiveComposerFoldSpring skydive_composer_fold_spring(double to);
+SkydiveComposerFoldSample skydive_composer_fold(SkydiveComposerFold fold, double elapsed);
+double skydive_composer_fold_width(double progress, double field_width, double diameter);
+double skydive_composer_fold_drop(double progress, double diameter, double orb);
+SkydiveComposerHighlight skydive_composer_highlight_target(bool enabled, bool hovered, bool pressed, bool reduce_motion);
+double skydive_composer_highlight_opacity(SkydiveComposerHighlight highlight, double elapsed);
+
 #ifdef __cplusplus
 }
 #endif

@@ -85,7 +85,11 @@ struct Composer: View {
     var body: some View {
         let view = view
         VStack(spacing: 8) {
-            if state.compact { compactControls(view) } else { expandedControls(view) }
+            if state.compact {
+                compactControls(view).transition(.identity)
+            } else {
+                expandedControls(view).transition(.identity)
+            }
             if let tip = view.voiceTip { voiceTip(tip) }
             if let notice = state.notice, !notice.isEmpty {
                 noticeRow(notice, view)
@@ -103,7 +107,7 @@ struct Composer: View {
         .task(id: state.voiceOn && state.microphoneEnabled && !reduceMotion) {
             if state.voiceOn && state.microphoneEnabled && !reduceMotion { await controller.watchVoiceMeter() }
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.81), value: state.compact)
+        .modifier(ComposerStage(compact: state.compact, submissions: state.submissions, reduceMotion: reduceMotion))
         .contextMenu {
             ForEach(UICore.menu(state.menuInput).items) { item in menuItem(item) }
         }
@@ -187,6 +191,10 @@ struct Composer: View {
         .background(.regularMaterial, in: Capsule())
     }
 
+    private var headerSize: CGSize {
+        state.voiceCoach ? CGSize(width: 172, height: 27) : CGSize(width: 240, height: 36)
+    }
+
     private func expandedControls(_ view: UICore.ComposerView) -> some View {
         HStack(spacing: 2) {
             ZStack(alignment: .leading) {
@@ -218,16 +226,14 @@ struct Composer: View {
             }
         }
         .padding(.trailing, state.voiceCoach ? 5 : 6)
-        .frame(width: state.voiceCoach ? 172 : 240, height: state.voiceCoach ? 27 : 36)
         .foregroundStyle(composerInk)
-        .background { glass(voice: state.voiceOn, compact: false) }
-        .overlay {
-            if focused { Capsule().stroke(Color.accentColor.opacity(0.61), lineWidth: state.voiceCoach ? 1 : 2).padding(-1) }
-        }
+        .modifier(FoldingHeader(size: headerSize, ringWidth: focused ? (state.voiceCoach ? 1 : 2) : nil,
+                                glass: glass(voice: state.voiceOn, compact: false)))
         .overlay(alignment: .topLeading) {
             if overCapsule || overDismiss, let action = view.dismiss { dismissButton(action, view) }
         }
         .onHover { overCapsule = $0 }
+        .modifier(HeaderPress())
         .offset(x: state.voiceCoach ? -73 : 0)
     }
 
@@ -277,6 +283,10 @@ struct Composer: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(view.label("orb"))
+            .background(alignment: .top) {
+                ClosingHeader(size: headerSize, orb: 54, glass: glass(voice: state.voiceOn, compact: false))
+            }
+            .modifier(HeaderPress())
             .zIndex(1)
 
             HStack(spacing: 3) {
@@ -298,7 +308,12 @@ struct Composer: View {
             .frame(width: view.compactWide ? 170 : 88, height: 27)
             .foregroundStyle(composerInk)
             .background { glass(voice: false, compact: true) }
+            .modifier(PillBounce())
         }
+    }
+
+    private var iconStyle: ComposerIconStyle {
+        ComposerIconStyle(diameter: state.voiceCoach ? 16 : 24, reduceMotion: reduceMotion)
     }
 
     private func iconButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
@@ -307,7 +322,7 @@ struct Composer: View {
                 .frame(width: state.voiceCoach ? 18 : 24, height: state.voiceCoach ? 20 : 26)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain).accessibilityLabel(label).help(label)
+        .buttonStyle(iconStyle).accessibilityLabel(label).help(label)
     }
 
     private func waveform(label: String) -> some View {
@@ -317,7 +332,7 @@ struct Composer: View {
                 .frame(width: 28, height: 26)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain).accessibilityLabel(label).help(label)
+        .buttonStyle(iconStyle).accessibilityLabel(label).help(label)
     }
 
     private var voiceMeter: some View {

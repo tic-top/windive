@@ -154,6 +154,8 @@ sealed partial class Realtime : Form, ISessionHost
         controller = new SessionController(args, previous, probe, Settings, this);
         viewState = new ViewState(controller);
         probing = probe;
+        if (probe) MotionClock.Probing = true;
+        motionTimer = MotionClock.Timer(RenderMotion);
         this.autoStart = autoStart && !controller.Pattern;
         Icon = AppIcons.Window;
         Text = UICore.Text("app.name");
@@ -401,6 +403,7 @@ sealed partial class Realtime : Form, ISessionHost
             outsideWait.Dispose();
             hoverWait.Dispose();
             voiceMeterTimer.Dispose();
+            motionTimer.Dispose();
             previews?.Dispose();
             controller.Dispose();
         }

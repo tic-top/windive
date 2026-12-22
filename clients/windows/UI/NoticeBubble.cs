@@ -188,7 +188,7 @@ sealed partial class Realtime
             noticeFontDpi = bubble.DeviceDpi;
             status.Font = displays.Font = new Font("Segoe UI", Realtime.Px(bubble, 12), GraphicsUnit.Pixel);
         }
-        var capsule = underPill ? pill!.Bounds :
+        var capsule = underPill ? pill!.Face :
             noticeCapsule is { } relative ? new Rectangle(relative.Location + (Size)Location, relative.Size) : Bounds;
         var area = Screen.FromRectangle(capsule).WorkingArea;
         int padX = Px(12), padY = Px(7), gap = Px(10), rowGap = Px(6);

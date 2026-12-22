@@ -54,6 +54,7 @@ final class ViewState: ObservableObject {
     @Published private(set) var voiceLevel = 0.0
     @Published private(set) var compact = false
     @Published private(set) var focusRequest = 0
+    @Published private(set) var submissions = 0
     var onPresentationChanged: ((Bool, Bool) -> Void)?
     var onTaskEdited: ((String) -> Void)?
     var onCaptureSettingsChanged: (() -> Void)?
@@ -88,6 +89,8 @@ final class ViewState: ObservableObject {
         onPresentationChanged?(compact, !compact)
         if !compact { focusRequest += 1 }
     }
+
+    func acceptSubmission() { submissions += 1 }
 
     func recordPrompt(_ prompt: String) {
         recentPrompts.removeAll { $0 == prompt }
