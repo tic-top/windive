@@ -46,3 +46,22 @@ sealed class HighlightAnimation
 
     internal bool Moving(double now) => highlight.Duration > 0 && now - started < highlight.Duration;
 }
+
+sealed class OrbAnimation
+{
+    double from, started = double.NegativeInfinity;
+    bool turning;
+
+    internal void Turn(bool turning, double now, bool animated)
+    {
+        if (!animated)
+        {
+            (from, started, this.turning) = (0, double.NegativeInfinity, false);
+            return;
+        }
+        if (this.turning == turning) return;
+        (from, started, this.turning) = (At(now).Angle, now, turning);
+    }
+
+    internal ComposerMotion.OrbTurn At(double now) => ComposerMotion.TurnOrb(from, turning, now - started);
+}

@@ -14,7 +14,6 @@ use super::copy::{prefix, text};
 pub struct State {
     pub voice_coach: bool,
     pub voice_starting: bool,
-    pub voice_buffered: bool,
     pub voice_on: bool,
     pub working: bool,
     pub suppress_commands: bool,
@@ -27,10 +26,7 @@ pub struct State {
 /// (Composer.swift:170-185), its caption, what its hover × does (`dismiss`:
 /// `collapse`, `hide` or null) and the compact pill (Composer.swift:206-243).
 pub fn view(state: &State) -> Value {
-    let listening = state.voice_starting && state.voice_buffered && !state.suppress_commands;
-    let caption = if listening {
-        "composer.state.listening"
-    } else if state.voice_on {
+    let caption = if state.voice_on {
         "composer.caption.voice"
     } else if state.voice_starting {
         "composer.caption.starting"
@@ -57,9 +53,7 @@ pub fn view(state: &State) -> Value {
             trailing.push(if state.working { "stop" } else { "speak" });
         }
     }
-    let label = if listening {
-        text("composer.state.listening", &[])
-    } else if state.voice_starting {
+    let label = if state.voice_starting {
         text("composer.state.starting", &[])
     } else if state.suppress_commands {
         text("composer.state.paused", &[])
@@ -104,6 +98,7 @@ pub fn view(state: &State) -> Value {
         "compact": {
             "label": label,
             "leading": state.working,
+            "active": state.working && !state.suppress_commands && !state.voice_starting,
             // Stop and Resume together leave an 88 pt pill no room for "Paused".
             "wide": titled || (compact_stop && state.suppress_commands),
             "stop": compact_stop,
@@ -138,7 +133,6 @@ pub struct MenuState {
     pub remember_prompts: bool,
     pub saved: Option<Saved>,
     pub resume_next: bool,
-    pub totals: Option<(i64, i64)>,
     pub canvases: Vec<Canvas>,
     pub previous_tasks: Vec<Task>,
     pub tasks: Vec<Task>,
@@ -165,9 +159,6 @@ pub fn menu(state: &MenuState) -> Value {
         if saved.history_item_count > 0 {
             items.push(json!({"kind": "text", "title": text("menu.resumeShares", &[("count", json!(saved.history_item_count))])}));
         }
-    }
-    if let Some((input, output)) = state.totals {
-        items.push(json!({"kind": "text", "title": text("menu.frameTokens", &[("input", json!(input)), ("output", json!(output))])}));
     }
     if !state.canvases.is_empty() {
         let canvases: Vec<Value> = state
@@ -245,6 +236,7 @@ mod tests {
         assert_eq!(working["trailing"], json!(["send", "stop"]));
         assert_eq!(working["compact"]["label"], "Typing");
         assert_eq!(working["compact"]["wide"], true);
+        assert_eq!((&working["compact"]["active"], &idle["compact"]["active"]), (&json!(true), &json!(false)));
         let paused = view(&State { voice_on: true, suppress_commands: true, ..State::default() });
         assert_eq!(paused["trailing"], json!(["waveform", "resumeVoice"]));
         assert_eq!(paused["labels"]["stop"], "Stop the current action and stay connected");
@@ -253,5 +245,6 @@ mod tests {
         assert_eq!(view(&State { voice_coach: true, ..State::default() })["dismiss"], Value::Null);
         let stopped = view(&State { voice_on: true, working: true, suppress_commands: true, ..State::default() });
         assert_eq!(stopped["compact"]["wide"], true);
+        assert_eq!(stopped["compact"]["active"], false);
     }
 }

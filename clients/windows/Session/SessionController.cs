@@ -7,6 +7,8 @@ sealed partial class SessionController : IDisposable
 {
     readonly ISessionHost host;
     readonly EffectExecutor effects;
+    internal readonly VoiceCues VoiceCues;
+    Action<ApplicationCore.VoiceSound> sound;
     readonly ISessionTimer watch;
     internal readonly CommandRunner Runner;
     internal readonly RunSettings Settings;
@@ -88,8 +90,6 @@ sealed partial class SessionController : IDisposable
     /// macOS `suppressCommands`: a voice session whose Stop halted the actions and the microphone.
     internal bool VoicePaused => voicePaused;
     internal bool Voice => voice;
-    bool showedBufferedAudio;
-    internal bool VoiceBuffered => peer is TailRtcPeer { HasBufferedAudio: true };
     internal bool Live => running && !stopping;
     internal (bool Enabled, double Level) Microphone
     {
@@ -135,6 +135,9 @@ sealed partial class SessionController : IDisposable
         Settings = settings;
         annotations.CanvasesChanged += host.RefreshComposer;
         effects = new EffectExecutor(this, host);
+        sound = probe ? _ => { } : NativeSound.Play;
+        VoiceCues = new VoiceCues(played => sound(played),
+            error => Post(() => Stop(StopCause.ControlError, false, error.Message, failure: error)));
         Runner = new CommandRunner(this, host);
         pattern = args.SequenceEqual(["--realtime", "--pattern"]);
         // `--realtime` alone opens the window with an empty task, like the macOS composer;
@@ -231,12 +234,6 @@ sealed partial class SessionController : IDisposable
     internal void CheckState()
     {
         if (commands != null) heldModifiers = commands.HeldModifiers;
-        var buffered = VoiceBuffered;
-        if (showedBufferedAudio != buffered)
-        {
-            showedBufferedAudio = buffered;
-            host.RefreshComposer();
-        }
         if (pattern && Desktop.Stopped) Stop(StopCause.Cancelled, false, null, true);
         else if (!pattern && !DisplayCurrent()) Stop(StopCause.DisplayChanged, false, UICore.Text("notice.screenChanged"), true);
         else if (!pattern && ((host.HasFocus && Runner.ExpectedPosition == null) || commands is not { Paused: false, Stopped: false }))
@@ -279,7 +276,7 @@ sealed partial class SessionController : IDisposable
             : $"ServerFailure: {serverFailure.LogCode} ({serverFailure.LogType})");
         host.SetStatus(abnormal ?? notice ?? "", isError: !success, reconnectVoice: serverFailure?.ReconnectVoice == true,
             copy: failure != null || serverFailure != null, diagnostics: diagnosticsReady);
-        try { peer?.SetMicrophoneEnabled(false); }
+        try { VoiceCues.SetMicrophone(false, peer); }
         catch (Exception error) { Console.Error.WriteLine(error.Message); }
         try { Runner.ReleaseInput(); }
         catch (Exception error) { result = 1; Console.Error.WriteLine(error.Message); }
@@ -294,7 +291,7 @@ sealed partial class SessionController : IDisposable
             try { Send(ApplicationCore.CloseMessage()); }
             catch (Exception error) { Console.Error.WriteLine(error.Message); }
         }
-        try { application.Dispatch("disconnect"); }
+        try { VoiceCues.Play(application.Dispatch("disconnect", new() { ["source"] = source.ToString() }).VoiceCue); }
         finally { shutdown.Cancel(); }
     }
 
@@ -424,6 +421,12 @@ sealed partial class SessionController : IDisposable
 
     internal void MarkClosed() => ready = false;
 
+    void OpenMicrophone()
+    {
+        audioReady = true;
+        VoiceCues.SetMicrophone(Control.Microphone != 0, peer);
+    }
+
     internal void PauseVoice()
     {
         UpdateGate(Control);
@@ -543,7 +546,6 @@ sealed partial class SessionController : IDisposable
 
     internal void Begin(bool voiceSession, string prompt)
     {
-        showedBufferedAudio = false;
         voice = voiceSession;
         task = voice ? "" : prompt;
         PrepareDisplay();
@@ -596,7 +598,7 @@ sealed partial class SessionController : IDisposable
         if (control.Submit == 0) commands.Pause();
         else commands.Resume();
         if ((audioReady || control.Microphone == 0) && previous.Control.Microphone != control.Microphone)
-            peer?.SetMicrophoneEnabled(control.Microphone != 0);
+            VoiceCues.SetMicrophone(control.Microphone != 0, peer);
         TraceVideoGate();
     }
 
@@ -755,7 +757,6 @@ sealed partial class SessionController : IDisposable
                 Post(() => _ = HandleMessage(json, generation, received));
             };
             var token = shutdown.Token;
-            if (!pattern && voice && Control.Microphone != 0) connection.BufferMicrophone(token);
             await connection.StartAsync(Signal, token).WaitAsync(token);
             token.ThrowIfCancellationRequested();
             await verified.Task.WaitAsync(TimeSpan.FromSeconds(12), token);
@@ -763,8 +764,7 @@ sealed partial class SessionController : IDisposable
             if (voice && !pattern)
             {
                 latency?.VoiceStartup("verified", Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
-                audioReady = true;
-                connection.SetMicrophoneEnabled(Control.Microphone != 0);
+                OpenMicrophone();
             }
             videoStarted = Stopwatch.GetTimestamp();
             try

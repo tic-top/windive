@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -35,7 +35,7 @@ async function source(path) {
   return response.text()
 }
 
-function prepareDecoder(scratch) {
+function prepareDecoder() {
   const platform = process.env.CARGO_BUILD_TARGET || execFileSync('rustc', ['-vV'], { encoding: 'utf8' }).match(/^host: (\S+)/m)[1]
   const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--locked', '--manifest-path', manifest, '--format-version=1', '--filter-platform', platform], { maxBuffer: 16 << 20 }))
   const decoder = metadata.packages.find(pkg => pkg.name === 'opus-decoder' && pkg.version === '0.1.1')
@@ -46,6 +46,25 @@ function prepareDecoder(scratch) {
   if (createHash('sha256').update(archive).digest('hex') !== '15ae32c275dabb0cd2c863460bf349e9abc3568ba2abf0f9eb7b7d2edeeed07e') {
     throw Error(`SHA-256 mismatch for ${name}`)
   }
+  const key = createHash('sha256').update(archive).update(readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 16)
+  const prepared = join(build, `decoder-${key}`)
+  const override = `paths=[${JSON.stringify(join(prepared, name).replaceAll('\\', '/'))}]`
+  if (existsSync(prepared)) return override
+  const scratch = mkdtempSync(join(build, 'decoder-'))
+  try {
+    stripLogging(archive, scratch, name)
+    try {
+      renameSync(scratch, prepared)
+    } catch (error) {
+      if (!existsSync(prepared)) throw error
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+  return override
+}
+
+function stripLogging(archive, scratch, name) {
   execFileSync('tar', ['-xzf', '-', '-C', scratch, `${name}/Cargo.toml`, `${name}/src`], { input: archive })
   const root = join(scratch, name)
   const logging = {
@@ -67,7 +86,6 @@ function prepareDecoder(scratch) {
     if (/\.cursor|OpenOptions|write_all/.test(cleaned)) throw Error(`Unexpected file logging in ${file}`)
     writeFileSync(path, cleaned)
   }
-  return `paths=[${JSON.stringify(root.replaceAll('\\', '/'))}]`
 }
 
 await Promise.all(Object.entries(hashes).map(async ([path, expected]) => {
@@ -87,19 +105,14 @@ if (mode === '--fetch-only') {
 } else {
   const output = join(target, process.env.CARGO_BUILD_TARGET || '', 'release')
   const peer = join(output, process.platform === 'win32' ? 'windive-rtc.exe' : 'windive-rtc')
-  const scratch = mkdtempSync(join(build, 'decoder-'))
-  try {
-    const override = prepareDecoder(scratch)
-    const cargo = command => execFileSync('cargo', [command, '--release', '--locked', '--manifest-path', manifest, '--config', override], {
-      env: { ...process.env, TAILREMOTE_DIR: cache, CARGO_TARGET_DIR: target }, stdio: 'inherit'
-    })
-    cargo('build')
-    const binary = readFileSync(peer)
-    if (['.cursor', 'debug-bea564.log', 'debug-9a4e1c.log'].some(marker => binary.includes(marker))) throw Error('Unexpected Opus debug path in RTC binary')
-    if (mode === '--test') cargo('test')
-  } finally {
-    rmSync(scratch, { recursive: true, force: true })
-  }
+  const override = prepareDecoder()
+  const cargo = command => execFileSync('cargo', [command, '--release', '--locked', '--manifest-path', manifest, '--config', override], {
+    env: { ...process.env, TAILREMOTE_DIR: cache, CARGO_TARGET_DIR: target }, stdio: 'inherit'
+  })
+  cargo('build')
+  const binary = readFileSync(peer)
+  if (['.cursor', 'debug-bea564.log', 'debug-9a4e1c.log'].some(marker => binary.includes(marker))) throw Error('Unexpected Opus debug path in RTC binary')
+  if (mode === '--test') cargo('test')
   copyFileSync(join(cache, 'LICENSE'), join(output, 'TailRemote-AGPL-3.0.txt'))
   copyFileSync(join(cache, 'THIRD_PARTY_LICENSES.md'), join(output, 'TailRemote-ThirdParty.md'))
   if (mode === '--test') {

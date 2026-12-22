@@ -20,8 +20,7 @@ The experimental Linux host only offers `minimal` sessions and advertises no key
 | Event without `type` | ignored (`:35`) | throws (`:70`) | Ignored |
 | `session.created` without `session` | ignored (`:38`) | throws (`:73`) | Ignored |
 | `window_index` | any non-boolean integer ≥ 0 up to `Int.max`, including exact floats such as `2.0` (`:39-40`) | integers only, up to `int.MaxValue` (`:73`) | Swift |
-| `telemetry.frame` `frame_id` | non-boolean, exact floats such as `3.0` accepted (`:58`) | integers only (`:91`) | Swift |
-| Token counts | integers ≥ 0, floats and booleans rejected (`:9-12`) | same (`:65`) | Same |
+| Frame token totals | read from `telemetry.frame` and `session.closed` (`:9-12,58`) | same (`:65,91`) | Not read, and closing does not wait for them. The original (build 1002610) reads only `frame_id` and `input_video_capture_ntp_ms` from `telemetry.frame` and only `reason` from `session.closed` (帧遥测, reference). `telemetry.frame` still confirms a frame, see `INSPECTION-DIVERGENCES.md` |
 | Repeated `tool.call` ids and limit | 1024 distinct ids; a repeat gets no reply, the 1025th throws (`:46`) | same, checked after insert (`:79`) | Original: every `tool.call` gets the failed reply, repeats included, with no limit, since `SkydiveAppSession` () keeps no `call_id` (macOS baseline `tool.result.submit` row, ). Fixtures `tool-calls.json`, `tool-calls-unbounded.json` |
 
 ## Offer

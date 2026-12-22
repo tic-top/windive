@@ -194,7 +194,7 @@ sealed partial class Realtime
             part.MouseMove += (_, _) => HoverComposer(true);
         hoverWait.Tick += (_, _) => HoverWait();
         VisibleChanged += (_, _) => { if (!Visible) HoverComposer(false); };
-        dismiss.Click += (_, _) => DismissComposer();
+        dismiss.Click += (_, _) => perform(ComposerAction.Dismiss);
         outsideWait.Tick += (_, _) => OutsideWait();
         voiceMeterTimer.Tick += (_, _) => UpdateVoiceMeter();
         DpiChanged += (_, _) => LayoutComposer();
@@ -366,15 +366,9 @@ sealed partial class Realtime
         OutsideClick();
     }
 
-    /// macOS `outsideClick`: only once setup is complete and the composer shows expanded. Working or talking
-    /// collapses to the pill, never ends the session; otherwise it hides, unless voice is starting or a notice
-    /// shows. The setup window's voice coach keeps the composer beside it.
     void OutsideClick()
     {
-        if (setup is { Complete: false } || setupWindow is { Visible: true } || !Visible || compact ||
-            WindowState == FormWindowState.Minimized) return;
-        if (viewState.VoiceOn || Working) CollapseComposer();
-        else if (!viewState.VoiceStarting && !hasNotice) Hide();
+        if (setupWindow is not { Visible: true }) PanelPressed(ApplicationCore.PanelIntent.Outside);
     }
 
     /// macOS `SessionController.expand`: the pill opens into the composer with the editor focused; a
@@ -417,9 +411,9 @@ sealed partial class Realtime
         if (pill == null)
         {
             pill = new CompactComposer(probing);
-            pill.Expand.Click += (_, _) => PanelPressed(ApplicationCore.PanelIntent.Logo);
-            pill.Stop.Click += (_, _) => controller.StopPressed();
-            pill.Resume.Click += (_, _) => controller.Resume();
+            pill.Expand.Click += (_, _) => perform(ComposerAction.OpenLogo);
+            pill.Stop.Click += (_, _) => perform(ComposerAction.Stop);
+            pill.Resume.Click += (_, _) => perform(ComposerAction.ResumeVoice);
             pill.ContextMenuStrip = menu;
             pill.VisibleChanged += (_, _) =>
             {
@@ -603,7 +597,7 @@ sealed partial class Realtime
         internal VoiceMeter? Meter { get => voiceMeter; set => SetVoiceMeter(this, ref voiceMeter, value); }
 
         protected override bool Highlighted => Symbol is not ("stop" or "dismiss");
-        protected override bool Cued => Focused;
+        protected override bool Cued => KeyboardFocused;
 
         public ComposerButton(string symbol)
         {
@@ -629,7 +623,7 @@ sealed partial class Realtime
             var g = e.Graphics;
             g.Clear(BackColor);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            bool hover = ClientRectangle.Contains(PointToClient(MousePosition)) || Focused;
+            bool hover = ClientRectangle.Contains(PointToClient(MousePosition)) || Cued;
             float side = Math.Min(Width, Height);
             g.TranslateTransform((Width - side) / 2f, (Height - side) / 2f);
             g.ScaleTransform(side / 32f, side / 32f);

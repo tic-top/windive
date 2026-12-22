@@ -20,8 +20,7 @@
     },
     "state": {
      "label": null,
-     "windowIndex": null,
-     "totals": null
+     "windowIndex": null
     }
    }
   },
@@ -43,8 +42,7 @@
     },
     "state": {
      "label": null,
-     "windowIndex": null,
-     "totals": null
+     "windowIndex": null
     }
    }
   },
@@ -66,8 +64,7 @@
     },
     "state": {
      "label": null,
-     "windowIndex": null,
-     "totals": null
+     "windowIndex": null
     }
    }
   },
@@ -89,8 +86,7 @@
     },
     "state": {
      "label": null,
-     "windowIndex": null,
-     "totals": null
+     "windowIndex": null
     }
    }
   },
@@ -112,8 +108,7 @@
     },
     "state": {
      "label": null,
-     "windowIndex": null,
-     "totals": null
+     "windowIndex": null
     }
    }
   },
@@ -135,8 +130,7 @@
     },
     "state": {
      "label": null,
-     "windowIndex": null,
-     "totals": null
+     "windowIndex": null
     }
    }
   },
@@ -158,8 +152,7 @@
     },
     "state": {
      "label": null,
-     "windowIndex": null,
-     "totals": null
+     "windowIndex": null
     }
    }
   },
@@ -176,8 +169,7 @@
     "error": "invalidIdentifier",
     "state": {
      "label": null,
-     "windowIndex": null,
-     "totals": null
+     "windowIndex": null
     }
    }
   },
@@ -194,8 +186,7 @@
     "error": "invalidIdentifier",
     "state": {
      "label": null,
-     "windowIndex": null,
-     "totals": null
+     "windowIndex": null
     }
    }
   },
@@ -211,8 +202,7 @@
     "error": "invalidIdentifier",
     "state": {
      "label": null,
-     "windowIndex": null,
-     "totals": null
+     "windowIndex": null
     }
    }
   },
@@ -234,8 +224,7 @@
     },
     "state": {
      "label": null,
-     "windowIndex": null,
-     "totals": null
+     "windowIndex": null
     }
    }
   },
@@ -257,8 +246,7 @@
     },
     "state": {
      "label": null,
-     "windowIndex": null,
-     "totals": null
+     "windowIndex": null
     }
    }
   }

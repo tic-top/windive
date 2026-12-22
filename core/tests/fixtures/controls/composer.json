@@ -1,0 +1,86 @@
+[
+  {"scene": "idle", "state": {}, "steps": [
+    {"do": "rest", "controls": ["speak"], "dismiss": false, "centers": {"speak": [102, 0]}},
+    {"do": "move", "to": "speak", "highlight": 0.12, "dismiss": true},
+    {"do": "press", "to": "speak", "highlight": 0.36},
+    {"do": "drag", "to": "outside", "highlight": 0.12, "windows": {"highlight": 0}},
+    {"do": "drag", "to": "speak", "highlight": 0.36},
+    {"do": "drag", "to": "outside"},
+    {"do": "release", "to": "outside", "highlight": 0, "dismiss": false},
+    {"do": "move", "to": "speak"},
+    {"do": "press", "to": "speak"},
+    {"do": "release", "to": "speak", "highlight": 0.12, "actions": ["speak"]},
+    {"do": "move", "to": "outside", "highlight": 0, "dismiss": false},
+    {"do": "move", "to": "speak"},
+    {"do": "move", "to": "dismiss", "dismiss": true},
+    {"do": "press", "to": "dismiss"},
+    {"do": "drag", "to": "outside"},
+    {"do": "release", "to": "outside"},
+    {"do": "move", "to": "speak"},
+    {"do": "move", "to": "dismiss"},
+    {"do": "press", "to": "dismiss"},
+    {"do": "release", "to": "dismiss", "actions": ["dismiss"]},
+    {"do": "move", "to": "outside", "dismiss": false},
+    {"do": "type", "text": "hi", "text_after": "hi", "controls": ["send", "speak"], "centers": {"send": [76, 0], "speak": [102, 0]}},
+    {"do": "move", "to": "send"},
+    {"do": "press", "to": "send"},
+    {"do": "release", "to": "send", "actions": ["submit"]},
+    {"do": "move", "to": "outside"},
+    {"do": "return", "text_after": "hi", "actions": ["submit"]}
+  ]},
+  {"scene": "working", "state": {"working": true}, "steps": [
+    {"do": "rest", "controls": ["stop"], "dismiss": false, "centers": {"stop": [102, 0]}},
+    {"do": "move", "to": "stop", "dismiss": true},
+    {"do": "press", "to": "stop"},
+    {"do": "drag", "to": "outside"},
+    {"do": "release", "to": "outside"},
+    {"do": "press", "to": "stop"},
+    {"do": "release", "to": "stop", "actions": ["stop"]}
+  ]},
+  {"scene": "starting voice", "state": {"voiceStarting": true}, "steps": [
+    {"do": "rest", "controls": ["cancelVoice"], "centers": {"cancelVoice": [102, 0]}},
+    {"do": "move", "to": "cancelVoice", "highlight": 0.12},
+    {"do": "press", "to": "cancelVoice", "highlight": 0.36},
+    {"do": "release", "to": "cancelVoice", "highlight": 0.12, "actions": ["endVoice"]},
+    {"do": "move", "to": "outside", "highlight": 0}
+  ]},
+  {"scene": "voice", "state": {"voiceOn": true}, "steps": [
+    {"do": "rest", "controls": ["waveform"], "centers": {"waveform": [74, 0]}},
+    {"do": "move", "to": "waveform", "highlight": 0.12},
+    {"do": "press", "to": "waveform", "highlight": 0.36},
+    {"do": "release", "to": "waveform", "highlight": 0.12, "actions": ["endVoice"]},
+    {"do": "move", "to": "outside", "highlight": 0}
+  ]},
+  {"scene": "paused voice", "state": {"voiceOn": true, "suppressCommands": true}, "steps": [
+    {"do": "rest", "controls": ["waveform", "resumeVoice"], "centers": {"waveform": [74, 0], "resumeVoice": [102, 0]}},
+    {"do": "move", "to": "resumeVoice", "highlight": 0.12},
+    {"do": "press", "to": "resumeVoice", "highlight": 0.36},
+    {"do": "release", "to": "resumeVoice", "highlight": 0.12, "actions": ["resumeVoice"]},
+    {"do": "move", "to": "outside", "highlight": 0}
+  ]},
+  {"scene": "compact working", "state": {"compact": true, "working": true}, "steps": [
+    {"do": "rest", "controls": ["orb", "label", "stop"], "centers": {"stop": [27, 37.5]}},
+    {"do": "press", "to": "orb"},
+    {"do": "drag", "to": "outside"},
+    {"do": "release", "to": "outside"},
+    {"do": "press", "to": "orb"},
+    {"do": "release", "to": "orb", "actions": ["openLogo"]},
+    {"do": "press", "to": "label"},
+    {"do": "drag", "to": "outside"},
+    {"do": "release", "to": "outside"},
+    {"do": "press", "to": "label"},
+    {"do": "release", "to": "label", "actions": ["openLogo"]},
+    {"do": "press", "to": "stop"},
+    {"do": "drag", "to": "outside"},
+    {"do": "release", "to": "outside"},
+    {"do": "press", "to": "stop"},
+    {"do": "release", "to": "stop", "actions": ["stop"]}
+  ]},
+  {"scene": "compact paused voice", "state": {"compact": true, "voiceOn": true, "suppressCommands": true}, "steps": [
+    {"do": "rest", "controls": ["orb", "label", "resumeVoice"], "centers": {"resumeVoice": [23, 37.5]}},
+    {"do": "move", "to": "resumeVoice", "highlight": 0.12},
+    {"do": "press", "to": "resumeVoice", "highlight": 0.36},
+    {"do": "release", "to": "resumeVoice", "highlight": 0.12, "actions": ["resumeVoice"]},
+    {"do": "move", "to": "outside", "highlight": 0}
+  ]}
+]

@@ -364,7 +364,18 @@ static async Task TestBatchesAsync()
     await safety.Accept([Ready("blocked", Move())]);
     await Rejects<InvalidDataException>(() => safety.Runner.AcceptAsync(Safety("deny", "blocked")));
     Check(safety.Runner.Stopped && safety.Actions.Count == 1);
-    Console.WriteLine("PASS batch sequence, withdrawals, target invalidation, modifiers, active cancellation, safety checks");
+    int refusals = 1;
+    var pointerChanged = new Fixture(beforeComplete: () => refusals-- > 0
+        ? throw new OperationCanceledException("Pointer control changed") : Task.CompletedTask);
+    pointerChanged.Runner.NowNtp = () => 300;
+    await pointerChanged.Accept([Ready("move", Move()), Ready("click", Command("click"))]);
+    Check(!pointerChanged.Runner.Stopped);
+    Status(pointerChanged, "move", "skipped", "unsupported");
+    Status(pointerChanged, "click", "skipped", "unsupported");
+    pointerChanged.Runner.NowNtp = () => 500;
+    await pointerChanged.Accept([Ready("after", Move(), 400)]);
+    Status(pointerChanged, "after", "succeeded");
+    Console.WriteLine("PASS batch sequence, withdrawals, target invalidation, modifiers, active cancellation, safety checks, uncancelled pointer refusal");
 }
 
 static async Task TestPreviewsAsync()

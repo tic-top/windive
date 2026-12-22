@@ -49,6 +49,11 @@ private struct OrbPointer: Shape {
     }
 }
 
+enum ComposerAction {
+    case submit, endVoice, resumeVoice, stop, speak, openLogo, openSettings
+    case dismiss(UICore.Dismiss)
+}
+
 struct Composer: View {
     @ObservedObject private var state: ViewState
     private let controller: SessionController
@@ -58,20 +63,14 @@ struct Composer: View {
     /// The pointer is over the capsule or its × (the original shows `composer-dismiss` only then).
     @State private var overCapsule: Bool
     @State private var overDismiss = false
-    let openSettings: () -> Void
-    let startVoice: () -> Void
-    let openLogo: () -> Void
-    let dismiss: (UICore.Dismiss) -> Void
+    @State private var compactVisible = false
+    let perform: (ComposerAction) -> Void
 
     /// `hovering` starts with the pointer over the capsule (`--ui-snapshots`).
-    init(controller: SessionController, openSettings: @escaping () -> Void, startVoice: @escaping () -> Void,
-         openLogo: @escaping () -> Void, dismiss: @escaping (UICore.Dismiss) -> Void, hovering: Bool = false) {
+    init(controller: SessionController, perform: @escaping (ComposerAction) -> Void, hovering: Bool = false) {
         self.controller = controller
         state = controller.view
-        self.openSettings = openSettings
-        self.startVoice = startVoice
-        self.openLogo = openLogo
-        self.dismiss = dismiss
+        self.perform = perform
         _overCapsule = State(initialValue: hovering)
     }
 
@@ -79,7 +78,7 @@ struct Composer: View {
     private var view: UICore.ComposerView {
         UICore.composer(voiceCoach: state.voiceCoach, voiceStarting: state.voiceStarting, voiceOn: state.voiceOn,
                         working: state.working, suppressCommands: state.suppressCommands, hasInput: hasInput,
-                        activityLabel: state.activityLabel, previewLabel: state.previewLabel, voiceBuffered: state.voiceBuffered)
+                        activityLabel: state.activityLabel, previewLabel: state.previewLabel)
     }
 
     var body: some View {
@@ -149,7 +148,7 @@ struct Composer: View {
         case .clearPrompts(let title):
             Button(title, action: controller.clearPrompts)
         case .settings(let title):
-            Button(title, action: openSettings)
+            Button(title) { perform(.openSettings) }
         }
     }
 
@@ -167,7 +166,7 @@ struct Composer: View {
         HStack(spacing: 10) {
             Text(notice).font(.system(size: 12, weight: .medium)).lineLimit(3).textSelection(.enabled)
             if state.canReconnectVoice && state.task.isEmpty {
-                Button(UICore.text("composer.reconnectVoice"), action: startVoice)
+                Button(UICore.text("composer.reconnectVoice")) { perform(.speak) }
                     .controlSize(.small).fixedSize()
             }
             if state.canSendDiagnostics {
@@ -206,7 +205,7 @@ struct Composer: View {
                     .textFieldStyle(.plain)
                     .foregroundColor(composerInk)
                     .focused($focused)
-                    .onSubmit(controller.submit)
+                    .onSubmit { perform(.submit) }
                     .accessibilityLabel(view.label("instructions"))
                     .accessibilityHint(view.caption)
             }
@@ -215,13 +214,13 @@ struct Composer: View {
             ForEach(view.trailing, id: \.self) { control in
                 switch control {
                 case .progress: ProgressView().controlSize(.mini).frame(width: 16)
-                case .cancelVoice: iconButton("xmark", label: view.label("cancelVoice"), action: controller.toggleVoice)
-                case .send: iconButton("arrow.up", label: view.label("send"), action: controller.submit)
+                case .cancelVoice: iconButton("xmark", label: view.label("cancelVoice"), action: .endVoice)
+                case .send: iconButton("arrow.up", label: view.label("send"), action: .submit)
                 case .waveform: waveform(label: view.label("waveform"))
-                case .resumeVoice: iconButton("play.fill", label: view.label("resumeVoice"), action: controller.resumeVoice)
+                case .resumeVoice: iconButton("play.fill", label: view.label("resumeVoice"), action: .resumeVoice)
                 case .stop: stopButton(diameter: 24, view)
                 case .spacer: Color.clear.frame(width: 24, height: 24)
-                case .speak: iconButton("mic", label: view.label("speak"), action: startVoice)
+                case .speak: iconButton("mic", label: view.label("speak"), action: .speak)
                 }
             }
         }
@@ -240,7 +239,7 @@ struct Composer: View {
     /// The original's hover × (`composer-dismiss`, 16 pt): on the capsule's top-left corner, its centre
     /// 6 pt right of and 7 pt below the capsule's corner, slightly outside the outline.
     private func dismissButton(_ action: UICore.Dismiss, _ view: UICore.ComposerView) -> some View {
-        Button { dismiss(action) } label: {
+        Button { perform(.dismiss(action)) } label: {
             Image(systemName: "xmark").font(.system(size: 7, weight: .bold))
                 .foregroundStyle(Color(white: 0.35))
                 .frame(width: 16, height: 16)
@@ -267,12 +266,14 @@ struct Composer: View {
 
     private func compactControls(_ view: UICore.ComposerView) -> some View {
         VStack(spacing: -3) {
-            Button(action: openLogo) {
+            Button { perform(.openLogo) } label: {
                 ZStack {
-                    Blossom()
-                        .fill(RadialGradient(colors: [Color(hex: 0x9db8d3), Color(hex: 0xafc9e0), Color(hex: 0xe4edf4)],
-                                             center: .init(x: 0.49, y: 0.60), startRadius: 1, endRadius: 34))
-                        .overlay { Blossom().stroke(.white.opacity(0.65), lineWidth: 0.5) }
+                    OrbMotion(turning: view.compactActive, animated: compactVisible && !reduceMotion) { angle in
+                        Blossom().rotation(angle)
+                            .fill(RadialGradient(colors: [Color(hex: 0x9db8d3), Color(hex: 0xafc9e0), Color(hex: 0xe4edf4)],
+                                                 center: .init(x: 0.49, y: 0.60), startRadius: 1, endRadius: 34))
+                            .overlay { Blossom().rotation(angle).stroke(.white.opacity(0.65), lineWidth: 0.5) }
+                    }
                     OrbPointer().fill(LinearGradient(colors: [Color(hex: 0x405569), Color(hex: 0x333e50)],
                                                      startPoint: .top, endPoint: .bottom))
                         .frame(width: 18, height: 18)
@@ -290,19 +291,20 @@ struct Composer: View {
             .zIndex(1)
 
             HStack(spacing: 3) {
-                Button(action: openLogo) {
+                Button { perform(.openLogo) } label: {
                     HStack(spacing: 4) {
                         if state.voiceOn && !state.suppressCommands { voiceMeter }
                         Text(view.compactLabel)
                             .lineLimit(1)
                             .font(.system(size: 11, weight: .medium))
+                            .modifier(TitleShimmer(active: view.compactActive && compactVisible && !reduceMotion))
                     }
                     .frame(maxWidth: .infinity, alignment: view.compactLeading ? .leading : .center)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 if view.compactStop { stopButton(diameter: 16, view) }
-                if view.compactResume { iconButton("play.fill", label: view.label("resumeVoice"), action: controller.resumeVoice) }
+                if view.compactResume { iconButton("play.fill", label: view.label("resumeVoice"), action: .resumeVoice) }
             }
             .padding(.horizontal, 9)
             .frame(width: view.compactWide ? 170 : 88, height: 27)
@@ -310,14 +312,15 @@ struct Composer: View {
             .background { glass(voice: false, compact: true) }
             .modifier(PillBounce())
         }
+        .background { WindowVisibility(visible: $compactVisible) }
     }
 
     private var iconStyle: ComposerIconStyle {
         ComposerIconStyle(diameter: state.voiceCoach ? 16 : 24, reduceMotion: reduceMotion)
     }
 
-    private func iconButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func iconButton(_ symbol: String, label: String, action: ComposerAction) -> some View {
+        Button { perform(action) } label: {
             Image(systemName: symbol).font(.system(size: state.voiceCoach ? 10 : 14, weight: .medium))
                 .frame(width: state.voiceCoach ? 18 : 24, height: state.voiceCoach ? 20 : 26)
                 .contentShape(Circle())
@@ -326,7 +329,7 @@ struct Composer: View {
     }
 
     private func waveform(label: String) -> some View {
-        Button(action: controller.toggleVoice) {
+        Button { perform(.endVoice) } label: {
             voiceMeter
                 .foregroundStyle(composerInk)
                 .frame(width: 28, height: 26)
@@ -347,7 +350,7 @@ struct Composer: View {
     }
 
     private func stopButton(diameter: CGFloat, _ view: UICore.ComposerView) -> some View {
-        Button(action: controller.stop) {
+        Button { perform(.stop) } label: {
             RoundedRectangle(cornerRadius: diameter * 0.08)
                 .fill(colorScheme == .dark ? Color(hex: 0x445d80) : Color(hex: diameter == 24 ? 0x99b6cd : 0xb8b8b9))
                 .frame(width: diameter * 0.375, height: diameter * 0.375)

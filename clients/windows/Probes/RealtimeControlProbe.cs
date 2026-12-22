@@ -31,9 +31,12 @@ sealed partial class Realtime
         }
         ProbeComposerWindow();
         ProbeComposerMotion();
+        ProbeRepeatingMotion();
+        ProbeVoiceCues();
         ProbeVoiceMeterControls();
         ProbeVoiceRecovery();
         ProbeOutsideClick();
+        ProbeComposerControls();
         using var controls = new Realtime(["--realtime", "--execute", "Synthetic window probe"], null, true);
         var session = controls.controller;
         _ = controls.Handle;
@@ -261,6 +264,96 @@ sealed partial class Realtime
             MotionClock.ProbeLive = false;
         }
         Console.WriteLine("PASS composer motion: fold, retarget, submit, button highlight, click guard, live timer, rest and reduced motion");
+    }
+
+    static void ProbeRepeatingMotion()
+    {
+        static void Check(bool condition, string message)
+        {
+            if (!condition) throw new InvalidDataException("Repeating motion: " + message);
+        }
+        static void Pump(double seconds)
+        {
+            for (double end = MotionClock.Now + seconds; MotionClock.Now < end; Thread.Sleep(5)) Application.DoEvents();
+        }
+        static UICore.ComposerView View(bool working) => UICore.Composer(false, false, false, working, false, false, working ? "Checking the calendar" : null);
+        static int[] Pixels(Control control)
+        {
+            using var image = new Bitmap(control.Width, control.Height);
+            control.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
+            return [.. Enumerable.Range(0, image.Width * image.Height).Select(index => image.GetPixel(index % image.Width, index / image.Width).ToArgb())];
+        }
+        var working = View(true);
+        var idle = View(false);
+        using var pill = new CompactComposer(offscreen: true);
+        try
+        {
+            MotionClock.ProbeTime = 360;
+            pill.Render(working, default);
+            Place(pill);
+            pill.RenderRepeat();
+            var upright = Pixels(pill.Orb);
+            var plain = Pixels(pill.Expand);
+            MotionClock.ProbeTime = 361.2;
+            pill.RenderRepeat();
+            Check(!plain.SequenceEqual(Pixels(pill.Expand)), "the activity title shows no shimmer");
+            MotionClock.ProbeTime = 363;
+            pill.RenderRepeat();
+            Check(plain.SequenceEqual(Pixels(pill.Expand)), "the activity title does not rest between shimmers");
+            MotionClock.ProbeTime = 364;
+            pill.RenderRepeat();
+            Check(pill.OrbAngle is > 0.4 and < 0.5 && !upright.SequenceEqual(Pixels(pill.Orb)), $"the orb did not turn: {pill.OrbAngle}");
+            pill.Render(idle, default);
+            MotionClock.ProbeTime = 367;
+            pill.RenderRepeat();
+            Check(Math.Abs(pill.OrbAngle % (Math.PI / 3)) < 1e-6, $"the orb rests between petals: {pill.OrbAngle}");
+
+            MotionClock.ProbeTime = null;
+            pill.Render(working, default);
+            Check(!pill.Repeating && pill.OrbAngle == 0, "reduced motion still schedules frames");
+
+            MotionClock.ProbeLive = true;
+            pill.Render(idle, default);
+            Check(!pill.Repeating, "an idle composer schedules frames");
+            pill.Render(working, default);
+            Pump(0.5);
+            Check(pill.Repeating && pill.OrbAngle > 0, "work does not run the timer");
+            pill.Hide();
+            Check(!pill.Repeating, "a hidden composer schedules frames");
+            pill.Show();
+            Check(pill.Repeating, "showing the composer does not resume the motion");
+            Pump(0.2);
+            pill.Render(idle, default);
+            Check(pill.Repeating, "the orb stops without settling");
+            Pump(1.5);
+            Check(!pill.Repeating, "the timer runs on after the orb settles");
+        }
+        finally
+        {
+            MotionClock.ProbeTime = null;
+            MotionClock.ProbeLive = false;
+        }
+        Console.WriteLine("PASS repeating motion: orb turn, petal rest, title shimmer, no timer when idle, hidden or under reduced motion");
+    }
+
+    static void ProbeVoiceCues()
+    {
+        static void Pump(double seconds)
+        {
+            for (double end = MotionClock.Now + seconds; MotionClock.Now < end; Thread.Sleep(5)) Application.DoEvents();
+        }
+        SessionController.ProbeVoiceCues(new RunSettings([]), Pump);
+        if (!NativeSound.HasOutput)
+        {
+            Console.WriteLine("SKIP voice cue playback: no audio output device");
+            return;
+        }
+        foreach (var sound in Enum.GetValues<ApplicationCore.VoiceSound>())
+        {
+            if (!NativeSound.Start(sound)) throw new InvalidDataException($"Windows refused the {sound} cue");
+            Thread.Sleep(800);
+        }
+        Console.WriteLine($"PASS voice cue playback: Windows accepted both cues, sound scheme silent: {NativeSound.Silenced}");
     }
 
     static void ProbeComposerWindow()
@@ -624,7 +717,7 @@ sealed partial class Realtime
             controls.Text == "OpenSkydive · Working", "Working composer");
         CheckCapsule(controls, "working with a task", ("send", 184), ("stop", 210));
         // The server's activity label is the compact label and title (macOS), never notice-row text.
-        session.Info = new ApplicationCore.SessionInfo("Starting work", null);
+        session.Info = new ApplicationCore.SessionInfo("Starting work");
         controls.UpdateSharingStatus();
         Check(controls.Text == "OpenSkydive · Starting work" && !controls.status.Text.Contains("Starting work"),
             "Activity label leaked into the notice row: " + controls.status.Text);
@@ -735,7 +828,7 @@ sealed partial class Realtime
         monitor.PerformClick();
         Check(MeasureLatency == wasEnabled, "Restore latency preference");
         var rows = Settings.Rows.Select(row => row.Id).ToArray();
-        Check(rows.SequenceEqual(["open", "stop", "reasoning", "frameTelemetry", "offerInk", "multiDisplay", "includeUI",
+        Check(rows.SequenceEqual(["open", "stop", "reasoning", "offerInk", "multiDisplay", "includeUI",
             "compositeCursor", "rememberPrompts"]), "Settings rows: " + string.Join(",", rows));
         Check(Settings.Reasoning == "medium" && Settings.OfferInk && !Settings.RememberPrompts && !Settings.CompositeCursor &&
             !Settings.IncludeUI,

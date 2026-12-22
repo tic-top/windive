@@ -16,7 +16,8 @@ Both clients use `core/src/ui/` for flow and copy. The account step now offers �
 | Quit vs unexpected exit | original task states include `success`/`paused`/`appQuit`/`unexpectedExit` | in-memory continuation, no crash disk store | continuation stores `appQuit` or `unexpectedExit` only (`success`/`paused` map to no unexpected banner). Classification is `diagnostics::session_exit_kind`, the same sources as abnormal reports: expiry, display change, task finished, and user stop are `appQuit`; protocol/unknown `SessionClosed` and ABNORMAL sources are `unexpectedExit`. Both hosts reset the kind at `start`. Server closed and error snapshots carry `exitKind` so Preserve stores it before History closes. macOS `DisplayChanged` when capture geometry is gone is `appQuit`. Menu prompt lists stay session-scoped on both hosts. Resume stays a user toggle. Process crash still has no ledger wiring (`HISTORY-LEDGER.md`) |
 | Empty task list | Composer.swift:81-130 has no empty-state line | none | `menu.noRecentTasks` when prompts are remembered, idle, and there is nothing to resume (`menu.json`) |
 | Capture options | Settings only (`OpenSkydiveApp.swift:1616-1623`) | checkboxes in the window | Settings rows on both |
-| Reasoning, ink, frame totals | settings for new sessions (`OpenSkydiveApp.swift:1607-1615`) | fixed `medium`, on, off (`RealtimeSessionInfo.cs:78-79`) | Settings rows; Windows passes them into the offer |
+| Reasoning, ink | settings for new sessions (`OpenSkydiveApp.swift:1607-1615`) | fixed `medium`, on (`RealtimeSessionInfo.cs:78-79`) | Settings rows; Windows passes them into the offer |
+| Frame token totals | a setting and a menu line (`OpenSkydiveApp.swift:1611`, `Composer.swift:90`) | off, no menu line (`RealtimeSessionInfo.cs:78-79`) | No setting and no menu line. The original (build 1002610) no longer reads totals from `telemetry.frame` or `session.closed` (帧遥测, reference) |
 | Remember prompts | off by default; history items, checkpoint and recent prompts only when on (`OpenSkydiveApp.swift:40-42,195-198,207`) | always retained and offered | macOS |
 | Session end | notices for `expired`, `protocol_error`, `server_closed`; none for an ordinary end (`OpenSkydiveApp.swift:510-522`) | "Session closed · reason", "Stopped by user", "Completed" | `closed` op |
 | Command failures | Chinese table (`CommandCore.swift:60-78,169-170`) | "Realtime commands: name", English safety texts | `failure` op |
@@ -33,6 +34,7 @@ Both clients use `core/src/ui/` for flow and copy. The account step now offers �
 Kept on Windows: one session per window (a new Send or Speak after a session opens a new window and starts at once),
 and an explicit manual Pause / Resume sharing control. Physical takeover behavior is the shared core effect.
 
-## Local voice readiness
+## Voice preparation
 
-The original timing fields do not establish when the caption changes. We depart from the earlier Swift caption to signal when speech can be buffered locally (core/tests/fixtures/ui/composer.json:21-27). Both hosts report buffered audio to the same composer decision. Listening indicates local capture while cancellation remains available until verification. Only the local RTC offer can be prepared while idle. The official login helper starts after explicit submission.
+Only the local RTC offer can be prepared while idle. The official login helper starts after explicit submission.
+Voice cues and the microphone: `COMPOSER-MOTION-DIVERGENCES.md`.

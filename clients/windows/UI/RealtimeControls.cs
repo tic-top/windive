@@ -123,8 +123,13 @@ sealed partial class Realtime
     bool Live => viewState.Live;
     bool Working => viewState.Working;
 
+    enum ComposerAction { Submit, SubmitAndReopen, EndVoice, ResumeVoice, Stop, Speak, OpenLogo, Dismiss }
+
+    Action<ComposerAction> perform = _ => { };
+
     void ConfigureControls(bool restoring)
     {
+        perform = Perform;
         BuildFloatingComposer();
         resumesCheckpoint = restoring;
         SetComposerStatus(viewState.Consent(restoring), controller.SignalError != null, copy: controller.SignalError != null);
@@ -133,7 +138,7 @@ sealed partial class Realtime
         AcceptButton = share;
         prompt.SubmitRequested += reopen =>
         {
-            if (share.Visible && share.Enabled) Submit(reopen);
+            if (share.Visible && share.Enabled) perform(reopen ? ComposerAction.SubmitAndReopen : ComposerAction.Submit);
         };
         // macOS `.contextMenu` on the composer.
         ContextMenuStrip = status.ContextMenuStrip = menu;
@@ -147,12 +152,12 @@ sealed partial class Realtime
         }
         displays.SelectedIndex = 0;
         prompt.TextChanged += (_, _) => UpdateComposer();
-        share.Click += (_, _) => Submit();
-        speak.Click += (_, _) => Speak();
-        cancelVoice.Click += (_, _) => controller.Interrupt(StopCause.VoiceDisconnect);
-        disconnectVoice.Click += (_, _) => controller.Interrupt(StopCause.VoiceDisconnect);
-        stop.Click += (_, _) => controller.StopPressed();
-        resumeVoice.Click += (_, _) => controller.Resume();
+        share.Click += (_, _) => perform(ComposerAction.Submit);
+        speak.Click += (_, _) => perform(ComposerAction.Speak);
+        cancelVoice.Click += (_, _) => perform(ComposerAction.EndVoice);
+        disconnectVoice.Click += (_, _) => perform(ComposerAction.EndVoice);
+        stop.Click += (_, _) => perform(ComposerAction.Stop);
+        resumeVoice.Click += (_, _) => perform(ComposerAction.ResumeVoice);
         // The submission fence tests composerFocused.
         // Composer.swift binds this to the editor, not activation of its host window.
         void FocusChanged(object? sender, EventArgs e)
@@ -287,6 +292,22 @@ sealed partial class Realtime
         bool reopen = completed && reopenOnCompletion;
         reopenOnCompletion = false;
         if (reopen && !IsDisposed && !Disposing) ShowWindow();
+    }
+
+    void Perform(ComposerAction action)
+    {
+        switch (action)
+        {
+            case ComposerAction.Submit: Submit(); break;
+            case ComposerAction.SubmitAndReopen: Submit(reopen: true); break;
+            case ComposerAction.EndVoice: controller.Interrupt(StopCause.VoiceDisconnect); break;
+            case ComposerAction.ResumeVoice: controller.Resume(); break;
+            case ComposerAction.Stop: controller.StopPressed(); break;
+            case ComposerAction.Speak: Speak(); break;
+            case ComposerAction.OpenLogo: PanelPressed(ApplicationCore.PanelIntent.Logo); break;
+            case ComposerAction.Dismiss: DismissComposer(); break;
+            default: throw new InvalidDataException("Unknown composer action");
+        }
     }
 
     void Submit(bool reopen = false)
@@ -466,8 +487,9 @@ sealed partial class Realtime
     void PanelPressed(ApplicationCore.PanelIntent intent)
     {
         switch (ApplicationCore.Panel(intent, setup is not { Complete: false }, Working, viewState.VoiceOn,
-            Visible && !compact && WindowState != FormWindowState.Minimized))
+            viewState.VoiceStarting, hasNotice, Visible && !compact && WindowState != FormWindowState.Minimized))
         {
+            case ApplicationCore.PanelAction.None: break;
             case ApplicationCore.PanelAction.Show: ShowPanel(); break;
             case ApplicationCore.PanelAction.Collapse: CollapseComposer(); break;
             case ApplicationCore.PanelAction.Hide: Hide(); break;

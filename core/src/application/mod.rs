@@ -1,4 +1,5 @@
 pub(crate) mod control;
+mod cue;
 mod protocol;
 
 use serde::Serialize;
@@ -117,6 +118,7 @@ struct Transition {
     safety_failure: Option<&'static str>,
     server_failure: Option<Value>,
     exit_kind: Option<&'static str>,
+    voice_cue: Option<cue::Cue>,
 }
 
 impl Application {
@@ -135,6 +137,7 @@ impl Application {
             "info": self.info.state(), "reply": transition.reply, "effects": transition.effects,
             "ignored": transition.ignored, "action": null, "returnPointer": false,
             "releaseTarget": false, "waitForChange": false, "exitKind": transition.exit_kind,
+            "voiceCue": transition.voice_cue,
         });
         if let Some(active) = self.active
             && let Value::Object(policy) = json!(active)
@@ -178,6 +181,7 @@ impl Application {
                 self.connection = Connection::Ready;
                 if self.voice == Voice::Starting {
                     self.voice = Voice::Listening;
+                    transition.voice_cue = Some(cue::START);
                 }
                 transition.effects.push(Bind);
                 Some(Ready)
@@ -260,6 +264,9 @@ impl Application {
                 return Ok(json!(state));
             }
             "disconnect" => {
+                if matches!(self.connection, Connection::Connecting | Connection::Ready) {
+                    transition.voice_cue = cue::ending(self.voice, request["source"].as_str().unwrap_or_default());
+                }
                 *self =
                     Self { generation: self.generation, history: std::mem::take(&mut self.history), ..Self::default() };
             }
@@ -267,6 +274,7 @@ impl Application {
                 return self.server(&request["event"], &request["expectedSessionId"]).inspect_err(|_| self.close());
             }
             "stop" if self.connection == Connection::Connecting => {
+                transition.voice_cue = cue::ending(self.voice, "StopButton");
                 self.close();
                 transition.effects.push(Disconnect);
             }
@@ -279,6 +287,7 @@ impl Application {
                 }
                 if self.voice == Voice::Paused {
                     self.voice = Voice::Listening;
+                    transition.voice_cue = Some(cue::START);
                     transition.effects.push(Resume);
                 } else if op == "resume" {
                     return Ok(self.ignored());
@@ -302,6 +311,7 @@ impl Application {
                     transition.effects.push(Disconnect);
                 } else if self.voice == Voice::Listening {
                     self.commands.receipts.clear();
+                    transition.voice_cue = Some(cue::END);
                     self.voice = Voice::Paused;
                     self.control.invalidate();
                     self.task = Task::Paused;
@@ -362,6 +372,7 @@ impl Application {
                 let interrupted = flag("interrupted")?;
                 self.commands.receipts.clear();
                 if self.voice == Voice::Off || hangup || interrupted {
+                    transition.voice_cue = cue::ending(self.voice, "TaskFinished");
                     self.close();
                     transition.effects.push(Disconnect);
                 } else {

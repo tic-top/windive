@@ -43,7 +43,6 @@ pub fn rows(launch: &Launch) -> Vec<Value> {
     let mut reasoning = row("reasoning", "choice", json!("medium"), "nextSession");
     reasoning["options"] = options("reasoning", &["low", "medium", "high"]);
     rows.push(reasoning);
-    rows.push(row("frameTelemetry", "toggle", json!(has("--latency-metrics")), "nextSession"));
     rows.push(row("offerInk", "toggle", json!(true), "nextSession"));
     rows.push(row("multiDisplay", "toggle", json!(has("--all-displays")), "restartSession"));
     rows.push(row("includeUI", "toggle", json!(false), "restartSession"));

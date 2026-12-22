@@ -129,7 +129,7 @@ sealed partial class Realtime
         };
         reconnect.Click += (_, _) =>
         {
-            if (canReconnectVoice && !controller.Running && prompt.TextLength == 0) Speak();
+            if (canReconnectVoice && !controller.Running && prompt.TextLength == 0) perform(ComposerAction.Speak);
         };
         status.TextChanged += (_, _) => LayoutNoticeBubble();
         displays.EnabledChanged += (_, _) => LayoutNoticeBubble();

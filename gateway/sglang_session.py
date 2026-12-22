@@ -2,6 +2,7 @@ import asyncio
 import base64
 import io
 import json
+import logging
 import math
 import os
 import time
@@ -742,7 +743,12 @@ class SglangStreamSession:
         else:
             self.estimated_tokens += incoming_tokens + estimate_text_tokens(raw_text)
         self.turns += 1
-        action = scale_action_coords(parse_model_reply(raw_text), turn.image_size, self.coord_mode)
+        try:
+            action = parse_model_reply(raw_text)
+        except ValueError:
+            logging.warning("Unparsed model reply treated as wait: %r", raw_text.strip()[:300])
+            action = {"type": "wait"}
+        action = scale_action_coords(action, turn.image_size, self.coord_mode)
         return action, time.monotonic() - started
 
     async def fork(self, prompt, offset=None, max_new_tokens=256):

@@ -18,7 +18,6 @@ sealed class RunSettings
     }
 
     public string Reasoning => Text("reasoning") ?? "medium";
-    public bool FrameTelemetry => Flag("frameTelemetry");
     public bool OfferInk => Flag("offerInk");
     public bool MultiDisplay => Flag("multiDisplay");
     public bool IncludeUI => Flag("includeUI");

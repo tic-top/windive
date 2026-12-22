@@ -1,0 +1,20 @@
+{
+  "intents": {"tray": 1, "logo": 2, "outside": 3},
+  "actions": {"none": 0, "show": 1, "collapse": 2, "hide": 3, "disconnectAndHide": 4},
+  "state": ["setupComplete", "working", "voiceOn", "voiceStarting", "blocked", "expandedVisible"],
+  "rules": [
+    {"intent": "tray", "when": {"setupComplete": false}, "action": "show"},
+    {"intent": "tray", "when": {"setupComplete": true, "working": true}, "action": "disconnectAndHide"},
+    {"intent": "tray", "when": {"setupComplete": true, "working": false, "expandedVisible": false}, "action": "show"},
+    {"intent": "tray", "when": {"setupComplete": true, "working": false, "expandedVisible": true, "voiceOn": true}, "action": "collapse"},
+    {"intent": "tray", "when": {"setupComplete": true, "working": false, "expandedVisible": true, "voiceOn": false}, "action": "hide"},
+    {"intent": "logo", "when": {}, "action": "show"},
+    {"intent": "outside", "when": {"setupComplete": false}, "action": "none"},
+    {"intent": "outside", "when": {"setupComplete": true, "expandedVisible": false}, "action": "none"},
+    {"intent": "outside", "when": {"setupComplete": true, "expandedVisible": true, "working": true}, "action": "collapse"},
+    {"intent": "outside", "when": {"setupComplete": true, "expandedVisible": true, "working": false, "voiceOn": true}, "action": "collapse"},
+    {"intent": "outside", "when": {"setupComplete": true, "expandedVisible": true, "working": false, "voiceOn": false, "voiceStarting": true}, "action": "none"},
+    {"intent": "outside", "when": {"setupComplete": true, "expandedVisible": true, "working": false, "voiceOn": false, "voiceStarting": false, "blocked": true}, "action": "none"},
+    {"intent": "outside", "when": {"setupComplete": true, "expandedVisible": true, "working": false, "voiceOn": false, "voiceStarting": false, "blocked": false}, "action": "hide"}
+  ]
+}

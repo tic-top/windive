@@ -105,17 +105,16 @@ public static class UICore
     /// `Dismiss` is null while the voice coach shows beside the setup.
     public sealed record ComposerView(string Caption, IReadOnlyList<string> Trailing, JsonObject Labels,
         (string Title, string Detail)? VoiceTip, Dismiss? Dismiss, string CompactLabel, bool CompactLeading,
-        bool CompactWide, bool CompactStop, bool CompactResume)
+        bool CompactActive, bool CompactWide, bool CompactStop, bool CompactResume)
     {
         public string Label(string name) => Labels[name]?.GetValue<string>() ?? name;
     }
 
     public static ComposerView Composer(bool voiceCoach, bool voiceStarting, bool voiceOn, bool working,
-        bool suppressCommands, bool hasInput, string? activityLabel, string? previewLabel = null, bool voiceBuffered = false)
+        bool suppressCommands, bool hasInput, string? activityLabel, string? previewLabel = null)
     {
         var view = Call(new JsonObject
         {
-            ["voiceBuffered"] = voiceBuffered,
             ["op"] = "composer", ["voiceCoach"] = voiceCoach, ["voiceStarting"] = voiceStarting, ["voiceOn"] = voiceOn,
             ["working"] = working, ["suppressCommands"] = suppressCommands, ["hasInput"] = hasInput,
             ["activityLabel"] = activityLabel, ["previewLabel"] = previewLabel
@@ -133,6 +132,7 @@ public static class UICore
                 var other => throw new InvalidDataException($"Unknown composer dismiss {other}")
             },
             view["compact"]!["label"]!.GetValue<string>(), view["compact"]!["leading"]!.GetValue<bool>(),
+            view["compact"]!["active"]!.GetValue<bool>(),
             view["compact"]!["wide"]!.GetValue<bool>(), view["compact"]!["stop"]!.GetValue<bool>(),
             view["compact"]!["resumeVoice"]!.GetValue<bool>());
     }
@@ -144,7 +144,7 @@ public static class UICore
     public sealed record TaskEntry(string Title, string State);
 
     public sealed record MenuInput(bool Connected, bool RememberPrompts, bool ResumeNext,
-        Saved? Saved, (long Input, long Output)? Totals,
+        Saved? Saved,
         IReadOnlyList<(string Title, bool Open, bool Retained)> Canvases,
         IReadOnlyList<TaskEntry> PreviousTasks, IReadOnlyList<TaskEntry> Tasks,
         IReadOnlyList<string> RecentPrompts);
@@ -174,7 +174,6 @@ public static class UICore
             if (saved.ExitKind != null) fields["exitKind"] = saved.ExitKind;
             request["saved"] = fields;
         }
-        if (input.Totals is { } totals) request["totals"] = new JsonObject { ["input"] = totals.Input, ["output"] = totals.Output };
         var reply = Call(request)["ok"]!;
         return (reply["canResume"]!.GetValue<bool>(), reply["items"]!.AsArray());
     }

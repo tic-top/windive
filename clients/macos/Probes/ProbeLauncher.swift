@@ -278,7 +278,7 @@ enum ProbeLauncher {
                             try await RealtimeProbe.run(peer, speech: speech)
                         }
                     }
-                    if inputProbe { _ = await peer.closeAndCollectTotals() }
+                    if inputProbe { await peer.closeAndWait() }
                     else { peer.close() }
                     exit(EXIT_SUCCESS)
                 } catch {

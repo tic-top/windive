@@ -153,8 +153,6 @@ fn shared_session_events() {
         assert_eq!(found["ok"].get("type"), row.get("reply"), "row {index}");
         assert_eq!(state["label"], row.get("label").cloned().unwrap_or(Value::Null), "row {index}");
         assert_eq!(state["windowIndex"], 2, "row {index}");
-        assert_eq!(state["totals"].get("input"), row.get("input"), "row {index}");
-        assert_eq!(state["totals"].get("output"), row.get("output"), "row {index}");
     }
     unsafe { skydive_session_free(handle) };
 }

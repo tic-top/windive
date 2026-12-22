@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 
-readonly record struct TailRtcFrame(byte Type, byte[] Data, long Timestamp = 0, NativeAudioSender? Audio = null, TailRtcFrame[]? Batch = null)
+readonly record struct TailRtcFrame(byte Type, byte[] Data, long Timestamp = 0, NativeAudioSender? Audio = null)
 {
     const int ControlLimit = 1024 * 1024;
     public const int VideoLimit = 8 * 1024 * 1024;
@@ -72,30 +72,8 @@ sealed class TailRtcOutbox
 
     readonly object gate = new();
     int videos, audios, controls, peakVideos, droppedVideos;
-    readonly Queue<TailRtcFrame> startup = new();
-    const int StartupLimit = 5 * NativeAudioSender.Rate / NativeAudioSender.FrameSamples;
-    volatile bool buffering;
 
     public Action? FirstSample { get; set; }
-    public bool Buffering => buffering;
-    internal bool HasBufferedAudio { get { lock (gate) return buffering && startup.Count > 0; } }
-    public void BeginAudio() => buffering = true;
-
-    public void FinishAudio(bool transmit)
-    {
-        lock (gate)
-        {
-            buffering = false;
-            if (transmit && startup.Count > 0)
-            {
-                var batch = startup.ToArray();
-                if (audios >= AudioLimit || !pending.Writer.TryWrite(new(2, [], Batch: batch)))
-                    throw new IOException("Cannot queue initial microphone audio.");
-                audios++;
-            }
-            startup.Clear();
-        }
-    }
 
     public async IAsyncEnumerable<TailRtcFrame> ReadAllAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token = default)
     {
@@ -167,13 +145,7 @@ sealed class TailRtcOutbox
         }
         lock (gate)
         {
-            var frame = new TailRtcFrame(2, samples, timestamp, source);
-            if (buffering)
-            {
-                if (startup.Count == StartupLimit) startup.Dequeue();
-                startup.Enqueue(frame);
-            }
-            else if (audios < AudioLimit && pending.Writer.TryWrite(frame)) audios++;
+            if (audios < AudioLimit && pending.Writer.TryWrite(new(2, samples, timestamp, source))) audios++;
         }
     });
 }
@@ -190,7 +162,7 @@ sealed class TailRtcPeer : IRealtimePeer
     readonly object videoLock = new();
     readonly TaskCompletionSource<Func<string, Task<string>>> signaling = new(TaskCreationOptions.RunContinuationsAsynchronously);
     Task worker = Task.CompletedTask;
-    bool prepared, inputPrepared, collectVideoStats;
+    bool prepared, collectVideoStats;
     long lastUs = -1;
     int started, stopped;
 
@@ -209,7 +181,7 @@ sealed class TailRtcPeer : IRealtimePeer
         this.executable = executable;
         this.sendAudio = sendAudio;
         this.processLauncher = processLauncher;
-        microphone = new(openInput, () => (outgoing.Buffering || ready.Task.IsCompletedSuccessfully) && !lifetime.IsCancellationRequested, outgoing.PushAudio, Fail);
+        microphone = new(openInput, () => ready.Task.IsCompletedSuccessfully && !lifetime.IsCancellationRequested, outgoing.PushAudio, Fail);
     }
 
     public Action<string>? VoiceTiming { get; set; }
@@ -217,7 +189,6 @@ sealed class TailRtcPeer : IRealtimePeer
     internal int DroppedVideos => outgoing.DroppedVideos;
     internal void ResetAdmission() => outgoing.ResetAdmission();
     public bool Prepared => prepared;
-    internal bool HasBufferedAudio => outgoing.HasBufferedAudio && microphone.Enabled;
     public bool CanReuse => prepared && !worker.IsCompleted && !ready.Task.IsCompleted && Volatile.Read(ref stopped) == 0;
 
     public void PrepareOffer(bool videoStats = false)
@@ -230,16 +201,6 @@ sealed class TailRtcPeer : IRealtimePeer
         worker = Task.Run(RunAsync);
     }
 
-    public void BufferMicrophone(CancellationToken token)
-    {
-        if (!sendAudio || !prepared || started != 0 || inputPrepared) throw new InvalidOperationException("Invalid audio preparation.");
-        microphone.Ready(token);
-        inputPrepared = true;
-        outgoing.BeginAudio();
-        try { microphone.SetEnabled(true); }
-        catch { outgoing.FinishAudio(false); throw; }
-    }
-
     public async Task StartAsync(Func<string, Task<string>> signal, CancellationToken token)
     {
         ObjectDisposedException.ThrowIf(lifetime.IsCancellationRequested, this);
@@ -250,7 +211,7 @@ sealed class TailRtcPeer : IRealtimePeer
         try
         {
             await ready.Task.WaitAsync(token).ConfigureAwait(false);
-            if (sendAudio && !inputPrepared) microphone.Ready(token);
+            if (sendAudio) microphone.Ready(token);
         }
         catch { Dispose(); throw; }
     }
@@ -374,15 +335,6 @@ sealed class TailRtcPeer : IRealtimePeer
         }
         await foreach (var frame in outgoing.ReadAllAsync(token).ConfigureAwait(false))
         {
-            if (frame.Batch is { } batch)
-            {
-                foreach (var packet in batch)
-                {
-                    if (packet.Audio?.Stopped == true) break;
-                    await Write(packet).ConfigureAwait(false);
-                }
-                continue;
-            }
             if (frame.Audio?.Stopped == true) continue;
             long start = frame.Type == 1 && VideoWritten != null ? Stopwatch.GetTimestamp() : 0;
             await Write(frame).ConfigureAwait(false);
@@ -429,7 +381,6 @@ sealed class TailRtcPeer : IRealtimePeer
     {
         if (enabled && !ready.Task.IsCompletedSuccessfully) throw new InvalidOperationException("RTC is not ready.");
         microphone.SetEnabled(enabled);
-        outgoing.FinishAudio(enabled);
     }
 
     public void Dispose() => Stop(null);
@@ -444,7 +395,6 @@ sealed class TailRtcPeer : IRealtimePeer
     {
         if (Interlocked.Exchange(ref stopped, 1) != 0) return;
         microphone.Dispose();
-        outgoing.FinishAudio(false);
         if (error == null && ready.Task.IsCompletedSuccessfully) lifetime.CancelAfter(TimeSpan.FromSeconds(1));
         else lifetime.Cancel();
         outgoing.Close();

@@ -53,10 +53,6 @@ static void RunApplicationFixtures()
     var opened = client.Dispatch("server", new() { ["expectedSessionId"] = "probe", ["event"] = JsonNode.Parse("""{"type":"session.created","session":{"id":"probe"}}""") });
     Check(opened.VoiceOn && !opened.VoiceStarting && opened.Effects.SequenceEqual([
         ApplicationCore.Effect.Bind, ApplicationCore.Effect.Observe, ApplicationCore.Effect.History, ApplicationCore.Effect.Ready]));
-    Check(ApplicationCore.Panel(ApplicationCore.PanelIntent.Tray, true, true, true, false) == ApplicationCore.PanelAction.DisconnectAndHide);
-    Check(ApplicationCore.Panel(ApplicationCore.PanelIntent.Logo, true, true, true, false) == ApplicationCore.PanelAction.Show);
-    Check(ApplicationCore.Panel(ApplicationCore.PanelIntent.Tray, true, false, true, true) == ApplicationCore.PanelAction.Collapse);
-    Check(ApplicationCore.Panel(ApplicationCore.PanelIntent.Tray, true, false, false, true) == ApplicationCore.PanelAction.Hide);
     var initial = client.UpdateControl();
     Check(client.Permits(initial.Revision) && initial.Frame(100, 100) && !initial.Frame(99, 100));
     var focused = client.UpdateControl(new(0, 0, ApplicationCore.ControlKind.Focus, 0));
@@ -88,6 +84,38 @@ static void RunApplicationFixtures()
 
 RunApplicationFixtures();
 RunReservationFixtures();
+RunPanelFixture();
+
+static void RunPanelFixture()
+{
+    var root = Environment.GetEnvironmentVariable("SKYDIVE_CORE_FIXTURES") ??
+        Path.GetFullPath(Path.Combine(SourceDirectory(), "../../core/tests/fixtures"));
+    var fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "panel", "panel.json")))!;
+    var names = fixture["state"]!.AsArray().Select(name => name!.GetValue<string>()).ToArray();
+    var rules = fixture["rules"]!.AsArray();
+    var intents = fixture["intents"]!.AsObject();
+    Check(intents.Select(pair => (ApplicationCore.PanelIntent)pair.Value!.GetValue<uint>()).ToHashSet()
+        .SetEquals(Enum.GetValues<ApplicationCore.PanelIntent>()));
+    var reached = new HashSet<ApplicationCore.PanelAction>();
+    foreach (var (name, code) in intents)
+    {
+        var intent = (ApplicationCore.PanelIntent)code!.GetValue<uint>();
+        for (int bits = 0; bits < 1 << names.Length; bits++)
+        {
+            var state = names.Select((key, index) => (key, on: (bits >> index & 1) != 0)).ToDictionary(pair => pair.key, pair => pair.on);
+            var rule = rules.Single(rule => rule!["intent"]!.GetValue<string>() == name &&
+                rule["when"]!.AsObject().All(pair => state[pair.Key] == pair.Value!.GetValue<bool>()))!;
+            var expected = (ApplicationCore.PanelAction)fixture["actions"]![rule["action"]!.GetValue<string>()]!.GetValue<uint>();
+            var action = ApplicationCore.Panel(intent, state["setupComplete"], state["working"], state["voiceOn"],
+                state["voiceStarting"], state["blocked"], state["expandedVisible"]);
+            if (action != expected)
+                throw new InvalidDataException($"Panel {name} {string.Join(", ", state)}: {action}, expected {expected}");
+            reached.Add(action);
+        }
+    }
+    Check(reached.SetEquals(Enum.GetValues<ApplicationCore.PanelAction>()));
+    Console.WriteLine($"PASS panel actions: {intents.Count << names.Length} tray, logo and outside-click states");
+}
 
 static void RunReservationFixtures()
 {
@@ -322,9 +350,7 @@ using (var info = new RealtimeSessionInfo())
         var kind = reply == null ? null : JsonSerializer.SerializeToElement(reply).GetProperty("type").GetString();
         Check(kind == (row.TryGetProperty("reply", out var expected) ? expected.GetString() : null) &&
               info.Label == (row.TryGetProperty("label", out var label) ? label.GetString() : null) &&
-              info.WindowIndex == 2 &&
-              info.Totals?.Input == (row.TryGetProperty("input", out var input) ? input.GetUInt64() : null) &&
-              info.Totals?.Output == (row.TryGetProperty("output", out var output) ? output.GetUInt64() : null));
+              info.WindowIndex == 2);
     }
     Console.WriteLine($"PASS shared session events ({rows.GetArrayLength()})");
 }
@@ -347,8 +373,8 @@ using (var info = new RealtimeSessionInfo())
     catch (InvalidDataException) { }
     info.Observe(JsonDocument.Parse("""{"type":"session.created","session":{"window_index":3.0}}""").RootElement);
     info.Observe(Json(new { type = "computer.label.updated", label_id = "a", title = "  " + string.Concat(Enumerable.Repeat("é", 130)) }));
-    info.Observe(Json(new { type = "session.closed", frame_token_totals = new { input_tokens = 7, output_tokens = 9 } }));
-    Check(info.WindowIndex == 3 && info.Label == string.Concat(Enumerable.Repeat("é", 120)) && info.Totals == (7UL, 9UL));
+    info.Observe(Json(new { type = "session.closed" }));
+    Check(info.WindowIndex == 3 && info.Label == string.Concat(Enumerable.Repeat("é", 120)));
 }
 foreach (var step in JsonNode.Parse(File.ReadAllText(Path.Combine(
              Environment.GetEnvironmentVariable("SKYDIVE_CORE_FIXTURES") ??

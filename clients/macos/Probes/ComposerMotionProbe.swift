@@ -1,4 +1,5 @@
 import AppKit
+import AudioToolbox
 import SwiftUI
 
 @MainActor
@@ -39,6 +40,8 @@ enum ComposerMotionProbe {
         try await checkStage()
         try await checkReducedMotion()
         print("PASS composer motion stage: submit, fold, retarget, reduced motion and rest")
+        try await checkRepeatingMotion()
+        try await checkVoiceCues()
     }
 
     private static func check(_ condition: Bool, _ message: String) throws {
@@ -106,6 +109,196 @@ enum ComposerMotionProbe {
         try await checkRest(stage, progress: 1)
     }
 
+    private final class Pill: ObservableObject {
+        @Published var active = false
+        let reduceMotion: Bool
+        var angles = [Double]()
+
+        init(reduceMotion: Bool) { self.reduceMotion = reduceMotion }
+    }
+
+    private struct PillHost: View {
+        @ObservedObject var pill: Pill
+        @State private var visible = false
+
+        var body: some View {
+            VStack {
+                OrbMotion(turning: pill.active, animated: visible && !pill.reduceMotion) { angle in
+                    let _ = pill.angles.append(angle.radians)
+                    Color.clear
+                }
+                Text("Working").modifier(TitleShimmer(active: pill.active && visible && !pill.reduceMotion))
+            }
+            .background { WindowVisibility(visible: $visible) }
+        }
+    }
+
+    private static func open(_ pill: Pill) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 80, height: 80), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: PillHost(pill: pill))
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.alphaValue = 0.01
+        window.ignoresMouseEvents = true
+        window.orderFrontRegardless()
+        return window
+    }
+
+    private static func frames(_ pill: Pill, during seconds: Double) async throws -> Int {
+        let before = pill.angles.count
+        try await wait(seconds)
+        return pill.angles.count - before
+    }
+
+    private static func waitForStill(_ pill: Pill) async throws {
+        let deadline = Date().addingTimeInterval(3)
+        while try await frames(pill, during: 0.3) > 0, Date() < deadline {}
+    }
+
+    private static func checkRepeatingMotion() async throws {
+        let pill = Pill(reduceMotion: false)
+        let window = open(pill)
+        defer { window.close() }
+        try await wait(0.2)
+        let idle = try await frames(pill, during: 1)
+        try check(idle == 0 && pill.angles.allSatisfy { $0 == 0 }, "an idle orb drew \(idle) frames in a second")
+
+        pill.active = true
+        let turning = try await frames(pill, during: 2)
+        let turned = pill.angles.last ?? 0
+        try check((20...75).contains(turning) && turned > 0.15 && turned < 0.3, "the orb drew \(turning) frames to \(turned)")
+        pill.active = false
+        try await wait(0.8)
+        try await waitForStill(pill)
+        let settled = try await frames(pill, during: 1)
+        try check(pill.angles.last == 0 && settled == 0, "the orb rests at \(pill.angles.last ?? .nan) after \(settled) frames")
+
+        pill.active = true
+        try await wait(0.3)
+        window.orderOut(nil)
+        try await waitForStill(pill)
+        let hidden = try await frames(pill, during: 1)
+        try check(hidden == 0, "a hidden orb drew \(hidden) frames in a second")
+        window.orderFrontRegardless()
+        try await wait(0.3)
+        let shown = try await frames(pill, during: 1)
+        try check(shown > 10, "the orb did not turn again once shown: \(shown) frames")
+        window.orderOut(nil)
+        try await wait(0.3)
+        pill.active = false
+        try await wait(0.2)
+        window.orderFrontRegardless()
+        try await wait(0.8)
+        try await waitForStill(pill)
+        let returned = try await frames(pill, during: 1)
+        try check(pill.angles.last == 0 && returned == 0, "work ended while hidden, yet the orb shows \(pill.angles.last ?? .nan) after \(returned) frames")
+
+        let still = Pill(reduceMotion: true)
+        let calm = open(still)
+        defer { calm.close() }
+        still.active = true
+        try await wait(0.2)
+        let reduced = try await frames(still, during: 0.5)
+        try check(reduced == 0 && still.angles.allSatisfy { $0 == 0 }, "moved under reduced motion")
+        print("PASS composer repeating motion: \(turning) frames in 2 s of work, \(idle) idle, \(settled) after settling, \(hidden) hidden, \(reduced) under reduced motion")
+    }
+
+    private static func checkVoiceCues() async throws {
+        enum Event: String { case start, end, open, close }
+        var events = [(event: Event, at: ContinuousClock.Instant)]()
+        var recording = false
+        let replay = MacSessionReplay()
+        replay.onMicrophone = { enabled in
+            guard enabled != recording else { return }
+            recording = enabled
+            events.append((enabled ? .open : .close, .now))
+        }
+        let session = SessionController(overlays: SessionOverlays(simulated: true), voiceCues: VoiceCues { sound in
+            switch sound {
+            case .start: events.append((.start, .now))
+            case .end: events.append((.end, .now))
+            }
+        })
+        func expect(_ expected: [Event], _ step: String) throws {
+            try check(events.map(\.event) == expected, "\(step): \(events.map(\.event.rawValue))")
+        }
+        func begin() throws {
+            events.removeAll()
+            try session.dispatch("start", ["voice": true])
+            session.bind(SkydiveRealtimePeer(replay: replay))
+            session.setMicrophoneEnabled(false)
+        }
+        func connect() throws {
+            try session.handle(["type": "session.created", "session": ["id": "cues"]], expectedSessionID: "cues")
+        }
+        func checkOpening(_ step: String) throws {
+            try expect([.start, .open], step)
+            let delay = events[0].at.duration(to: events[1].at)
+            try check(delay >= .milliseconds(250), "\(step): the microphone opened \(delay) after the cue")
+        }
+
+        try begin()
+        try expect([], "a cue before the connection")
+        try connect()
+        try expect([.start], "connected")
+        try await wait(0.5)
+        try checkOpening("connected")
+        events.removeAll()
+        session.stop()
+        try expect([.close, .end], "paused")
+        events.removeAll()
+        session.resumeVoice()
+        try await wait(0.5)
+        try checkOpening("resumed")
+        events.removeAll()
+        session.toggleVoice()
+        try expect([.close, .end], "voice turned off")
+
+        try begin()
+        try connect()
+        session.composerFocusChanged(true)
+        try await wait(0.5)
+        try expect([.start], "typing during the delay")
+        session.composerFocusChanged(false)
+        try expect([.start, .open], "typing ended after the delay")
+        session.finish(nil, cause: .peerFailure)
+        try expect([.start, .open, .close], "connection lost")
+
+        try begin()
+        try connect()
+        session.toggleVoice()
+        try await wait(0.5)
+        try expect([.start, .end], "voice turned off during the delay")
+
+        try begin()
+        session.composerFocusChanged(true)
+        session.composerFocusChanged(false)
+        try await wait(0.3)
+        try expect([], "composer collapsed while connecting")
+        try connect()
+        try await wait(0.5)
+        try checkOpening("connected after a collapse")
+        session.finish(nil, cause: .peerFailure)
+
+        try begin()
+        session.toggleVoice()
+        try expect([], "cancelled while connecting")
+        try begin()
+        session.stop()
+        try expect([.end], "stopped while connecting")
+        try begin()
+        session.finish(nil, cause: .sessionError)
+        try expect([], "failed to connect")
+
+        for name in ["voice-start", "voice-end"] {
+            guard let sound = VoiceCues.systemSound(name) else { throw OpenSkydiveError.message("Composer motion: \(name) does not load") }
+            AudioServicesDisposeSystemSoundID(sound)
+        }
+        print("PASS voice cues: the microphone opens 250 ms after the start cue and closes before the end cue")
+        print("PASS voice cues: silent on cancel, failure and connection loss, both sounds load")
+    }
+
     private static func replayFixtures() throws -> Int {
         let file = CoreFixtures.root.appendingPathComponent("composer_motion/composer_motion.json")
         guard let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any] else {
@@ -117,6 +310,10 @@ enum ComposerMotionProbe {
                 throw OpenSkydiveError.message("Composer motion: \(value ?? "nil") is not a double bit pattern")
             }
             return Double(bitPattern: bits)
+        }
+        func flag(_ row: [String: Any], _ key: String) throws -> Bool {
+            guard let flag = row[key] as? Bool else { throw OpenSkydiveError.message("Composer motion: missing \(key)") }
+            return flag
         }
         func replay(_ section: String, _ found: ([String: Any]) throws -> (doubles: [String: Double], settled: Bool?)) throws {
             guard let rows = fixture[section] as? [[String: Any]], !rows.isEmpty else {
@@ -155,17 +352,21 @@ enum ComposerMotionProbe {
                                               orb: try real(row["orb"]))], nil)
         }
         try replay("highlightTargets") { row in
-            func flag(_ key: String) throws -> Bool {
-                guard let flag = row[key] as? Bool else { throw OpenSkydiveError.message("Composer motion: missing \(key)") }
-                return flag
-            }
-            let target = ComposerMotion.highlightTarget(enabled: try flag("enabled"), hovered: try flag("hovered"),
-                                                        pressed: try flag("pressed"), reduceMotion: try flag("reduceMotion"))
+            let target = ComposerMotion.highlightTarget(enabled: try flag(row, "enabled"), hovered: try flag(row, "hovered"),
+                                                        pressed: try flag(row, "pressed"), reduceMotion: try flag(row, "reduceMotion"))
             return (["to": target.to, "duration": target.duration], nil)
         }
         try replay("highlightOpacities") { row in
             let highlight = ComposerMotion.Highlight(from: try real(row["from"]), to: try real(row["to"]), duration: try real(row["duration"]))
             return (["opacity": ComposerMotion.highlightOpacity(highlight, elapsed: try real(row["elapsed"]))], nil)
+        }
+        try replay("orbTurns") { row in
+            let turn = ComposerMotion.orbTurn(from: try real(row["from"]), turning: try flag(row, "turning"), elapsed: try real(row["elapsed"]))
+            return (["angle": turn.angle], turn.settled)
+        }
+        try replay("shimmers") { row in
+            let shimmer = ComposerMotion.shimmer(at: try real(row["time"]))
+            return (["start": shimmer.start, "end": shimmer.end, "opacity": shimmer.opacity], nil)
         }
         return count
     }

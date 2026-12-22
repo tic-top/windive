@@ -6,6 +6,7 @@ sealed class EffectExecutor(SessionController session, ISessionHost host)
     internal Task Apply(ApplicationCore.Snapshot state, JsonElement message = default, bool finished = false)
     {
         if (state.Ignored) return Task.CompletedTask;
+        session.VoiceCues.Play(state.VoiceCue);
         Task pending = Task.CompletedTask;
         foreach (var effect in state.Effects)
         {

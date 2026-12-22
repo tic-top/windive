@@ -375,6 +375,91 @@ using (var pointer = new RealtimePointer(display, takeoverHost) { CursorSpeed = 
     (path, error) = await Travel(pointer, takeoverHost, to);
     Check(error is null && path.Count is > 1 and < 29 && path[^1] == display.Global(new Point(1359, 1599)));
 }
+var userHost = new FakeHost(home) { PointsPerPixel = 0.5 };
+using (var application = new ApplicationCore())
+{
+    application.Dispatch("start", new() { ["voice"] = false });
+    application.Dispatch("server", new() { ["expectedSessionId"] = "test",
+        ["event"] = System.Text.Json.Nodes.JsonNode.Parse("""{"type":"session.created","session":{"id":"test"}}""") });
+    application.Dispatch("submit");
+    var receipts = new List<JsonElement>();
+    var physical = new List<ApplicationCore.ControlKind>();
+    NativeCommands? runner = null;
+    using var pointer = new RealtimePointer(display, userHost)
+    {
+        CursorSpeed = 1, Clock = Motion.Clock.Virtual(), UserInput = kind =>
+        {
+            physical.Add(kind);
+            if (application.UpdateControl(new(0, 0, kind, 0)).Takeover != 0) runner!.Takeover();
+        }
+    };
+    runner = new NativeCommands(application, value => receipts.Add(Json(value).GetProperty("results")[0]),
+        async (command, stamp, token) =>
+        {
+            await pointer.ApplyAsync(pointer.Translate(command, frame), token);
+            return new();
+        }, () => Task.CompletedTask, () => { }) { ReleaseInput = pointer.TakeOver };
+    long batch = 0, ntp = 3_908_988_800_000;
+    runner.NowNtp = () => ntp;
+    Task Ready(string id, JsonElement command) => runner.AcceptAsync(Json(new { type = "computer.commands", batch_seq = ++batch,
+        updates = new[] { new { op = "ready", command_id = id, input_video_capture_ntp_ms = ++ntp, command } } }));
+    await Ready("start", first);
+    userHost.DuringPresent = () => { if (userHost.Presented.Count == 3) userHost.Position = new Point(5, 5); };
+    Exception? failure = null;
+    try { await Ready("moved", to); }
+    catch (Exception error) { failure = error; }
+    userHost.DuringPresent = null;
+    Check(failure is null && !runner.Stopped && physical.SequenceEqual([ApplicationCore.ControlKind.Move]));
+    Check(receipts.Count == 2 && receipts[1].GetProperty("command_id").GetString() == "moved" &&
+          receipts[1].GetProperty("status").GetString() == "skipped" && receipts[1].GetProperty("code").GetString() == "user_input");
+    Check(pointer.RequiresAbsoluteMove && userHost.Position == new Point(5, 5) && userHost.Model is null);
+    await Ready("after", first);
+    Check(receipts.Count == 3 && receipts[2].GetProperty("status").GetString() == "succeeded" &&
+          userHost.Position == display.Global(new Point(2559, 1599)));
+    userHost.MovedDuringMove = new Point(6, 6);
+    await Ready("raced", to);
+    Check(!runner.Stopped && physical.Count == 2 && receipts.Count == 4 &&
+          receipts[3].GetProperty("code").GetString() == "user_input" && userHost.Position == new Point(6, 6));
+}
+var pressedHost = new FakeHost(home) { PointsPerPixel = 0.5 };
+using (var application = new ApplicationCore())
+{
+    application.Dispatch("start", new() { ["voice"] = false });
+    application.Dispatch("server", new() { ["expectedSessionId"] = "test",
+        ["event"] = System.Text.Json.Nodes.JsonNode.Parse("""{"type":"session.created","session":{"id":"test"}}""") });
+    application.Dispatch("submit");
+    var receipts = new List<JsonElement>();
+    var physical = new List<ApplicationCore.ControlKind>();
+    NativeCommands? runner = null;
+    using var pointer = new RealtimePointer(display, pressedHost)
+    {
+        CursorSpeed = 1, Clock = Motion.Clock.Virtual(), UserInput = kind =>
+        {
+            physical.Add(kind);
+            if (application.UpdateControl(new(0, 0, kind, 0)).Takeover != 0) runner!.Takeover();
+        }
+    };
+    runner = new NativeCommands(application, value => receipts.Add(Json(value).GetProperty("results")[0]),
+        async (command, stamp, token) =>
+        {
+            await pointer.ApplyAsync(pointer.Translate(command, frame), token);
+            return new();
+        }, () => Task.CompletedTask, () => { }) { ReleaseInput = pointer.TakeOver };
+    long batch = 0, ntp = 3_908_988_800_000;
+    runner.NowNtp = () => ntp;
+    Task Ready(string id, JsonElement command) => runner.AcceptAsync(Json(new { type = "computer.commands", batch_seq = ++batch,
+        updates = new[] { new { op = "ready", command_id = id, input_video_capture_ntp_ms = ++ntp, command } } }));
+    await Ready("start", first);
+    pressedHost.DuringPresent = () => { if (pressedHost.Presented.Count == 3) pressedHost.Pressed = true; };
+    await Ready("pressed", to);
+    pressedHost.DuringPresent = null;
+    Check(physical.SequenceEqual([ApplicationCore.ControlKind.ClickPulse]));
+    Check(!runner.Stopped && receipts.Count == 2 && receipts[1].GetProperty("command_id").GetString() == "pressed" &&
+          receipts[1].GetProperty("status").GetString() == "skipped" && receipts[1].GetProperty("code").GetString() == "user_input");
+    pressedHost.Pressed = false;
+    await Ready("after", first);
+    Check(receipts.Count == 3 && receipts[2].GetProperty("status").GetString() == "succeeded");
+}
 var fastHost = new FakeHost(home) { PointsPerPixel = 0.5 };
 using (var pointer = new RealtimePointer(display, fastHost) { CursorSpeed = 2, Clock = Motion.Clock.Virtual() })
 {
@@ -490,9 +575,11 @@ sealed class FakeHost(Point position) : RealtimePointer.IHost
 {
     Point current = position;
     public bool BlockRelease, DisplayChanged, FailAction;
+    public Point? MovedDuringMove;
     public Action? DuringAction;
     public bool DisplayCurrent => !DisplayChanged;
-    public void CheckReady() { }
+    public bool Pressed;
+    public ApplicationCore.ControlKind? PhysicalInput() => Pressed ? ApplicationCore.ControlKind.ClickPulse : null;
     public Point? Model, User;
     public double Degrees;
     public bool Dragging { get; private set; }
@@ -512,6 +599,11 @@ sealed class FakeHost(Point position) : RealtimePointer.IHost
     public void Move(Point expected, Point target, bool handover)
     {
         if (Position != expected) throw new InvalidOperationException("Unexpected move");
+        if (MovedDuringMove is Point moved)
+        {
+            (Position, MovedDuringMove) = (moved, null);
+            throw new OperationCanceledException("Pointer moved");
+        }
         Position = target;
         HandoverMoves.Add(handover);
         Events.Add($"move {target.X},{target.Y}");

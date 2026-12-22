@@ -5,6 +5,7 @@ enum EffectExecutor {
     static func apply(_ state: ApplicationCore.Snapshot, event: [String: Any], to session: SessionController) throws {
         session.view.updateStatus(working: state.working, voiceOn: state.voiceOn,
                                   voiceStarting: state.voiceStarting, suppressCommands: state.suppressCommands)
+        session.voiceCues.play(state.voiceCue)
         for effect in state.effects {
             try execute(effect, state: state, event: event, session: session)
         }
@@ -22,7 +23,6 @@ enum EffectExecutor {
             session.preserveSession(exitKind: state.exitKind)
         case .observe:
             if let reply = state.reply { try session.peer?.send(reply) }
-            view.updateTotals(state.totals)
         case .history:
             for reply in try history.receive(event) { try session.peer?.send(reply) }
         case .ready:

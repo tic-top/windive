@@ -24,9 +24,8 @@ if ([BitConverter]::ToUInt16($exe, $header + 4) -ne 0x8664 -or [BitConverter]::T
 $work = Join-Path (Split-Path -Parent $output) ('windive-pack-' + [guid]::NewGuid().ToString('N'))
 $tools = Join-Path $work 'tools'
 $releases = Join-Path $work 'releases'
-$assets = Join-Path $work 'assets'
+$prepared = $false
 try {
-    [void][IO.Directory]::CreateDirectory($assets)
     if (!$Vpk) {
         & dotnet tool install vpk --version 1.2.161 --tool-path $tools
         if ($LASTEXITCODE) { throw 'Failed to install the pinned vpk tool.' }
@@ -46,11 +45,13 @@ try {
         $asset.SHA256 -cne (Get-FileHash -LiteralPath "$releases\$package" -Algorithm SHA256).Hash) {
         throw 'Unexpected Velopack feed or package digest.'
     }
+    [void][IO.Directory]::CreateDirectory($output)
     foreach ($name in 'Windive-win-Setup.exe', $package, 'releases.win.json') {
-        Move-Item -LiteralPath (Join-Path $releases $name) -Destination $assets
+        Move-Item -LiteralPath (Join-Path $releases $name) -Destination $output
     }
-    [IO.Directory]::Move($assets, $output)
+    $prepared = $true
     Write-Output "Prepared $output. Sign releases.win.json on the Mac before distributing."
 } finally {
+    if (!$prepared -and (Test-Path -LiteralPath $output)) { Remove-Item -LiteralPath $output -Force -Recurse }
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Force -Recurse }
 }

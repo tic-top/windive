@@ -61,37 +61,27 @@ final class MacSpeechProbe {
         let source = SyntheticAudioDevice(samples: samples)
         let peer = SkydiveRealtimePeer()
         defer { peer.close() }
-        var bufferedNotifications = 0
-        peer.onVoiceBuffered = { bufferedNotifications += 1 }
-        let buffered = CommandLine.arguments.contains("--buffer-startup")
-        if buffered { source.startSample() }
-        try await peer.connect(credentials: nil, sendVideo: video, microphoneEnabled: buffered, bufferInput: buffered,
+        try await peer.connect(credentials: nil, sendVideo: video, microphoneEnabled: false,
                                syntheticDevice: source) { print($0) }
         let failure = OpenSkydiveError.message("合成音轨启动、暂停或恢复失败。")
-        if buffered {
-            var delivered = 0
-            try peer.deliverVoiceStart { _ in delivered += 1 }
-            guard delivered == 1, source.isRecording, source.deliveredSamples >= 960 else { throw failure }
-            try peer.observe { _ in delivered += 1 }
-            guard delivered == 1 else { throw failure }
-        } else {
-            try peer.observe { _ in }
-            guard !source.isRecording, source.deliveredSamples == 0 else { throw failure }
-            source.startSample()
-            peer.setMicrophoneEnabled(true)
-        }
+        var delivered = 0
+        try peer.deliverVoiceStart { _ in delivered += 1 }
+        try peer.observe { _ in delivered += 1 }
+        guard delivered == 1, !source.isRecording, source.deliveredSamples == 0 else { throw failure }
+        source.startSample()
+        try peer.setMicrophoneEnabled(true)
         try await Task.sleep(for: .milliseconds(600))
-        guard bufferedNotifications == (buffered ? 1 : 0), await peer.microphoneLevel() > 0.1 else { throw failure }
-        peer.setMicrophoneEnabled(false)
+        guard await peer.microphoneLevel() > 0.1 else { throw failure }
+        try peer.setMicrophoneEnabled(false)
         let paused = source.deliveredSamples
         try await Task.sleep(for: .milliseconds(300))
         guard paused > 0, paused == source.deliveredSamples, !source.isRecording,
               await peer.microphoneLevel() == 0 else { throw failure }
-        peer.setMicrophoneEnabled(true)
+        try peer.setMicrophoneEnabled(true)
         try await Task.sleep(for: .milliseconds(600))
         guard source.deliveredSamples > paused, await peer.microphoneLevel() > 0.1, peer.sessionID != nil else { throw failure }
-        _ = await peer.closeAndCollectTotals()
+        await peer.closeAndWait()
         guard !source.isInitialized, !source.isRecording else { throw failure }
-        print("PASS Windive RTC synthetic audio, buffered=\(buffered), pause and resume, \(source.deliveredSamples) samples")
+        print("PASS Windive RTC synthetic audio, delivered start, pause and resume, \(source.deliveredSamples) samples")
     }
 }

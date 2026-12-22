@@ -18,7 +18,7 @@ sealed class ViewState(SessionController session)
     {
         var state = session.State;
         return UICore.Composer(voiceCoach, VoiceStarting, state.VoiceOn, Working, state.SuppressCommands,
-            !string.IsNullOrWhiteSpace(text), Live ? session.Info?.Label : null, Live ? session.Commands?.PreviewLabel : null, session.VoiceBuffered);
+            !string.IsNullOrWhiteSpace(text), Live ? session.Info?.Label : null, Live ? session.Commands?.PreviewLabel : null);
     }
 
     internal string Consent(bool restoring)
@@ -42,7 +42,6 @@ sealed class ViewState(SessionController session)
 
     internal UICore.MenuInput MenuInput => new(session.Running, session.Settings.RememberPrompts, SessionController.ResumeNext,
         session.Saved is { } saved ? new UICore.Saved(saved.CanResumeRemotely, saved.HasTaskNotes, saved.HistoryItemCount, saved.ExitKind) : null,
-        session.Info?.Totals is { } totals ? ((long)totals.Input, (long)totals.Output) : ((long, long)?)null,
         Canvases.Select(item => (item.Title, item.IsOpen, item.IsRetained)).ToArray(),
         Entries(session.Saved is { Tasks.Count: > 0 } notes ? notes.Tasks : session.History.PreviousTaskSummaries),
         Entries(session.History.TaskSummaries),

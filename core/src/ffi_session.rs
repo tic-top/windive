@@ -85,9 +85,6 @@ pub unsafe extern "C" fn skydive_session_free(handle: *mut SkydiveSession) {
     }
 }
 
-/// Runs one session request (`session_api::session_call`); `handle` may be
-/// null for the stateless ops (`offer`, `totals`).
-///
 /// # Safety
 /// See `run`.
 #[unsafe(no_mangle)]

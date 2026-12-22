@@ -19,7 +19,6 @@ struct SettingsForm: View {
             Picker(row.title, selection: $state.reasoning) {
                 ForEach(Reasoning.allCases) { Text(title(of: $0.rawValue, in: row)).tag($0) }
             }
-        case .frameTelemetry: toggle(row, $state.frameTelemetry)
         case .offerInk: toggle(row, $state.offerInk)
         case .multiDisplay: toggle(row, $state.multiDisplay)
         case .includeUI: toggle(row, $state.captureOptions.includeUI)

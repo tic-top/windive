@@ -27,6 +27,12 @@ sealed partial class Realtime
         Rectangle capsule, shapedCapsule;
         int shapedDpi, drop;
         double fold = 1;
+        const int RepeatInterval = 33;
+        readonly OrbAnimation turn = new();
+        readonly System.Windows.Forms.Timer repeat;
+        double angle;
+        internal double OrbAngle => angle;
+        internal bool Repeating => repeat.Enabled;
         ComposerMotion.SubmitMotion submit = ComposerMotion.Submit(ComposerMotion.SubmitDuration);
         internal Rectangle Face => new(Left + capsule.Left, Top, capsule.Width, capsule.Bottom);
         internal Rectangle Guarded => fold < 1 || !submit.Settled ? Bounds : Face;
@@ -39,6 +45,7 @@ sealed partial class Realtime
         public CompactComposer(bool offscreen)
         {
             this.offscreen = offscreen;
+            repeat = MotionClock.Timer(RenderRepeat, RepeatInterval);
             StylePanel(this);
             BackColor = PillFill;
             ForeColor = PillInk;
@@ -101,6 +108,31 @@ sealed partial class Realtime
             if (resized || shapedCapsule != capsule || shapedDpi != DeviceDpi) Reshape();
             if (resized && Visible && !offscreen) PlaceComposer(this, Screen.FromControl(this));
             Invalidate(true);
+            RenderRepeat();
+        }
+
+        internal void RenderRepeat()
+        {
+            if (Disposing || IsDisposed) return;
+            double now = MotionClock.Now;
+            bool animated = Visible && MotionClock.Animated, active = animated && shown is { View.CompactActive: true };
+            turn.Turn(active, now, animated);
+            var sample = turn.At(now);
+            if (angle != sample.Angle)
+            {
+                angle = sample.Angle;
+                Reshape();
+                Invalidate();
+                orb.Invalidate();
+            }
+            label.Shimmer = active ? ComposerMotion.ShimmerAt(now) : null;
+            MotionClock.Run(repeat, active || !sample.Settled);
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            RenderRepeat();
         }
 
         internal void Animate(double progress, ComposerMotion.SubmitMotion motion)
@@ -153,12 +185,13 @@ sealed partial class Realtime
             shapedCapsule = capsule;
             shapedDpi = DeviceDpi;
             var blossom = Pressed(orb.Bounds);
-            using var orbShape = Blossom(blossom with { X = blossom.X - orb.Left, Y = blossom.Y - orb.Top });
+            using var orbShape = Blossom(blossom with { X = blossom.X - orb.Left, Y = blossom.Y - orb.Top }, angle);
             var oldOrb = orb.Region;
             orb.Region = new Region(orbShape);
             oldOrb?.Dispose();
             orb.Shrink = (float)submit.PressScale;
-            using var placed = Blossom(blossom);
+            orb.Angle = angle;
+            using var placed = Blossom(blossom, angle);
             using var pillShape = Capsule(Bounced());
             var shape = new Region(placed);
             shape.Union(pillShape);
@@ -193,7 +226,7 @@ sealed partial class Realtime
             g.DrawPath(pen, path);
         }
 
-        protected override void Dispose(bool disposing) { if (disposing) tips.Dispose(); base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { repeat.Dispose(); tips.Dispose(); } base.Dispose(disposing); }
 
         static GraphicsPath Capsule(RectangleF r)
         {
@@ -223,7 +256,7 @@ sealed partial class Realtime
             479, 95, 553, 118, 604, 168,
         ];
 
-        static GraphicsPath Blossom(RectangleF rect)
+        static GraphicsPath Blossom(RectangleF rect, double angle)
         {
             var points = new PointF[BlossomPoints.Length / 2];
             for (int i = 0; i < points.Length; i++)
@@ -232,6 +265,9 @@ sealed partial class Realtime
             var path = new GraphicsPath();
             path.AddBeziers(points);
             path.CloseFigure();
+            using var turned = new Matrix();
+            turned.RotateAt((float)double.RadiansToDegrees(angle), new PointF(rect.X + rect.Width / 2, rect.Y + rect.Height / 2));
+            path.Transform(turned);
             return path;
         }
 
@@ -270,6 +306,13 @@ sealed partial class Realtime
                 get => shrink;
                 set { if (shrink != value) { shrink = value; Invalidate(); } }
             }
+            internal double Angle { get; set; }
+            ComposerMotion.Shimmer? shimmer;
+            internal ComposerMotion.Shimmer? Shimmer
+            {
+                get => shimmer;
+                set { if (shimmer != value) { shimmer = value; Invalidate(); } }
+            }
             protected override bool Highlighted => kind == "resume";
 
             internal PillButton(string kind)
@@ -292,10 +335,11 @@ sealed partial class Realtime
                     case "orb": PaintOrb(g); break;
                     case "label":
                         g.Clear(PillFill);
-                        TextRenderer.DrawText(g, Text, Font, ClientRectangle, ForeColor, PillFill,
-                            TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
+                        var format = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
                             TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding |
-                            (Leading ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter));
+                            (Leading ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter);
+                        TextRenderer.DrawText(g, Text, Font, ClientRectangle, ForeColor, PillFill, format);
+                        if (shimmer is { } light) PaintShimmer(g, light, TextRenderer.MeasureText(g, Text, Font, Size.Empty, format).Width);
                         break;
                     case "stop":
                         // `stopButton(diameter: 16)`: a white circle around a 6 pt square with 1.28 pt corners.
@@ -317,6 +361,19 @@ sealed partial class Realtime
                 }
             }
 
+            void PaintShimmer(Graphics g, ComposerMotion.Shimmer light, int textWidth)
+            {
+                float width = Math.Min(textWidth, Width), left = Leading ? 0 : (Width - width) / 2;
+                var band = RectangleF.FromLTRB(left + (float)light.Start * width, 0, left + (float)light.End * width, Height);
+                if (band.Width < 1 || band.Right <= 0 || band.Left >= Width) return;
+                Color clear = Color.FromArgb(0, PillFill), cover = Color.FromArgb((int)Math.Round(255 * (1 - light.Opacity)), PillFill);
+                using var brush = new LinearGradientBrush(band, clear, clear, LinearGradientMode.Horizontal)
+                {
+                    InterpolationColors = new ColorBlend { Colors = [clear, cover, clear], Positions = [0f, 0.5f, 1f] }
+                };
+                g.FillRectangle(brush, band);
+            }
+
             void PaintOrb(Graphics g)
             {
                 // The orb's control is clipped to the blossom; the edge colour keeps its antialiased rim light.
@@ -324,7 +381,7 @@ sealed partial class Realtime
                 g.ScaleTransform(Width / (float)OrbSize, Height / (float)OrbSize);
                 g.TranslateTransform(OrbSize * (1 - shrink) / 2, OrbSize * (1 - shrink));
                 g.ScaleTransform(shrink, shrink);
-                using var shape = Blossom(new RectangleF(0, 0, OrbSize, OrbSize));
+                using var shape = Blossom(new RectangleF(0, 0, OrbSize, OrbSize), Angle);
                 // RadialGradient 9db8d3 → afc9e0 → e4edf4 from (0.49, 0.60), radius 1 to 34; the blossom's
                 // edge sits near radius 27, where the gradient is about (206, 222, 236).
                 using (var fill = new PathGradientBrush(shape)

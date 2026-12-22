@@ -41,8 +41,6 @@ peer.VoiceTiming = stage => { if (stage == "offer") preparedText.TrySetResult();
 peer.PrepareOffer();
 await preparedText.Task.WaitAsync(token);
 Check(peer.CanReuse && !peer.MicrophoneEnabled, "Text offer must wait for signaling without audio input.");
-try { peer.BufferMicrophone(token); throw new Exception("Text offer allowed audio buffering."); }
-catch (InvalidOperationException) { }
 await peer.StartAsync(async offer =>
 {
     CheckSdp(offer, MediaStreamStatusEnum.RecvOnly, MediaStreamStatusEnum.SendOnly);
@@ -53,9 +51,9 @@ await peer.StartAsync(async offer =>
 try { peer.SetMicrophoneEnabled(true); throw new Exception("Receive-only peer enabled capture."); }
 catch (InvalidOperationException) { }
 Check(!peer.MicrophoneEnabled && peer.MicrophoneLevel == 0, "Receive-only peer has an active microphone.");
+Check(await replies.Reader.ReadAsync(token) == "{\"opened\":true}", "Missing Opened message.");
 var channel = receiver.DataChannels.Single();
 Check(channel.id == 0 && channel.negotiated && channel.ordered, "Unexpected data channel settings.");
-Check(await replies.Reader.ReadAsync(token) == "{\"opened\":true}", "Missing Opened message.");
 for (var index = 0; index < 32; index++)
 {
     peer.Send($$"""{"request":{{index}},"text":"回環"}""");
@@ -147,24 +145,6 @@ Console.WriteLine("PASS: 12 successive public loopbacks, SDP/ICE, 64 ordered UTF
 
 static async Task CheckVoiceStartAsync(CancellationToken token)
 {
-    var queue = new TailRtcOutbox();
-    var tone = new SyntheticInput();
-    using (var sender = new NativeAudioSender(() => tone, _ => { }, null))
-    {
-        queue.BeginAudio();
-        for (int index = 0; index < 251; index++)
-        {
-            tone.Supply();
-            queue.PushAudio(sender);
-        }
-        await using var reader = queue.ReadAllAsync(token).GetAsyncEnumerator();
-        var next = reader.MoveNextAsync();
-        Check(!next.IsCompleted, "Buffered PCM escaped before verification.");
-        queue.FinishAudio(true);
-        Check(await next && reader.Current.Batch is { Length: 250 } packets &&
-            packets.Select((frame, index) => frame.Timestamp == (index + 1) * 960).All(value => value),
-            "Voice buffer exceeded its limit or reordered packets.");
-    }
     var offered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     Process? helper = null;
     await using (var idle = new TailRtcPeer(true, NativeLoopback.Executable, sendAudio: true,
@@ -177,7 +157,7 @@ static async Task CheckVoiceStartAsync(CancellationToken token)
         idle.Dispose();
         Check(!idle.CanReuse, "Discarded helper still reusable.");
     }
-    foreach (string outcome in new[] { "commit", "focus", "cancel", "failure" })
+    foreach (string outcome in new[] { "commit", "cancel", "failure" })
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
         using var remote = new NativePeerTransport(duplexAudio: true);
@@ -188,50 +168,35 @@ static async Task CheckVoiceStartAsync(CancellationToken token)
             if (media == SDPMediaTypesEnum.audio) packets.Writer.TryWrite(packet.Header.Timestamp);
         };
         int opens = 0;
-        await using var connection = new TailRtcPeer(true, NativeLoopback.Executable, sendAudio: true,
-            openInput: () => ++opens == 1 ? input : new SyntheticInput());
-        connection.PrepareOffer();
-        Check(opens == 0, "RTC preparation opened an input.");
-        connection.BufferMicrophone(lifetime.Token);
-        Check(!connection.HasBufferedAudio, "Opening the input alone must not mark it listening.");
-        input.Supply();
-        while (!connection.HasBufferedAudio) await Task.Delay(5, token);
-        Check(connection.MicrophoneLevel > 0, "Missing microphone level after buffering.");
-        if (outcome == "cancel")
+        await using var connection = new TailRtcPeer(true, NativeLoopback.Executable, sendAudio: true, openInput: () =>
         {
-            lifetime.Cancel();
-            Check(input.Disposals == 1 && !connection.MicrophoneEnabled, "Cancellation left buffered input active.");
-            continue;
-        }
+            opens++;
+            return input;
+        });
+        connection.PrepareOffer();
         if (outcome == "failure")
         {
             try { await connection.StartAsync(_ => throw new IOException("synthetic signal failure"), lifetime.Token); }
             catch (IOException error) when (error.Message == "synthetic signal failure") { }
-            Check(input.Disposals == 1 && !connection.MicrophoneEnabled, "Signaling failure left input active.");
+            Check(opens == 0 && !connection.MicrophoneEnabled, "Signaling failure opened the input.");
             continue;
         }
-        if (outcome == "focus")
-        {
-            connection.SetMicrophoneEnabled(false);
-            Check(!connection.HasBufferedAudio, "Discarded input still marked listening.");
-        }
+        input.Supply();
         await connection.StartAsync(remote.AnswerAsync, lifetime.Token);
         await Task.Delay(80, token);
-        Check(!packets.Reader.TryRead(out _), "RTC ready released unverified voice.");
+        Check(opens == 0 && !connection.MicrophoneEnabled && !packets.Reader.TryRead(out _), "Connecting opened the input.");
         connection.SetMicrophoneEnabled(true);
-        Check(!connection.HasBufferedAudio, "Voice remained buffered after verification.");
-        if (outcome == "focus")
-        {
-            await Task.Delay(80, token);
-            Check(input.Disposals == 1 && opens == 2 && !packets.Reader.TryRead(out _), "Focus leaked buffered audio.");
-            continue;
-        }
         var first = await packets.Reader.ReadAsync(token);
         input.Supply();
         var second = await packets.Reader.ReadAsync(token);
         Check(first == 0 && second == 960 && opens == 1, "First voice packet missing, duplicated or reordered.");
+        if (outcome == "cancel")
+        {
+            lifetime.Cancel();
+            Check(input.Disposals == 1 && !connection.MicrophoneEnabled, "Cancellation left the input active.");
+        }
     }
-    Console.WriteLine("PASS voice startup: prepare, verified release, focus discard, cancellation and failed signaling");
+    Console.WriteLine("PASS voice startup: prepare, no input before it is opened, ordered packets, cancellation and failed signaling");
 }
 
 static async Task CheckDuplexAsync(CancellationToken token)
