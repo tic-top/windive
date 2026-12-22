@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import io
 import json
 import time
 import unittest
@@ -6,12 +8,13 @@ from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
-from av import CodecContext, Packet, VideoFrame
+import av
+from av import AudioFrame, CodecContext, Packet, VideoFrame
 from PIL import Image
 
 import sglang_session
 import terra
-from server import Frame, ServerState, Session, difference, ignore_empty_h264_packets, H264Decoder, capture_stamp, offer, remote_audio_sendrecv, HTTP, PEERS
+from server import Frame, ServerState, Session, difference, ignore_empty_h264_packets, H264Decoder, capture_stamp, offer, remote_audio_sendrecv, HTTP, PEERS, rtc_addresses
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +43,15 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(expected)
         self.assertEqual(actual, expected)
 
+    @patch.dict("os.environ", SD_RTC_BIND="100.73.42.17")
+    def test_rtc_bind_only_offers_selected_interface(self):
+        self.assertEqual(rtc_addresses(True, True), ["100.73.42.17"])
+        self.assertEqual(rtc_addresses(False, True), [])
+        with patch.dict("os.environ", SD_RTC_BIND="0.0.0.0"):
+            with self.assertRaises(ValueError):
+                rtc_addresses(True, False)
+
+    @patch("aioice.ice.get_host_addresses", rtc_addresses)
     async def test_core_offers_and_created(self):
         created = next(step["request"]["event"] for step in fixture("application/dispatch.json")
                        if step["request"].get("event", {}).get("type") == "session.created")
@@ -47,8 +59,8 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
         for step in fixture("session/offer.json")["steps"]:
             if "ok" in step["response"]:
                 offers.setdefault(step["request"]["platform"], step["response"]["ok"])
-        self.assertEqual(set(offers), {"macos", "windows"})
-        for platform, body in offers.items():
+        for platform in ("macos", "windows"):
+            body = offers[platform]
             with self.subTest(platform=platform):
                 client = RTCPeerConnection(RTCConfiguration(iceServers=[]))
                 self.addAsyncCleanup(client.close)
@@ -66,6 +78,8 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(session.platform, platform)
                 answer = json.loads(response.body)
                 transport = answer["transport"]
+                candidates = [line.split()[4] for line in transport["sdp"].splitlines() if line.startswith("a=candidate:")]
+                self.assertEqual(set(candidates), {"127.0.0.1"})
                 self.assertEqual(transport, dict(body["transport"], sdp=transport["sdp"]))
                 self.assertEqual(answer["session"]["type"], body["session"]["type"])
                 await client.setRemoteDescription(RTCSessionDescription(transport["sdp"], "answer"))
@@ -229,6 +243,15 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertGreater(difference(screen("green", 1), screen("red", 2)), 0.5)
 
+    async def test_native_audio_excludes_resampler_padding(self):
+        frame = AudioFrame(format="s16", layout="stereo", samples=960)
+        frame.sample_rate = 48000
+        frame.planes[0].update(bytes(frame.planes[0].buffer_size))
+        track = Mock(recv=AsyncMock(side_effect=[frame, frame, EOFError]))
+        with self.assertRaises(EOFError):
+            await self.session.consume_native_audio(track)
+        self.assertEqual(self.session.audio_buffer, bytes((304 + 320) * 2))
+
     async def test_native_audio_wakes_single_model_and_clears_on_audio_clear(self):
         calls = []
 
@@ -251,6 +274,84 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.session.audio_buffer.extend(loud_pcm)
         self.event("audio_clear")
         self.assertEqual(len(self.session.audio_buffer), 0)
+
+    async def test_silence_before_speech_keeps_only_preroll(self):
+        self.session.push_audio_pcm(bytes(32000 * 6))
+        self.assertIsNone(self.session.worker)
+        self.assertEqual(len(self.session.audio_buffer), 9600)
+        self.session.push_audio_pcm(b"\x00\x20" * 320)
+        self.assertEqual(len(self.session.drain_audio_pcm()), 10240)
+        self.session.interrupt()
+
+    async def test_wait_collects_audible_phrase_before_next_inference(self):
+        self.session.transition(ServerState.WATCHING)
+        pending = self.session.spawn(self.session.watch_for_change(self.session.latest))
+        half_second = b"\x00\x20" * 8000
+        self.session.push_audio_pcm(half_second)
+        await asyncio.sleep(0.06)
+        self.assertFalse(pending.done())
+        self.session.push_audio_pcm(half_second)
+        await asyncio.wait_for(pending, 0.2)
+        self.assertEqual(self.session.drain_audio_pcm(), half_second * 2)
+
+    async def test_native_followup_uses_fresh_context_and_keeps_duplicate_guard(self):
+        session = self.session
+        session.voice_turns = True
+        session.max_steps = 1
+        session.history = [{"type": "click", "x": 30, "y": 20}]
+        session.last_action_frame = session.latest
+        session.stream = Mock(prepare_voice=AsyncMock(), close=AsyncMock(), profile_name="qwen3_omni")
+        session.stream.step = AsyncMock(return_value=(session.history[0], 0.1))
+        session.push_audio_pcm(b"\x00\x20" * 2000)
+        await asyncio.sleep(0.05)
+        session.stream.step.assert_not_awaited()
+        session.push_audio_pcm(b"\x00\x20" * 2000)
+        await asyncio.wait_for(session.worker, 1)
+        session.stream.prepare_voice.assert_awaited_once_with(fresh=True)
+        turn, task = session.stream.step.await_args.args
+        self.assertEqual(len(turn.audio_pcm), 8000)
+        self.assertEqual(turn.confirmed_commands, [])
+        self.assertIn("spoken instruction", task)
+        self.assertEqual(self.events(), [])
+        self.assertFalse(session.finished)
+
+    async def test_native_clear_drops_unfinished_phrase(self):
+        self.session.voice_turns = True
+        self.session.stream = Mock(prepare_voice=AsyncMock(), close=AsyncMock(), step=AsyncMock())
+        self.session.push_audio_pcm(b"\x00\x20" * 2400)
+        await asyncio.sleep(0.05)
+        self.event("audio_clear")
+        await asyncio.sleep(0.35)
+        self.session.stream.step.assert_not_awaited()
+        self.assertFalse(self.session.voice_pending)
+        self.assertFalse(self.session.finished)
+
+    async def test_voice_includes_speech_arriving_during_open(self):
+        opening = asyncio.Event()
+        proceed = asyncio.Event()
+        payloads = []
+
+        async def open_session():
+            opening.set()
+            await proceed.wait()
+            return {"session_id": "voice"}
+
+        def post(url, json, allow_redirects):
+            if url.endswith("/open_session"):
+                response = FakeResponse({})
+                response.json = open_session
+                return response
+            payloads.append(json)
+            return FakeResponse({"text": "finish"})
+
+        self.session.stream = sglang_session.SglangStreamSession(Mock(post=post), "macos")
+        speech = b"\x00\x20" * 320
+        self.session.push_audio_pcm(speech)
+        await asyncio.wait_for(opening.wait(), 1)
+        self.session.push_audio_pcm(speech)
+        proceed.set()
+        await asyncio.wait_for(self.session.worker, 1)
+        self.assertEqual(payloads[0]["audio_data"], [sglang_session.encode_wav_data_url(speech * 2)])
 
     @patch("terra.decide", new_callable=AsyncMock)
     async def test_ack_and_next_frame(self, decide):
@@ -276,6 +377,59 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(decide.await_args.args[2]["previous_actions"][0]["type"], "click")
 
     @patch("terra.decide", new_callable=AsyncMock)
+    async def test_duplicate_click_waits_for_change_without_disconnect(self, decide):
+        click = {"type": "click", "x": 51, "y": 42}
+        decide.side_effect = [click, click, {"type": "finish"}]
+        self.session.watch_heartbeat_s = 0.05
+        self.session.submit("click")
+        await asyncio.sleep(0.05)
+        self.event("computer.command.results", results=[
+            {"command_id": update["command_id"], "status": "succeeded"}
+            for update in self.events()[0]["updates"]])
+        await asyncio.sleep(0.05)
+        self.session.latest = screen("green", 2)
+        await asyncio.sleep(1)
+        self.assertFalse(self.session.finished)
+        self.assertEqual(self.session.state, ServerState.WATCHING)
+        self.session.push_audio_pcm(bytes(3200))
+        await asyncio.sleep(0.12)
+        self.assertEqual(decide.await_count, 2)
+        self.assertEqual(len(self.events()), 1)
+        self.session.latest = screen("blue", 3)
+        await asyncio.wait_for(self.session.worker, 1)
+        self.assertEqual(self.events()[-1]["updates"][0]["input_video_capture_ntp_ms"], 3)
+
+    @patch("terra.decide", new_callable=AsyncMock)
+    async def test_native_voice_resumes_after_wait_budget(self, decide):
+        self.session.max_steps = 1
+        decide.side_effect = [{"type": "wait"}, {"type": "finish"}]
+        speech = b"\x00\x20" * 1600
+        self.session.push_audio_pcm(speech)
+        await asyncio.sleep(0.1)
+        self.assertFalse(self.session.finished)
+        self.assertEqual(self.session.state, ServerState.IDLE)
+        self.session.push_audio_pcm(speech)
+        await asyncio.wait_for(self.session.worker, 1)
+        self.assertEqual(decide.await_count, 2)
+        self.assertEqual(len(self.events()), 1)
+
+    async def test_unchanged_after_receipt_requests_one_video_refresh(self):
+        previous = self.session.latest
+        self.session.latest = screen("green", 2)
+        video = Mock(track=Mock(kind="video"), _send_rtcp_pli=AsyncMock())
+        video.getSynchronizationSources.return_value = [Mock(source=27)]
+        audio = Mock(track=Mock(kind="audio"))
+        with patch.object(self.session.peer, "getReceivers", return_value=[audio, video]):
+            pending = self.session.spawn(self.session.select(previous, previous.received))
+            await asyncio.sleep(0.35)
+            video._send_rtcp_pli.assert_awaited_once_with(27)
+            audio.getSynchronizationSources.assert_not_called()
+            self.session.latest = screen("blue", 3)
+            await asyncio.sleep(0.1)
+            self.session.latest = screen("blue", 4)
+            self.assertEqual((await asyncio.wait_for(pending, 1)).stamp, 4)
+
+    @patch("terra.decide", new_callable=AsyncMock)
     async def test_takeover_cancels_unconfirmed_speech(self, decide):
         decide.return_value = {"type": "click", "x": 10, "y": 20}
         self.session.transcript("click", False)
@@ -299,6 +453,16 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.1)
         self.assertEqual(self.events(), [])
         self.session.interrupt()
+
+    @patch("terra.decide", new_callable=AsyncMock)
+    async def test_text_after_focus_prefers_fresh_capture(self, decide):
+        decide.return_value = {"type": "finish"}
+        self.session.peer.addTransceiver("video", direction="recvonly")
+        self.event("input.text.append", text="resume", event_id="focus")
+        await asyncio.sleep(0.05)
+        self.session.latest = screen("blue", 2)
+        await asyncio.wait_for(self.session.worker, 1)
+        self.assertEqual(self.events()[-1]["updates"][0]["input_video_capture_ntp_ms"], 2)
 
     @patch("terra.decide", new_callable=AsyncMock)
     async def test_static_screen_reuses_old_frame(self, decide):
@@ -384,6 +548,86 @@ class FakeResponse:
 
 
 class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_changed_click_target_is_rechecked_on_new_instruction(self):
+        replies = iter(["click 20 20", "click 20 20", "click 50 50"])
+        sessions = []
+
+        def post(url, json, allow_redirects):
+            if url.endswith("/open_session"):
+                return FakeResponse({"session_id": json["session_id"]})
+            if url.endswith("/generate"):
+                sessions.append(json["session_params"]["id"])
+                return FakeResponse({"text": next(replies)})
+            return FakeResponse({})
+
+        stream = sglang_session.SglangStreamSession(Mock(post=post), "macos", profile="qwen3_omni")
+        self.addAsyncCleanup(stream.close)
+        image = Image.new("RGB", (80, 80), "green")
+        turn = sglang_session.TurnInput(0, 0, 0, [], [], image=image, image_size=image.size, user_text="click green")
+        await stream.step(turn, "click green")
+        turn.confirmed_commands = ["click"]
+        turn.image = Image.new("RGB", image.size, "white")
+        turn.image.paste("green", (40, 40, 60, 60))
+        action, _ = await stream.step(turn, "click green")
+        self.assertEqual(action["x"], 50)
+        self.assertEqual(sessions[0], sessions[1])
+        self.assertNotEqual(sessions[1], sessions[2])
+
+    @patch.dict("os.environ", SD_MEDIA_COMPRESSION="1")
+    async def test_compressed_media_roundtrip_and_prefill(self):
+        sent = []
+
+        def post(url, json, allow_redirects):
+            if url.endswith("/generate"):
+                sent.append(json)
+            return FakeResponse({"session_id": "compressed", "text": "wait"})
+
+        stream = sglang_session.SglangStreamSession(Mock(post=post), "macos")
+        self.addAsyncCleanup(stream.close)
+        image = Image.new("RGB", (1024, 576), "green")
+        pcm = b"\x00\x20\x00\x10" * 8000
+        turn = sglang_session.TurnInput(0, 0, 0, [], [], image=image, image_size=image.size, audio_pcm=pcm)
+        await stream.step(turn, "")
+        await stream._prefill_session("other", None, "test", turn)
+        self.assertEqual(len(sent), 2)
+        for payload in sent:
+            encoded = payload["audio_data"][0]
+            self.assertLess(len(encoded), len(pcm) // 2)
+            with av.open(io.BytesIO(base64.b64decode(encoded.split(",")[1]))) as container:
+                self.assertEqual(container.streams.audio[0].codec_context.name, "opus")
+                self.assertEqual(sum(frame.samples for frame in container.decode(audio=0)), 48000)
+            raw = base64.b64decode(payload["image_data"][0].split(",")[1])
+            with Image.open(io.BytesIO(raw)) as decoded:
+                self.assertEqual(decoded.size, image.size)
+                self.assertEqual(decoded.format, "WEBP")
+
+    async def test_interrupt_during_generation_reopens_stream(self):
+        started = asyncio.Event()
+        requests = []
+
+        def post(url, json, allow_redirects):
+            if url.endswith("/open_session"):
+                return FakeResponse({"session_id": json["session_id"]})
+            if url.endswith("/generate"):
+                requests.append(json["session_params"]["id"])
+                if len(requests) == 1:
+                    started.set()
+                    response = FakeResponse({})
+                    response.json = asyncio.Event().wait
+                    return response
+            return FakeResponse({"text": "wait"})
+
+        stream = sglang_session.SglangStreamSession(Mock(post=post), "macos")
+        self.addAsyncCleanup(stream.close)
+        turn = sglang_session.TurnInput(0, 0, 0, [], [])
+        pending = asyncio.create_task(stream.step(turn, "first"))
+        await asyncio.wait_for(started.wait(), 1)
+        pending.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await pending
+        await stream.step(turn, "second")
+        self.assertNotEqual(requests[0], requests[1])
+
     def test_visual_blocks_and_reply_parsing(self):
         self.assertEqual(sglang_session.visual_blocks((1024, 664)), 672)
         self.assertEqual(sglang_session.visual_blocks((1280, 960)), 1200)
@@ -498,6 +742,7 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls[3][1]["session_params"]["offset"], -1)
         await stream.close()
 
+    @patch.dict("os.environ", SD_PROMPT_MODE="compact")
     async def test_async_catchup_compaction_hot_swap(self):
         calls = []
         open_count = 0
@@ -554,6 +799,9 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stream.async_swaps, 1)
         self.assertEqual(stream.rollovers, 1)
         gen_texts = [c[1]["text"] for c in calls if c[0].endswith("/generate")]
+        for prompt in (gen_texts[0], next(txt for txt in gen_texts if "[COMPACTED_SUMMARY]" in txt)):
+            self.assertIn("click X Y", prompt)
+            self.assertNotIn("[COMPACT_REQUEST]", prompt)
         self.assertTrue(any("[COMPACTED_SUMMARY]" in txt and "beat level 1" in txt for txt in gen_texts))
         close_ids = [c[1]["session_id"] for c in calls if c[0].endswith("/close_session")]
         self.assertIn("sg_1", close_ids)

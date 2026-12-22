@@ -56,9 +56,9 @@ final class RealtimeSessionInfo {
     }
 
     /// The `POST /realtime/sd` body (core `offer` op).
-    static func offer(sdp: String, reasoning: String, ink: Bool, telemetry: Bool, resume: [String: Any]) throws -> Data {
+    static func offer(sdp: String, reasoning: String, ink: Bool, resume: [String: Any]) throws -> Data {
         let request: [String: Any] = ["op": "offer", "platform": "macos", "sdp": sdp, "reasoning": reasoning,
-                                      "ink": ink, "telemetry": telemetry, "resume": resume]
+                                      "ink": ink, "resume": resume]
         let response = try call(nil, request)
         guard let body = response["ok"] as? [String: Any] else {
             throw OpenSkydiveError.message(response["error"] as? String == "invalidCheckpoint"

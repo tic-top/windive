@@ -53,11 +53,11 @@ internal sealed class LatencyRecorder : IDisposable
             string root = directory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "OpenSkydive", "Latency");
             Directory.CreateDirectory(root);
-            LatencyLogs.Schedule(root);
             string path = Path.Combine(root, LatencyLogs.NewName());
             await using (var file = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write,
                 FileShare.Read, 4096, FileOptions.Asynchronous)) { AutoFlush = true })
             {
+                LatencyLogs.Schedule(root);
                 Console.Error.WriteLine($"Latency: {path}");
                 await foreach (var line in lines.Reader.ReadAllAsync())
                     await file.WriteLineAsync(line);

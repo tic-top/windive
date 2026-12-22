@@ -216,7 +216,6 @@ pub struct OfferOptions {
     pub sdp: String,
     pub reasoning: String,
     pub ink: bool,
-    pub telemetry: bool,
     /// Synthetic-video runs that cannot serve confirmations, inspection,
     /// previews or drawing declare none of them (and cannot resume).
     pub minimal: bool,
@@ -266,7 +265,7 @@ pub fn offer(options: &OfferOptions) -> Result<Value, &'static str> {
     let mut session = Map::new();
     session.insert("type".into(), "skydive".into());
     session.insert("computer".into(), computer.into());
-    if options.telemetry {
+    if !options.minimal {
         session.insert("frame_telemetry".into(), true.into());
     }
     if !options.resume.is_empty() {
@@ -369,7 +368,6 @@ mod tests {
             sdp: "v=0".into(),
             reasoning: "medium".into(),
             ink: true,
-            telemetry: false,
             minimal: false,
             resume: Map::new(),
         }
@@ -380,12 +378,13 @@ mod tests {
         let mac = offer(&options(Platform::MacOS)).unwrap();
         assert_eq!(mac["session"]["computer"]["keyboard"]["keys"].as_array().unwrap().len(), 21);
         assert_eq!(mac["session"]["computer"]["command_extensions"], json!(["confirm", "hangup"]));
-        assert!(mac["session"].get("frame_telemetry").is_none());
+        assert_eq!(mac["session"]["frame_telemetry"], true);
         let mut minimal = options(Platform::Windows);
         minimal.minimal = true;
         let windows = offer(&minimal).unwrap();
         assert_eq!(windows["session"]["computer"]["command_extensions"], json!([]));
         assert!(windows["session"]["computer"].get("inspect").is_none());
+        assert!(windows["session"].get("frame_telemetry").is_none());
         assert_eq!(windows["session"]["computer"]["keyboard"], mac["session"]["computer"]["keyboard"]);
         minimal.resume = json!({"history": {}, "state_checkpoint": {}}).as_object().unwrap().clone();
         assert_eq!(offer(&minimal), Err("invalidCheckpoint"));

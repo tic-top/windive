@@ -30,5 +30,5 @@ for binary in "$app/Contents/MacOS/OpenSkydive" "$helper"; do
     fi
 done
 node tools/release-rtc-notices.mjs "$resources/RTC-ThirdPartyNotices.txt"
-codesign --force --options runtime --timestamp --sign "$WINDIVE_MAC_IDENTITY" "$app"
+codesign --force --options runtime --timestamp --sign "$WINDIVE_MAC_IDENTITY" --entitlements clients/macos/OpenSkydive.entitlements "$app"
 codesign --verify --deep --strict "$app"

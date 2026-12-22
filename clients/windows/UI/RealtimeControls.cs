@@ -277,6 +277,7 @@ sealed partial class Realtime
         LeaveCompact();
         if (Live) controller.Interrupt(source);
         Hide();
+        RestMotion();
     }
 
     bool reopenOnCompletion;
@@ -299,6 +300,7 @@ sealed partial class Realtime
             prompt.Clear();
             CollapseComposer();
             UpdateComposer();
+            StartSubmitMotion();
             return;
         }
         if (controller.Running) return;
@@ -337,7 +339,12 @@ sealed partial class Realtime
         }
         if (!voiceSession && string.IsNullOrWhiteSpace(prompt.Text)) return;
         try { controller.Begin(voiceSession, prompt.Text); }
-        catch (Exception error) { SetComposerStatus(error.Message, true, copy: true); }
+        catch (Exception error)
+        {
+            SetComposerStatus(error.Message, true, copy: true);
+            return;
+        }
+        if (!voiceSession && controller.Running) StartSubmitMotion();
     }
 
     void SetComposerFocus(bool editorFocused, bool visible, FormWindowState state)
@@ -480,7 +487,9 @@ sealed partial class Realtime
 
     void ShowWindow(bool focus = true)
     {
+        bool unfold = compact;
         LeaveCompact();
+        FoldComposer(toCompact: false, animated: unfold);
         if (!probing) LayoutComposer();
         passive = !focus;
         try { if (!Visible) Show(); }
@@ -623,7 +632,7 @@ sealed partial class Realtime
         if (compact && pill != null && type is "move" or "click" or "drag" or "scroll" or "double_click")
         {
             // The notice under the pill goes with it (`LayoutNoticeBubble`).
-            if (type == "drag" || dragging || pill.Bounds.Contains(target) || NoticeBounds.Contains(target))
+            if (type == "drag" || dragging || pill.Guarded.Contains(target) || NoticeBounds.Contains(target))
                 pill.Hide();
             else if (!pill.Visible && !probing && pill.CanShow()) pill.Present(display);
         }

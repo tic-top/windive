@@ -1,5 +1,6 @@
 import asyncio
 from enum import Enum
+from ipaddress import IPv4Address
 import json
 import logging
 import os
@@ -7,6 +8,7 @@ import time
 import uuid
 from dataclasses import dataclass
 
+import aioice.ice
 import numpy as np
 from aiohttp import ClientSession, ClientTimeout, web
 from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
@@ -31,6 +33,13 @@ def remote_audio_sendrecv(sdp):
         elif in_audio and line in ("a=sendonly", "a=recvonly", "a=inactive"):
             return False
     return has_audio
+
+
+def rtc_addresses(use_ipv4, use_ipv6):
+    address = IPv4Address(os.getenv("SD_RTC_BIND", "127.0.0.1"))
+    if address.is_unspecified or address.is_multicast:
+        raise ValueError("SD_RTC_BIND requires a specific local IPv4 address")
+    return [str(address)] if use_ipv4 else []
 
 
 def ignore_empty_h264_packets():
@@ -102,6 +111,7 @@ class Session:
         self.acked.set()
         self.task = ""
         self.history = []
+        self.last_action_frame = None
         self.confirmed = asyncio.Event()
         self.speech = None
         self.ignore_speech = False
@@ -119,7 +129,15 @@ class Session:
         self.watch_heartbeat_s = float(os.getenv("SD_WATCH_HEARTBEAT_S", "2.0"))
         self.max_steps = int(os.getenv("SD_MAX_STEPS", "24"))
         self.audio_buffer = bytearray()
+        self.voice_pending = False
+        self.voice_turns = os.getenv("SD_VOICE_TURNS") == "1" and os.getenv("SD_ASR") == "native"
+        self.voice_active = False
+        self.voiced_bytes = 0
+        self.last_voice_at = None
+        self.voice_started_at = None
+        self.fresh_voice = False
         self.audio_max_bytes = 16000 * 2 * 30
+        self.audio_preroll_bytes = 16000 * 2 * 300 // 1000
         self.audio_rms_threshold = float(os.getenv("SD_AUDIO_RMS_THRESHOLD", "300"))
         self.stream = (
             sglang_session.SglangStreamSession(http, platform)
@@ -159,12 +177,13 @@ class Session:
         self.transition(next_state)
 
     def fail(self, message):
+        logging.warning("SD session failed: %s", message)
         self.interrupt()
         self.finished = True
         self.send("error", error={"code": "gateway_error", "message": message})
 
     def push_audio_pcm(self, pcm_bytes):
-        if not pcm_bytes:
+        if self.finished or not pcm_bytes:
             return
         self.audio_buffer.extend(pcm_bytes)
         if len(self.audio_buffer) > self.audio_max_bytes:
@@ -173,22 +192,61 @@ class Session:
         if samples.size == 0:
             return
         rms = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2)))
-        if rms >= self.audio_rms_threshold and self.worker is None and self.state in (
-            ServerState.IDLE,
-            ServerState.INTERRUPTED,
-        ):
+        if rms < self.audio_rms_threshold:
+            if not self.voice_pending:
+                self.voiced_bytes = 0
+                del self.audio_buffer[:-self.audio_preroll_bytes]
+            return
+        if self.voice_turns:
+            now = time.monotonic()
+            if not self.voice_pending:
+                self.voiced_bytes += len(pcm_bytes)
+                if self.voiced_bytes < 16000 * 2 * 60 // 1000:
+                    return
+                self.voiced_bytes = 0
+                self.voice_started_at = now
+                self.fresh_voice = self.last_voice_at is None or now - self.last_voice_at >= 0.45
+            self.last_voice_at = now
+        self.voice_pending = True
+        if self.state in (ServerState.IDLE, ServerState.INTERRUPTED) and (self.worker is None or self.worker.done()):
             self.confirmed.set()
             self.worker = self.spawn(self.run())
 
     def drain_audio_pcm(self):
-        if not self.audio_buffer:
+        if not self.voice_pending:
             return b""
+        self.voice_pending = False
         data = bytes(self.audio_buffer)
         self.audio_buffer.clear()
         return data
 
+    def clear_audio(self):
+        self.audio_buffer.clear()
+        self.voiced_bytes = 0
+        self.voice_pending = False
+        self.last_voice_at = None
+        self.voice_started_at = None
+        self.fresh_voice = False
+
+    async def prepare_voice_turn(self):
+        self.voice_active = True
+        if self.fresh_voice:
+            self.task = ("Follow the latest spoken instruction using the current image. "
+                         "If the instruction is clear, act now. Ignore background noise "
+                         "and wait if there is no clear instruction.")
+            self.pending_receipt = ""
+        await self.stream.prepare_voice(fresh=self.fresh_voice)
+        while self.voice_pending:
+            now = time.monotonic()
+            if now - self.last_voice_at >= 0.32 or now - self.voice_started_at >= 2.4:
+                return
+            await asyncio.sleep(0.02)
+
     def submit(self, text, final=True, source="text"):
         self.interrupt()
+        if self.voice_turns:
+            self.clear_audio()
+            self.voice_active = False
         self.task = text
         if source == "speech":
             self.pending_speech_text = text
@@ -234,6 +292,7 @@ class Session:
                     if result["command_id"] in self.pending:
                         self.pending.remove(result["command_id"])
                         if result["status"] != "succeeded":
+                            logging.info("Command interrupted by client, user_input=%s", result.get("code") == "user_input")
                             self.interrupt()
                 if statuses:
                     self.pending_receipt = ", ".join(statuses)
@@ -245,7 +304,9 @@ class Session:
             elif kind == "audio_clear":
                 self.speech = None
                 self.pending_speech_text = ""
-                self.audio_buffer.clear()
+                if self.voice_turns and (self.voice_active or self.voice_pending) and not self.pending_user_text:
+                    self.interrupt()
+                self.clear_audio()
             elif kind in ("computer.input.nack", "session.close"):
                 next_state = ServerState.INTERRUPTED if kind == "computer.input.nack" else ServerState.IDLE
                 self.interrupt(next_state)
@@ -256,6 +317,8 @@ class Session:
                 self.inspect_started_stamp = None
                 self.acked.set()
                 if kind == "computer.input.nack":
+                    if self.voice_turns:
+                        self.clear_audio()
                     self.nack_watermark = time.monotonic()
                     modifiers = event.get("held_modifiers")
                     if isinstance(modifiers, list):
@@ -278,7 +341,7 @@ class Session:
         while not self.finished:
             audio = await track.recv()
             for resampled in resampler.resample(audio):
-                pcm = bytes(resampled.planes[0])
+                pcm = resampled.to_ndarray().tobytes()
                 if pcm:
                     self.push_audio_pcm(pcm)
 
@@ -313,15 +376,36 @@ class Session:
             logging.warning("media failed: %s", type(error).__name__)
             self.fail(f"SD {track.kind} unavailable")
 
+    async def request_video_refresh(self):
+        for receiver in self.peer.getReceivers():
+            if receiver.track and receiver.track.kind == "video":
+                for source in receiver.getSynchronizationSources():
+                    await receiver._send_rtcp_pli(source.source)
+                    logging.info("Requested video keyframe after unchanged screen")
+
     async def select(self, previous, boundary, allow_static=False):
         self.transition(ServerState.PERCEIVING)
         start = time.monotonic()
+        submitted_ntp_ms = time.time_ns() // 1_000_000 + 2_208_988_800_000
+        prefer_fresh = allow_static and self.pending_user_text and self.peer.getReceivers()
+        static_deadline = None
         candidate = None
+        requested_refresh = False
         while time.monotonic() - start < 5:
+            if previous and candidate is None and not requested_refresh and time.monotonic() - start >= 0.25:
+                requested_refresh = True
+                await self.request_video_refresh()
             frame = self.latest
             if frame:
                 if allow_static and previous is None and frame.received >= self.nack_watermark:
-                    return frame
+                    if not prefer_fresh or frame.stamp >= submitted_ntp_ms:
+                        return frame
+                    if static_deadline is None:
+                        static_deadline = time.monotonic() + 0.25
+                    if time.monotonic() >= static_deadline:
+                        return frame
+                    await asyncio.sleep(0.01)
+                    continue
                 if frame.received > boundary and (not previous or frame.stamp > previous.stamp):
                     if not previous:
                         return frame
@@ -337,16 +421,27 @@ class Session:
             await asyncio.sleep(0.03)
         raise TimeoutError("video")
 
-    async def watch_for_change(self, previous):
+    async def watch_for_change(self, previous, *, heartbeat=True, refresh=False):
         self.transition(ServerState.WATCHING)
         start = time.monotonic()
+        voice_started = None
         while not self.finished:
             frame = self.latest
-            if self.audio_buffer:
-                return frame or previous
+            if self.voice_pending:
+                if self.voice_turns:
+                    return frame or previous
+                if voice_started is None:
+                    voice_started = time.monotonic()
+                if len(self.audio_buffer) >= 16000 * 2 or time.monotonic() - voice_started >= 0.55:
+                    return frame or previous
+            else:
+                voice_started = None
             if frame and frame.stamp > previous.stamp and difference(previous, frame) > 0.001:
                 return frame
-            if self.watch_heartbeat_s > 0 and time.monotonic() - start >= self.watch_heartbeat_s:
+            if refresh and time.monotonic() - start >= 0.25:
+                refresh = False
+                await self.request_video_refresh()
+            if heartbeat and self.watch_heartbeat_s > 0 and time.monotonic() - start >= self.watch_heartbeat_s:
                 return frame or previous
             await asyncio.sleep(0.03)
         return previous
@@ -384,6 +479,8 @@ class Session:
         try:
             if not self.confirmed.is_set():
                 await asyncio.sleep(0.45)
+            if self.stream and self.voice_pending and not self.voice_turns:
+                await self.stream.prepare_voice()
             previous = None
             boundary = max(self.nack_watermark, time.monotonic() - 0.5)
             prefetched_frame = None
@@ -392,6 +489,12 @@ class Session:
             while self.max_steps <= 0 or step < self.max_steps:
                 step += 1
                 await asyncio.wait_for(self.acked.wait(), 12)
+                fresh_voice = False
+                if self.stream and self.voice_turns and self.voice_pending and not self.pending_user_text:
+                    fresh_voice = self.fresh_voice
+                    await self.prepare_voice_turn()
+                    if prefetched_frame is not None and self.latest is not None:
+                        prefetched_frame = self.latest
                 if prefetched_frame is not None:
                     frame = prefetched_frame
                     is_inspect = prefetched_inspect
@@ -410,7 +513,7 @@ class Session:
                         frame_time_s=frame.received - self.started_at,
                         rtt_s=self.rtt_s,
                         held_modifiers=list(self.held_modifiers),
-                        confirmed_commands=[a.get("type", "") for a in self.history[-6:]],
+                        confirmed_commands=[] if fresh_voice else [a.get("type", "") for a in self.history[-6:]],
                         image=frame.video.to_image(),
                         image_size=frame.size,
                         capture_ntp_ms=frame.stamp,
@@ -428,6 +531,8 @@ class Session:
                     self.pending_nack = ""
                     action, elapsed = await self.stream.step(turn, self.task)
                     self.rtt_s = elapsed
+                    logging.info("SGLang %s frame=%dx%d audio_ms=%d generate_ms=%.1f",
+                                 self.stream.profile_name, *frame.size, len(turn.audio_pcm) // 32, elapsed * 1000)
                 else:
                     context = dict(platform=self.platform, task=self.task, previous_actions=self.history[-8:])
                     action = await terra.decide(self.http, frame.video.to_image(), context)
@@ -440,21 +545,32 @@ class Session:
                 if difference(frame, self.latest) > 0.08:
                     previous, boundary = frame, frame.received
                     continue
-                if action["type"] == "wait":
+                reference = self.last_action_frame if self.voice_active else previous
+                repeated = bool(commands and reference and self.history[-1:] == [action]
+                                and difference(reference, frame) <= 0.001)
+                if repeated:
+                    logging.info("Suppressed repeated action on an unchanged screen")
+                    if self.voice_active:
+                        if self.voice_pending:
+                            self.fresh_voice = True
+                        else:
+                            self.last_voice_at = None
+                if action["type"] == "wait" or repeated:
+                    if step == self.max_steps:
+                        self.transition(ServerState.IDLE)
+                        return
                     previous = frame
-                    prefetched_frame = await self.watch_for_change(previous)
+                    prefetched_frame = await self.watch_for_change(previous, heartbeat=not repeated)
                     prefetched_inspect = False
                     boundary = time.monotonic()
                     continue
                 if commands:
-                    if previous and difference(previous, frame) <= 0.001 and self.history[-1:] == [action]:
-                        self.fail("Repeated action on an unchanged screen")
-                        return
                     if action["type"] == "inspect":
                         base_size = frame.size
                         self.dispatch(commands, frame.stamp)
                         await asyncio.wait_for(self.acked.wait(), 12)
                         self.history.append(action)
+                        self.last_action_frame = None
                         self.history = self.history[-8:]
                         previous = frame
                         prefetched_frame, prefetched_inspect = await self.wait_for_inspect(base_size)
@@ -466,7 +582,13 @@ class Session:
                         return
                     await asyncio.wait_for(self.acked.wait(), 12)
                     self.history.append(action)
+                    self.last_action_frame = frame if self.voice_active else None
                     self.history = self.history[-8:]
+                    if self.voice_active and action["type"] == "click":
+                        if step == self.max_steps:
+                            self.transition(ServerState.IDLE)
+                            return
+                        prefetched_frame = await self.watch_for_change(frame, heartbeat=False, refresh=True)
                 previous, boundary = frame, time.monotonic()
             self.fail("Action limit reached")
         except Exception as error:
@@ -541,10 +663,14 @@ async def resources(app):
 
 
 if __name__ == "__main__":
+    aioice.ice.get_host_addresses = rtc_addresses
     ignore_empty_h264_packets()
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("aioice").setLevel(logging.WARNING)
     app = web.Application()
     app.cleanup_ctx.append(resources)
     app.router.add_post("/realtime/sd", offer)
-    web.run_app(app, host="127.0.0.1", port=8790)
+    if signal_socket := os.getenv("SD_SIGNAL_SOCKET"):
+        web.run_app(app, path=signal_socket)
+    else:
+        web.run_app(app, host="127.0.0.1", port=8790)

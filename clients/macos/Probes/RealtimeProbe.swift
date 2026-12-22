@@ -192,11 +192,13 @@ enum RealtimeProbe {
         let encoded = capture + 2
         detail.rtp = UInt32(truncatingIfNeeded: encoded * 90)
         let ack: [String: Any] = ["type": "computer.inspect.started", "input_video_capture_ntp_ms": capture]
+        let telemetry: [String: Any] = ["type": "telemetry.frame", "input_video_capture_ntp_ms": capture]
         guard !inspection.receive(ack),
               encoder.encode(detail, key: true, output: save),
               frames.last?.ntpTimeMs == capture,
               !inspection.receive(["type": "computer.inspect.started", "input_video_capture_ntp_ms": encoded]),
-              inspection.receive(ack), !inspection.receive(ack) else { throw failure }
+              !inspection.receive(telemetry),
+              inspection.receive(telemetry.merging(["frame_id": 3]) { $1 }), !inspection.receive(ack) else { throw failure }
         print("PASS H.264 timing SEI and exact inspect acknowledgement across RTP remapping")
     }
 

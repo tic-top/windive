@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import CoreMedia
 
 @MainActor
@@ -232,8 +233,14 @@ enum ProbeLauncher {
             return true
         }
         if CommandLine.arguments.contains("--check-permissions") {
-            print("capture=\(Desktop.canCapture) control=\(Desktop.canControl)")
-            exit(EXIT_SUCCESS)
+            Task {
+                if CommandLine.arguments.contains("--request-microphone") {
+                    _ = await SessionController.requestMicrophone()
+                }
+                print("capture=\(Desktop.canCapture) control=\(Desktop.canControl) microphone=\(SessionController.microphoneStatus == .authorized)")
+                exit(EXIT_SUCCESS)
+            }
+            return true
         }
         if CommandLine.arguments.contains("--realtime-probe") {
             Task {

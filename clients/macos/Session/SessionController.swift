@@ -155,6 +155,7 @@ final class SessionController {
                 runner.interruptQueue()
                 view.task = ""
                 view.notice = nil
+                view.acceptSubmission()
                 setCompact(true)
             } catch { view.notice = error.localizedDescription }
             return
@@ -265,6 +266,7 @@ final class SessionController {
         view.updateTotals(nil)
         bind(peer)
         view.notice = nil
+        if prompt != nil { view.acceptSubmission() }
         setCompact(true)
         activeRun = Task { [weak self] in
             guard let self else { return }
@@ -301,7 +303,7 @@ final class SessionController {
                 let resume = try selected?.sessionFields(accountID: promptAccount, target: self.target) ?? [:]
                 try await peer.connect(credentials: credentials, sendVideo: true, sendAudio: voice,
                                        microphoneEnabled: application.control.microphone != 0, bufferInput: voice,
-                                       reasoning: view.reasoning, ink: view.offerInk, telemetry: view.frameTelemetry, resume: resume) { _ in }
+                                       reasoning: view.reasoning, ink: view.offerInk, resume: resume) { _ in }
                 try Task.checkCancellation()
                 guard self.peer === peer, let sessionID = peer.sessionID else { return }
                 try checkHistory()

@@ -91,7 +91,11 @@ final class TailRtcPeer {
         var flags = ["--pcm-output"]
         if !sendsAudio { flags.append("--recv-audio-only") }
         if !video { flags.append("--no-video") }
-        if !local { flags += ["--bind", "auto"] }
+        if !local {
+            flags += ["--bind", "auto"]
+        } else if let address = ProcessInfo.processInfo.environment["SKYDIVE_RTC_BIND"], !address.isEmpty {
+            flags += ["--bind", address]
+        }
         process.arguments = flags
         process.environment = [:]
         process.standardInput = input

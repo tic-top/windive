@@ -102,7 +102,7 @@
   {"on": "a", "request": {"op": "receive", "event": {"type": "computer.inspect.started", "input_video_capture_ntp_ms": 107}, "now": 30}, "expect": {"ok": false}},
   {"on": "a", "request": {"op": "receive", "event": {"type": "computer.inspect.started", "input_video_capture_ntp_ms": 108}, "now": 30}, "expect": {"ok": false}},
   {"on": "a", "request": {"op": "receive", "event": {"type": "telemetry.frame", "input_video_capture_ntp_ms": 106}, "now": 30}, "expect": {"ok": false}},
-  {"on": "a", "request": {"op": "receive", "event": {"type": "telemetry.frame", "input_video_capture_ntp_ms": 106, "frame_id": 3, "metrics": {}}, "now": 30}, "expect": {"ok": true, "results": [{"id": "frame", "status": "succeeded", "started": 30}]}},
+  {"on": "a", "request": {"op": "receive", "event": {"type": "telemetry.frame", "input_video_capture_ntp_ms": 106, "frame_id": 3}, "now": 30}, "expect": {"ok": true, "results": [{"id": "frame", "status": "succeeded", "started": 30}]}},
   {"on": "a", "request": {"op": "receive", "event": {"type": "computer.inspect.started", "input_video_capture_ntp_ms": 106}, "now": 30}, "expect": {"ok": false}},
   {"on": "a", "request": {"op": "geometry", "command": {"id": "detail-frame", "type": "computer.inspect", "fields": {"type": "computer.inspect"}, "captureNTP": 106}, "frame": {"width": 160, "height": 90, "bounds": [-320, 16, 320, 180]}, "now": 30}, "expect": {"ok": {"width": 256, "height": 144}}},
   {"on": "a", "request": {"op": "recordVideo", "capture": 108}, "expect": {"ok": null}},

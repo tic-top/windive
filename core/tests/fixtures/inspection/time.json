@@ -19,7 +19,8 @@
   {"request": {"op": "eventCapture", "event": {"type": "telemetry.frame", "input_video_capture_ntp_ms": 106, "frame_id": 3, "metrics": {}}}, "expect": {"ok": 106}},
   {"request": {"op": "eventCapture", "event": {"type": "telemetry.frame", "input_video_capture_ntp_ms": 106, "frame_id": -1, "metrics": {}}}, "expect": {"ok": null}},
   {"request": {"op": "eventCapture", "event": {"type": "telemetry.frame", "input_video_capture_ntp_ms": 106, "frame_id": true, "metrics": {}}}, "expect": {"ok": null}},
-  {"request": {"op": "eventCapture", "event": {"type": "telemetry.frame", "input_video_capture_ntp_ms": 106, "frame_id": 3, "metrics": []}}, "expect": {"ok": null}},
+  {"request": {"op": "eventCapture", "event": {"type": "telemetry.frame", "input_video_capture_ntp_ms": 106, "frame_id": 3, "metrics": []}}, "expect": {"ok": 106}},
+  {"request": {"op": "eventCapture", "event": {"type": "telemetry.frame", "input_video_capture_ntp_ms": 106, "frame_id": 3}}, "expect": {"ok": 106}},
   {"request": {"op": "eventCapture", "event": {"type": "telemetry.frame", "input_video_capture_ntp_ms": 106, "frame_id": 3.0, "metrics": {}}}, "expect": {"ok": 106}},
   {"request": {"op": "eventCapture", "event": {"type": "computer.commands", "input_video_capture_ntp_ms": 106}}, "expect": {"ok": null}}
  ]}

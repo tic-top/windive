@@ -37,6 +37,10 @@ everything that is plain computation over values lives here, once.
   `skydive_motion_step`, `skydive_motion_wake`). Swift `RealtimeInput.move` and
   C# `RealtimePointer.ApplyAsync` only sleep and post. Differences:
   `MOTION-DIVERGENCES.md`.
+- `composer_motion`, `ffi_composer_motion`: the submit motion, fold spring and
+  button highlight of the composer, as functions of elapsed time returned by
+  value (`skydive_composer_*`). Fixtures: `tests/fixtures/composer_motion`.
+  Differences: `COMPOSER-MOTION-DIVERGENCES.md`.
 - `inspection`, `ffi_inspection`: ordinary and detail picture sizes, NTP capture time,
   video-pixel/screen mapping, and the `computer.inspect` state machine (picture
   registry, one pending request, exact acknowledgement, 3 s deadline, detail to

@@ -1,9 +1,5 @@
 using System.Drawing.Drawing2D;
 
-// macOS `Composer.compactControls`: a 54 pt orb over a 27 pt pill (a VStack with spacing −3). The pill
-// holds the compact label, then Stop and Resume. The window's region is the orb and the pill, so the
-// corners around them pass clicks to the app below. A separate nonactivating tool window lets Windows
-// return focus to the previous app; it never shows before the editor's sharing policy is applied.
 sealed partial class Realtime
 {
     sealed class CompactComposer : Form
@@ -15,8 +11,8 @@ sealed partial class Realtime
         /// `composerInk`: near black, white while voice is on.
         static readonly Color PillInk = Color.FromArgb(15, 15, 15);
 
-        /// The window's logical size: the orb's height plus the pill's, less the −3 overlap, by the pill's width.
-        internal static Size LogicalSize(bool wide) => new(wide ? WideWidth : NarrowWidth, OrbSize + PillHeight - Overlap);
+        const int HeaderRoom = 3, BounceRoom = 3;
+        const int FaceHeight = OrbSize + PillHeight - Overlap;
 
         readonly bool offscreen;
         readonly PillButton orb = new("orb"), label = new("label");
@@ -28,9 +24,12 @@ sealed partial class Realtime
         internal readonly Button Stop = new PillButton("stop"), Resume = new PillButton("resume");
         readonly ToolTip tips = new();
         (UICore.ComposerView View, bool VoiceOn)? shown;
-        Rectangle capsule;
-        Size shapedSize;
-        int shapedDpi;
+        Rectangle capsule, shapedCapsule;
+        int shapedDpi, drop;
+        double fold = 1;
+        ComposerMotion.SubmitMotion submit = ComposerMotion.Submit(ComposerMotion.SubmitDuration);
+        internal Rectangle Face => new(Left + capsule.Left, Top, capsule.Width, capsule.Bottom);
+        internal Rectangle Guarded => fold < 1 || !submit.Settled ? Bounds : Face;
         protected override bool ShowWithoutActivation => true;
         protected override CreateParams CreateParams
         {
@@ -78,32 +77,64 @@ sealed partial class Realtime
             Tip(Stop, view.Label("stopHelp"));
             Tip(Resume, Resume.Text);
 
-            var logical = LogicalSize(view.CompactWide);
-            var size = new Size(Px(logical.Width), Px(logical.Height));
-            int orbSize = Px(OrbSize), pillTop = Px(OrbSize - Overlap);
-            capsule = new Rectangle(0, pillTop, size.Width, size.Height - pillTop);
+            var size = new Size(Px(FieldWidth + 2 * HeaderRoom), Px(FaceHeight + BounceRoom));
+            int orbSize = Px(OrbSize), pillTop = Px(OrbSize - Overlap), pillWidth = Px(view.CompactWide ? WideWidth : NarrowWidth);
+            capsule = new Rectangle((size.Width - pillWidth) / 2, pillTop, pillWidth, Px(FaceHeight) - pillTop);
             orb.SetBounds((size.Width - orbSize) / 2, 0, orbSize, orbSize);
-            int right = size.Width - Px(PillPadding);
+            int right = capsule.Right - Px(PillPadding);
             void Trailing(Button button, bool show, int width, int height)
             {
                 button.Visible = show;
                 if (!show) return;
                 right -= Px(width);
-                button.SetBounds(right, pillTop + (capsule.Height - Px(height)) / 2, Px(width), Px(height));
+                button.SetBounds(right, pillTop + drop + (capsule.Height - Px(height)) / 2, Px(width), Px(height));
                 right -= Px(Spacing);
             }
             // HStack order: label, Stop, Resume; laid out from the trailing edge.
             Trailing(Resume, view.CompactResume, ResumeWidth, ResumeHeight);
             Trailing(Stop, view.CompactStop, StopSize, StopSize);
-            label.SetBounds(Px(PillPadding), pillTop, Math.Max(0, right - Px(PillPadding)), capsule.Height);
+            int left = capsule.Left + Px(PillPadding);
+            label.SetBounds(left, pillTop + drop, Math.Max(0, right - left), capsule.Height);
 
-            if (Size != size) Size = size;
-            if (shapedSize != size || shapedDpi != DeviceDpi)
-            {
-                Reshape();
-                if (Visible && !offscreen) PlaceComposer(this, Screen.FromControl(this));
-            }
+            bool resized = Size != size;
+            if (resized) Size = size;
+            if (resized || shapedCapsule != capsule || shapedDpi != DeviceDpi) Reshape();
+            if (resized && Visible && !offscreen) PlaceComposer(this, Screen.FromControl(this));
             Invalidate(true);
+        }
+
+        internal void Animate(double progress, ComposerMotion.SubmitMotion motion)
+        {
+            if (fold == progress && submit.Equals(motion)) return;
+            (fold, submit) = (progress, motion);
+            int shift = (int)Math.Round(Scaled(submit.PillShift));
+            foreach (var button in new Control[] { label, Stop, Resume }) button.Top += shift - drop;
+            drop = shift;
+            Reshape();
+            Invalidate();
+        }
+
+        float Scaled(double logical) => (float)(logical * DeviceDpi / 96);
+
+        RectangleF Pressed(RectangleF rest)
+        {
+            float scale = (float)submit.PressScale, center = Width / 2f;
+            return new(center + (rest.Left - center) * scale, orb.Bottom + (rest.Top - orb.Bottom) * scale,
+                rest.Width * scale, rest.Height * scale);
+        }
+
+        RectangleF Bounced()
+        {
+            float scale = (float)submit.PillScale, width = capsule.Width * scale, height = capsule.Height * scale;
+            return new(capsule.Left + (capsule.Width - width) / 2,
+                capsule.Top + (capsule.Height - height) / 2 + Scaled(submit.PillShift), width, height);
+        }
+
+        RectangleF? Header()
+        {
+            if (fold >= 1) return null;
+            float width = Scaled(ComposerMotion.FoldWidth(fold, FieldWidth, FieldHeight));
+            return Pressed(new((Width - width) / 2, Scaled(ComposerMotion.FoldDrop(fold, FieldHeight, OrbSize)), width, Scaled(FieldHeight)));
         }
 
         internal void Present(Screen screen)
@@ -117,19 +148,25 @@ sealed partial class Realtime
             if (tips.GetToolTip(control) != text) tips.SetToolTip(control, text);
         }
 
-        /// Clip the window to the orb and the pill, and the orb's button to the orb.
         void Reshape()
         {
-            shapedSize = Size;
+            shapedCapsule = capsule;
             shapedDpi = DeviceDpi;
-            using var orbShape = Blossom(new RectangleF(0, 0, orb.Width, orb.Height));
+            var blossom = Pressed(orb.Bounds);
+            using var orbShape = Blossom(blossom with { X = blossom.X - orb.Left, Y = blossom.Y - orb.Top });
             var oldOrb = orb.Region;
             orb.Region = new Region(orbShape);
             oldOrb?.Dispose();
-            using var placed = Blossom(new RectangleF(orb.Left, orb.Top, orb.Width, orb.Height));
-            using var pillShape = Capsule(capsule);
+            orb.Shrink = (float)submit.PressScale;
+            using var placed = Blossom(blossom);
+            using var pillShape = Capsule(Bounced());
             var shape = new Region(placed);
             shape.Union(pillShape);
+            if (Header() is { } header)
+            {
+                using var headerShape = Capsule(header);
+                shape.Union(headerShape);
+            }
             var old = Region;
             Region = shape;
             old?.Dispose();
@@ -141,8 +178,17 @@ sealed partial class Realtime
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float line = LogicalToDeviceUnits(1), inset = line / 2;
-            using var path = Capsule(RectangleF.FromLTRB(capsule.Left + inset, capsule.Top + inset,
-                capsule.Right - inset - 1, capsule.Bottom - inset - 1));
+            if (Header() is { } header)
+            {
+                using var edge = new SolidBrush(Edge);
+                using var face = new SolidBrush(shown is { VoiceOn: true } ? VoiceFill : CapsuleFill);
+                g.FillRectangle(edge, header);
+                using var inner = Capsule(RectangleF.Inflate(header, -line, -line));
+                g.FillPath(face, inner);
+            }
+            var bar = Bounced();
+            using var path = Capsule(RectangleF.FromLTRB(bar.Left + inset, bar.Top + inset,
+                bar.Right - inset - 1, bar.Bottom - inset - 1));
             using var pen = new Pen(Color.FromArgb(160, Color.White), line);
             g.DrawPath(pen, path);
         }
@@ -211,13 +257,20 @@ sealed partial class Realtime
         }
 
         /// The orb, the pill's label, the 16 pt Stop and the ▶ Resume, each drawn like its macOS view.
-        internal sealed class PillButton : Button
+        internal sealed class PillButton : IconButton
         {
             readonly string kind;
             VoiceMeter? voiceMeter;
             internal VoiceMeter? Meter { get => voiceMeter; set => SetVoiceMeter(this, ref voiceMeter, value); }
             /// `compactLeading`: the label starts at the pill's padding instead of centring.
             internal bool Leading { get; set; }
+            float shrink = 1;
+            internal float Shrink
+            {
+                get => shrink;
+                set { if (shrink != value) { shrink = value; Invalidate(); } }
+            }
+            protected override bool Highlighted => kind == "resume";
 
             internal PillButton(string kind)
             {
@@ -257,6 +310,7 @@ sealed partial class Realtime
                         // `play.fill` at 14 pt in a 24 × 26 frame.
                         g.Clear(PillFill);
                         g.ScaleTransform(Width / 24f, Height / 26f);
+                        PaintHighlight(g, new RectangleF(0, 1, 24, 24));
                         using (var ink = new SolidBrush(ForeColor))
                             g.FillPolygon(ink, new PointF[] { new(8.5f, 7.5f), new(18, 13), new(8.5f, 18.5f) });
                         break;
@@ -268,6 +322,8 @@ sealed partial class Realtime
                 // The orb's control is clipped to the blossom; the edge colour keeps its antialiased rim light.
                 g.Clear(Color.FromArgb(206, 222, 236));
                 g.ScaleTransform(Width / (float)OrbSize, Height / (float)OrbSize);
+                g.TranslateTransform(OrbSize * (1 - shrink) / 2, OrbSize * (1 - shrink));
+                g.ScaleTransform(shrink, shrink);
                 using var shape = Blossom(new RectangleF(0, 0, OrbSize, OrbSize));
                 // RadialGradient 9db8d3 → afc9e0 → e4edf4 from (0.49, 0.60), radius 1 to 34; the blossom's
                 // edge sits near radius 27, where the gradient is about (206, 222, 236).

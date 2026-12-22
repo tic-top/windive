@@ -115,7 +115,7 @@ pub fn event_capture(event: &Value) -> Option<i64> {
         return None;
     }
     let stamp = integer(event.get("input_video_capture_ntp_ms")).filter(|stamp| *stamp > 0)?;
-    if kind == "telemetry.frame" && (unsigned(event.get("frame_id")).is_none() || !event["metrics"].is_object()) {
+    if kind == "telemetry.frame" && unsigned(event.get("frame_id")).is_none() {
         return None;
     }
     Some(stamp)

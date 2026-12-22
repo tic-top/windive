@@ -6,6 +6,7 @@ extension RealtimeProbe {
         try checkHandshake()
         print("PASS \(try ApplicationCore.probeFixtures()) application fixture calls")
         print("PASS \(try UICore.probeFixtures()) UI flow and copy fixture calls")
+        try await ComposerMotionProbe.run()
         try RealtimeSessionInfo.probe()
         try await SessionDiagnostics.probe()
         print("PASS \(try await ReservationProbe.replay()) reservation fixture calls")
@@ -114,7 +115,7 @@ extension RealtimeProbe {
         guard let wire = try JSONSerialization.jsonObject(with: offer.body()) as? [String: Any],
               let session = wire["session"] as? [String: Any], session["type"] as? String == "skydive",
               session["history"] == nil, session["state_checkpoint"] == nil,
-              (session["frame_telemetry"] as? Bool) == (CommandLine.arguments.contains("--latency-metrics") ? true : nil),
+              session["frame_telemetry"] as? Bool == true,
               let computer = session["computer"] as? [String: Any], computer["inspect"] as? Bool == true,
               computer["command_extensions"] as? [String] == ["confirm", "hangup"],
               computer["previews"] as? [String] == ["label_text"],
@@ -126,7 +127,7 @@ extension RealtimeProbe {
               let transport = wire["transport"] as? [String: Any], transport["dcid"] as? Int == 0 else {
             throw OpenSkydiveError.message("Realtime offer regression")
         }
-        let test = SkydiveRealtimeSignal.Offer(transport: .init(sdp: "v=0"), reasoning: .high, telemetry: true)
+        let test = SkydiveRealtimeSignal.Offer(transport: .init(sdp: "v=0"), reasoning: .high)
         let canvasOnly = SkydiveRealtimeSignal.Offer(transport: .init(sdp: "v=0"), ink: false)
         guard let canvasWire = try JSONSerialization.jsonObject(with: canvasOnly.body()) as? [String: Any],
               let canvasSession = canvasWire["session"] as? [String: Any],

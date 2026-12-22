@@ -130,9 +130,8 @@ enum UISnapshots {
 
     private static var retained: [NSWindow] = []
 
-    /// Lets SwiftUI apply the state and finish the composer's spring (0.34 s response) before drawing.
     private static func settle() {
-        for _ in 0..<16 {
+        for _ in 0..<24 {
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
             for window in retained { window.contentView?.layoutSubtreeIfNeeded() }
         }

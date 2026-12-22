@@ -176,9 +176,9 @@ await peer.StartAsync(test.AnswerAsync, token);
 void Push(byte[] data, long ticks)
 {
     var stamp = RealtimeInspection.CaptureTime(ticks);
-    if (peer.TryPush(SessionCore.WithTiming(data, stamp.FixedPoint,
-        258, long.MinValue, [2, 1, 255, 255, 255, 255, 0, 0, 0, 0]), ticks) && !stats)
-        commands.RecordFrame(stamp.Milliseconds, size, commands.FrameGeneration);
+    if (!stats && !commands.RecordFrame(stamp.Milliseconds, size, commands.FrameGeneration)) return;
+    peer.TryPush(SessionCore.WithTiming(data, stamp.FixedPoint,
+        258, long.MinValue, [2, 1, 255, 255, 255, 255, 0, 0, 0, 0]), ticks);
 }
 async Task Capture()
 {

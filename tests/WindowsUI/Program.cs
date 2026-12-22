@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 // Replays core/tests/fixtures/ui: the core checks every expectation and returns its calls; each
@@ -123,12 +124,119 @@ Check(VoiceMeter.Sample(false, 1, animationsEnabled: true) == default &&
 Check(VoiceMeter.Sample(true, 0, animationsEnabled: false) is { Capturing: true, Level: > 0 } steady &&
     steady == VoiceMeter.Sample(true, 1, animationsEnabled: false), "Reduced motion keeps a static recording indicator.");
 Console.WriteLine("PASS Windows voice meter: silence, live level, capture off and reduced motion");
+Console.WriteLine($"PASS {ReplayComposerMotion()} composer motion fixture rows");
+CheckComposerAnimation();
+Console.WriteLine("PASS composer motion: submit, restart, fold retarget, highlight fades, reduced motion and rest");
 Console.WriteLine($"PASS {files.Length} UI fixture files, {calls} calls replayed through .NET JSON and the C ABI; " +
     "setup actions, composer controls, menu entries and setting kinds handled; wrappers");
 
 static void Check(bool condition, string message)
 {
     if (!condition) throw new InvalidOperationException(message);
+}
+
+static int ReplayComposerMotion()
+{
+    var file = Environment.GetEnvironmentVariable("SKYDIVE_CORE_FIXTURES") is { } root
+        ? Path.Combine(root, "composer_motion", "composer_motion.json")
+        : Path.GetFullPath(Path.Combine(SourceDirectory(), "../../core/tests/fixtures/composer_motion/composer_motion.json"));
+    using var document = JsonDocument.Parse(File.ReadAllText(file));
+    var fixture = document.RootElement;
+    static double Bits(JsonElement value) => BitConverter.UInt64BitsToDouble(Convert.ToUInt64(value.GetString()![2..], 16));
+    int rows = 0;
+    void Same(JsonElement expected, double found)
+    {
+        double value = Bits(expected), scale = Math.Max(Math.Abs(value), 8);
+        double tolerance = OperatingSystem.IsMacOS() ? 0 : 16 * (Math.BitIncrement(scale) - scale);
+        Check(Math.Abs(found - value) <= tolerance, $"composer motion: {found:R} is not {value:R} in row {rows}");
+    }
+    void Replay(string section, Action<Func<string, double>, JsonElement> check)
+    {
+        foreach (var row in fixture.GetProperty(section).EnumerateArray())
+        {
+            check(name => Bits(row.GetProperty(name)), row);
+            rows++;
+        }
+    }
+    Same(fixture.GetProperty("submitDuration"), ComposerMotion.SubmitDuration);
+    Replay("submit", (input, row) =>
+    {
+        var motion = ComposerMotion.Submit(input("elapsed"));
+        Same(row.GetProperty("pressScale"), motion.PressScale);
+        Same(row.GetProperty("pillScale"), motion.PillScale);
+        Same(row.GetProperty("pillShift"), motion.PillShift);
+        Check(motion.Settled == row.GetProperty("settled").GetBoolean(), $"submit settled: {row}");
+    });
+    Replay("springs", (input, row) =>
+    {
+        var spring = ComposerMotion.FoldSpring(input("to"));
+        Same(row.GetProperty("response"), spring.Response);
+        Same(row.GetProperty("dampingFraction"), spring.DampingFraction);
+        Same(row.GetProperty("blendDuration"), spring.BlendDuration);
+    });
+    Replay("folds", (input, row) =>
+    {
+        var sample = ComposerMotion.Fold(new(input("from"), input("to"), input("velocity")), input("elapsed"));
+        Same(row.GetProperty("progress"), sample.Progress);
+        Same(row.GetProperty("speed"), sample.Velocity);
+        Check(sample.Settled == row.GetProperty("settled").GetBoolean(), $"fold settled: {row}");
+    });
+    Replay("widths", (input, row) =>
+        Same(row.GetProperty("width"), ComposerMotion.FoldWidth(input("progress"), input("fieldWidth"), input("diameter"))));
+    Replay("drops", (input, row) =>
+        Same(row.GetProperty("drop"), ComposerMotion.FoldDrop(input("progress"), input("diameter"), input("orb"))));
+    Replay("highlightTargets", (_, row) =>
+    {
+        bool Flag(string name) => row.GetProperty(name).GetBoolean();
+        var target = ComposerMotion.HighlightTarget(Flag("enabled"), Flag("hovered"), Flag("pressed"), Flag("reduceMotion"));
+        Same(row.GetProperty("to"), target.To);
+        Same(row.GetProperty("duration"), target.Duration);
+    });
+    Replay("highlightOpacities", (input, row) =>
+        Same(row.GetProperty("opacity"), ComposerMotion.HighlightOpacity(new(input("from"), input("to"), input("duration")), input("elapsed"))));
+    Check(rows > 350, $"composer motion fixture rows: {rows}");
+    return rows;
+}
+
+static void CheckComposerAnimation()
+{
+    static bool Near(double a, double b, double tolerance = 1e-6) => Math.Abs(a - b) <= tolerance;
+    var animation = new ComposerAnimation();
+    Check(!animation.Moving(0) && animation.FoldAt(0).Progress == 0 && animation.SubmitAt(0).Settled, "A new composer is expanded and at rest");
+
+    animation.Submit(10, animated: true);
+    Check(animation.Moving(10) && Near(animation.SubmitAt(10.225).PressScale, 0.96), "Submit presses the header");
+    animation.Submit(10.225, animated: true);
+    Check(animation.SubmitAt(10.225).PressScale == 1 && Near(animation.SubmitAt(10.45).PressScale, 0.96), "A new submit starts over");
+    Check(!animation.Moving(10.225 + ComposerMotion.SubmitDuration + 1e-9), "Submit comes to rest");
+
+    animation.Fold(compact: true, 20, animated: true);
+    var (before, speed) = (animation.FoldAt(20.1).Progress, animation.FoldAt(20.1).Velocity);
+    animation.Fold(compact: true, 20.1, animated: true);
+    Check(Near(animation.FoldAt(20.1).Progress, before), "Repeating a target keeps the motion");
+    animation.Fold(compact: false, 20.1, animated: true);
+    var turned = animation.FoldAt(20.1);
+    Check(before is > 0 and < 1 && speed > 0 && Near(turned.Progress, before) && Near(turned.Velocity, speed) &&
+        animation.FoldAt(20.11).Progress > before, "A turned fold keeps its position and speed");
+    Check(animation.FoldAt(22) is { Progress: 0, Settled: true } && !animation.Moving(22), "The fold comes to rest expanded");
+
+    animation.Fold(compact: true, 30, animated: true);
+    animation.Fold(compact: true, 30.05, animated: false);
+    animation.Submit(30.05, animated: false);
+    Check(!animation.Moving(30.05) && animation.FoldAt(30.05).Progress == 1, "Reduced motion moves at once");
+
+    var highlight = new HighlightAnimation();
+    Check(highlight.Change(1, enabled: true, hovered: true, pressed: false, animated: true) && highlight.Moving(1.1) &&
+        highlight.Opacity(1) == 0 && highlight.Opacity(1.25) == 0.12 && !highlight.Moving(1.25), "Hover fades in");
+    Check(!highlight.Change(1.3, enabled: true, hovered: true, pressed: false, animated: true), "The same state changes nothing");
+    Check(highlight.Change(2, enabled: true, hovered: true, pressed: true, animated: true) && highlight.Opacity(2) == 0.36 &&
+        !highlight.Moving(2), "Press is instant");
+    highlight.Change(3, enabled: true, hovered: false, pressed: false, animated: true);
+    double fading = highlight.Opacity(3.05);
+    highlight.Change(3.05, enabled: true, hovered: true, pressed: false, animated: true);
+    Check(fading is > 0.12 and < 0.36 && Near(highlight.Opacity(3.05), fading) && highlight.Opacity(3.3) == 0.12, "A turned fade keeps its opacity");
+    highlight.Change(4, enabled: false, hovered: true, pressed: false, animated: false);
+    Check(highlight.Opacity(4) == 0 && !highlight.Moving(4), "Reduced motion skips the fade");
 }
 
 static string SourceDirectory([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;

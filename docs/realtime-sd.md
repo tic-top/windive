@@ -30,7 +30,7 @@ Mac 实现见[信令与媒体](../clients/macos/Transport/SkydiveRealtime.swift)
 
 同日在真实会话中发送 H.264 合成桌面和 `input.text.append`。官方先返回 `input.accepted`，再发 `computer.move` 和 `computer.click` 定位绿色矩形。客户端切换到只有蓝色矩形的新画面，并发 `computer.command.results`，其中成功回执包含 `command_id`、`status: "succeeded"` 和 `timestamp`。官方随后发出带更新帧 `input_video_capture_ntp_ms` 的移动和点击命令，定位到了蓝色矩形。`timestamp_ms` 曾触发 `Expected a valid computer-profile event.`。测试未执行系统鼠标动作或采集麦克风。[探针](../clients/macos/Probes/RealtimeProbe.swift)
 
-以下为 [Mac 客户端](../clients/macos/Transport/SkydiveRealtime.swift) 的默认请求结构，其中 `<SDP offer>` 由 WebRTC peer 生成。使用 `--latency-metrics` 时额外带 `session.frame_telemetry=true`。原版在某个配置开关为真时把 `timing.sleep_mode` 设为 `"elapsed_credit"`，平时为 `"relative"`。服务端是否返回逐帧用量取决于实际会话。
+以下为 [Mac 客户端](../clients/macos/Transport/SkydiveRealtime.swift) 的默认请求结构，其中 `<SDP offer>` 由 WebRTC peer 生成。`session.frame_telemetry` 随 `inspect` 一起声明，Windows 的 `--realtime --pattern` 和 Linux 只读端发最小请求，两项都不带。原版在某个配置开关为真时把 `timing.sleep_mode` 设为 `"elapsed_credit"`，平时为 `"relative"`。服务端是否返回逐帧用量取决于实际会话。
 
 ```json
 {
@@ -52,7 +52,8 @@ Mac 实现见[信令与媒体](../clients/macos/Transport/SkydiveRealtime.swift)
         "keys": ["f1","f2","f3","f4","f5","f6","f7","f8","f9","f10","f11","f12","f13","f14","f15","f16","f17","f18","f19","f20","help"],
         "symbolic_hotkeys": ["space_left","space_right"]
       }
-    }
+    },
+    "frame_telemetry": true
   },
   "transport": {"type": "webrtc", "dcid": 0, "sdp": "<SDP offer>"}
 }

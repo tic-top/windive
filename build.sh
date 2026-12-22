@@ -115,6 +115,6 @@ for component in "$embedded"/Versions/Current/{XPCServices/*.xpc,Autoupdate,Upda
     "${sign[@]}" "$component"
 done
 "${sign[@]}" "$embedded"
-"${sign[@]}" "$app"
+"${sign[@]}" --entitlements clients/macos/OpenSkydive.entitlements "$app"
 codesign --verify --deep --strict "$app"
 printf '%s\n' "$app"

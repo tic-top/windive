@@ -13,7 +13,7 @@
 //! | `state` | | `null` |
 //!
 //! Without a handle: `offer` (`platform`: `macos` \| `windows`, `sdp`,
-//! `reasoning`? = `medium`, `ink`? = true, `telemetry`? = false, `minimal`? =
+//! `reasoning`? = `medium`, `ink`? = true, `minimal`? =
 //! false, `resume`? = `{}`; error `invalidCheckpoint`),
 //! `totals` (`value`: a `frame_token_totals` value; ok `{input, output}` or
 //! `null`), `login` (`authMethod`, `authToken` from the desktop helper,
@@ -73,7 +73,6 @@ fn offer_request(request: &Value) -> Result<Value, Value> {
         sdp: sdp.to_owned(),
         reasoning: reasoning.to_owned(),
         ink: flag(request, "ink", true)?,
-        telemetry: flag(request, "telemetry", false)?,
         minimal: flag(request, "minimal", false)?,
         resume: object(request, "resume")?.unwrap_or_default(),
     };

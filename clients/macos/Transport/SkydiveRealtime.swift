@@ -27,19 +27,15 @@ struct SkydiveRealtimeSignal {
         let transport: Transport
         let reasoning: Reasoning
         let ink: Bool
-        let telemetry: Bool
 
-        init(transport: Transport, reasoning: Reasoning = .medium, ink: Bool = true,
-             telemetry: Bool = CommandLine.arguments.contains("--latency-metrics")) {
+        init(transport: Transport, reasoning: Reasoning = .medium, ink: Bool = true) {
             self.transport = transport
             self.reasoning = reasoning
             self.ink = ink
-            self.telemetry = telemetry
         }
 
         func body(resume: [String: Any] = [:]) throws -> Data {
-            try RealtimeSessionInfo.offer(sdp: transport.sdp, reasoning: reasoning.rawValue, ink: ink,
-                                          telemetry: telemetry, resume: resume)
+            try RealtimeSessionInfo.offer(sdp: transport.sdp, reasoning: reasoning.rawValue, ink: ink, resume: resume)
         }
     }
 
@@ -57,7 +53,7 @@ struct SkydiveRealtimeSignal {
         }
     }
 
-    func exchange(sdp: String, credentials: ChatGPTSession?, reasoning: Reasoning, telemetry: Bool, ink: Bool,
+    func exchange(sdp: String, credentials: ChatGPTSession?, reasoning: Reasoning, ink: Bool,
                   resume: [String: Any]) async throws -> Answer {
         var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
         request.httpMethod = "POST"
@@ -68,8 +64,7 @@ struct SkydiveRealtimeSignal {
             request.setValue("Bearer \(credentials.bearer)", forHTTPHeaderField: "Authorization")
             request.setValue(credentials.accountID, forHTTPHeaderField: "ChatGPT-Account-ID")
         }
-        request.httpBody = try Offer(transport: .init(sdp: sdp), reasoning: reasoning, ink: ink,
-                                     telemetry: telemetry).body(resume: resume)
+        request.httpBody = try Offer(transport: .init(sdp: sdp), reasoning: reasoning, ink: ink).body(resume: resume)
         if let body = request.httpBody { RealtimeTrace.shared?.offer(body, endpoint: endpoint) }
         let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
@@ -161,7 +156,6 @@ final class SkydiveRealtimePeer {
                  syntheticDevice: SyntheticAudioDevice? = nil,
                  reasoning: Reasoning = .medium,
                  ink: Bool = true,
-                 telemetry: Bool = CommandLine.arguments.contains("--latency-metrics"),
                  resume: [String: Any] = [:],
                  progress: (String) -> Void) async throws {
         guard replay == nil else { throw OpenSkydiveError.message("本地回放禁止联网。") }
@@ -180,7 +174,7 @@ final class SkydiveRealtimePeer {
         try Task.checkCancellation()
         progress("已生成 \(sendVideo ? "H.264 / " : "")Opus / SCTP offer，正在 POST /realtime/sd…")
         let answer = try await signaling.exchange(sdp: sdp, credentials: credentials, reasoning: reasoning,
-                                                  telemetry: telemetry, ink: ink, resume: resume)
+                                                  ink: ink, resume: resume)
         try Task.checkCancellation()
         progress("已收到 SDP answer，正在建立 ICE / DTLS / SCTP…")
         expectedSessionID = answer.session.id
