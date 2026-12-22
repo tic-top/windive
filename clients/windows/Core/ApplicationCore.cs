@@ -48,13 +48,14 @@ sealed class ApplicationCore : SafeHandleZeroOrMinusOneIsInvalid
     [return: MarshalAs(UnmanagedType.I1)]
     static extern bool skydive_control_frame(in Control control, long captured, long resume);
 
-    internal enum PanelIntent : uint { Tray = 1, Logo }
-    internal enum PanelAction : uint { Show = 1, Collapse, Hide, DisconnectAndHide }
+    internal enum PanelIntent : uint { Tray = 1, Logo, Outside }
+    internal enum PanelAction : uint { None, Show, Collapse, Hide, DisconnectAndHide }
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl, EntryPoint = "skydive_control_panel")]
     internal static extern PanelAction Panel(PanelIntent intent, [MarshalAs(UnmanagedType.I1)] bool setupComplete,
         [MarshalAs(UnmanagedType.I1)] bool working, [MarshalAs(UnmanagedType.I1)] bool voiceOn,
+        [MarshalAs(UnmanagedType.I1)] bool voiceStarting, [MarshalAs(UnmanagedType.I1)] bool blocked,
         [MarshalAs(UnmanagedType.I1)] bool expandedVisible);
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
@@ -76,7 +77,8 @@ sealed class ApplicationCore : SafeHandleZeroOrMinusOneIsInvalid
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         Converters = {
             new JsonStringEnumConverter<Effect>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
-            new JsonStringEnumConverter<Action>(JsonNamingPolicy.CamelCase, allowIntegerValues: false)
+            new JsonStringEnumConverter<Action>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<VoiceSound>(JsonNamingPolicy.CamelCase, allowIntegerValues: false)
         }
     };
 
@@ -88,8 +90,10 @@ sealed class ApplicationCore : SafeHandleZeroOrMinusOneIsInvalid
 
     public enum Action { Stop, Hangup, Task, Release, Review, CancelReview, Inspect, Input }
 
-    public sealed record Totals(ulong Input, ulong Output);
-    public sealed record SessionInfo(string? Label, Totals? Totals);
+    public enum VoiceSound { Start, End }
+
+    public sealed record VoiceCue(VoiceSound Sound, double MicrophoneDelay);
+    public sealed record SessionInfo(string? Label);
     public sealed record ServerFailure(string Notice, string? LogCode, string? LogType, bool ReconnectVoice);
     public sealed record Snapshot(int Version, ulong Generation, ulong Operation, string Connection, string Task,
         string Voice, string Execution, string Review, bool Working, bool VoiceOn, bool VoiceStarting,
@@ -97,7 +101,7 @@ sealed class ApplicationCore : SafeHandleZeroOrMinusOneIsInvalid
         Action? Action, bool ReturnPointer, bool ReleaseTarget, bool WaitForChange,
         bool MarkFrame, bool FinishTask, bool Checking, string? SafetyFailure,
         bool NeedsFrame = true, bool RequireRecordedFrame = true, ServerFailure? ServerFailure = null,
-        string? ExitKind = null);
+        string? ExitKind = null, VoiceCue? VoiceCue = null);
 
     readonly object gate = new();
     volatile Snapshot state;

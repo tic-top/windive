@@ -13,6 +13,7 @@ final class MacSessionReplay {
     private(set) var frames: [Frame] = []
     private(set) var results: [String: [String: Any]] = [:]
     private(set) var pages: [Data] = []
+    var onMicrophone: ((Bool) -> Void)?
     private var failure: Error?
     private var batch = 0
 
@@ -27,6 +28,8 @@ final class MacSessionReplay {
             frames.append(Frame(stamp: stamp, width: CVPixelBufferGetWidth(decoded), height: CVPixelBufferGetHeight(decoded)))
         } catch { failure = error }
     }
+
+    func setMicrophoneEnabled(_ enabled: Bool) { onMicrophone?(enabled) }
 
     func record(_ data: Data) throws {
         guard data.count <= 65_536, let event = try JSONSerialization.jsonObject(with: data) as? [String: Any],

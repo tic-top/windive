@@ -6,6 +6,8 @@ enum ComposerMotion {
     typealias FoldPath = SkydiveComposerFold
     typealias FoldSample = SkydiveComposerFoldSample
     typealias Highlight = SkydiveComposerHighlight
+    typealias OrbTurn = SkydiveComposerOrbTurn
+    typealias Shimmer = SkydiveComposerShimmer
 
     static let submitDuration = skydive_composer_submit_duration()
 
@@ -30,4 +32,10 @@ enum ComposerMotion {
     static func highlightOpacity(_ highlight: Highlight, elapsed: Double) -> Double {
         skydive_composer_highlight_opacity(highlight, elapsed)
     }
+
+    static func orbTurn(from angle: Double, turning: Bool, elapsed: Double) -> OrbTurn {
+        skydive_composer_orb_turn(angle, turning, elapsed)
+    }
+
+    static func shimmer(at time: Double) -> Shimmer { skydive_composer_shimmer(time) }
 }

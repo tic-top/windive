@@ -21,7 +21,7 @@ pub mod ffi_annotations;
 pub mod ffi_application;
 pub mod ffi_commands;
 pub mod ffi_composer_motion;
-mod ffi_control;
+pub mod ffi_control;
 pub mod ffi_diagnostics;
 pub mod ffi_display;
 pub mod ffi_frame;

@@ -52,6 +52,7 @@ sealed class CommandRunner : IDisposable
     RealtimePointer Pointer => cursor ??= new RealtimePointer(session.Bounds, session.DesktopBounds, held, !session.Settings.CompositeCursor)
     {
         Permitted = () => session.Live && session.Commands?.Permitted == true,
+        UserInput = kind => session.PhysicalActivity(new(0, 0, kind, 0)),
         Wheel = new() { Traced = RealtimeTrace.Shared is { } trace ? record => trace.Note("wheel", record) : null }
     };
 

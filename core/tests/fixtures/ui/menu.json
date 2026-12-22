@@ -6,7 +6,6 @@
    "expect": {"ok": {"canResume": false, "items": [{"kind": "button", "id": "settings", "title": "Settings…"}]}}},
   {"request": {"op": "menu", "rememberPrompts": true, "resumeNext": true,
      "saved": {"canResumeRemotely": true, "hasTaskNotes": true, "historyItemCount": 3, "exitKind": "appQuit"},
-     "totals": {"input": 1200, "output": 34},
      "canvases": [{"title": "Plan", "open": true, "retained": false},
                   {"title": {"$text": ["ab", 40]}, "open": false, "retained": true}],
      "previousTasks": [{"title": "Book a table", "state": "completed"}],
@@ -15,7 +14,6 @@
    "expect": {"ok": {"canResume": true, "items": [
      {"kind": "toggle", "id": "resumeNext", "title": "Resume checkpoint on next task", "on": true},
      {"kind": "text", "title": "Resuming can share 3 session history items"},
-     {"kind": "text", "title": "Frame tokens · 1200 in · 34 out"},
      {"kind": "canvases", "title": "Canvases", "clear": "Clear All Canvases", "canvases": [
        {"index": 0, "title": "Plan", "actions": [{"id": "show", "title": "Bring to Front"}, {"id": "close", "title": "Close"},
                                                  {"id": "remove", "title": "Remove", "destructive": true}]},

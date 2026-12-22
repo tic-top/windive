@@ -9,8 +9,6 @@ final class ViewState: ObservableObject {
     // Launch defaults of every setting: the core (`core/src/ui/settings.rs`).
     @Published var reasoning = Reasoning(rawValue: UICore.string(.reasoning)) ?? .medium
     @Published var offerInk = UICore.flag(.offerInk)
-    @Published var frameTelemetry = UICore.flag(.frameTelemetry)
-    @Published private(set) var totals: RealtimeSessionInfo.Totals?
     @Published private(set) var savedSession: RealtimeHistory.Continuation?
     @Published var resumeNext = false
     @Published private(set) var previousTasks: [RealtimeHistory.TaskSummary] = []
@@ -18,7 +16,7 @@ final class ViewState: ObservableObject {
     /// What the composer menu shows (`core/src/ui/composer.rs` `menu`).
     var menuInput: UICore.MenuInput {
         UICore.MenuInput(connected: connected, rememberPrompts: rememberPrompts,
-                         resumeNext: resumeNext, saved: savedSession, totals: totals.map { (Int(clamping: $0.input), Int(clamping: $0.output)) },
+                         resumeNext: resumeNext, saved: savedSession,
                          canvases: canvases.map { ($0.title, $0.isOpen, $0.isRetained) },
                          previousTasks: previousTasks, tasks: tasks, recentPrompts: recentPrompts)
     }
@@ -49,7 +47,6 @@ final class ViewState: ObservableObject {
     @Published private(set) var working = false
     @Published private(set) var voiceOn = false
     @Published private(set) var voiceStarting = false
-    @Published private(set) var voiceBuffered = false
     @Published private(set) var microphoneEnabled = false
     @Published private(set) var voiceLevel = 0.0
     @Published private(set) var compact = false
@@ -68,7 +65,6 @@ final class ViewState: ObservableObject {
     func updateStatus(working: Bool, voiceOn: Bool, voiceStarting: Bool, suppressCommands: Bool) {
         if self.working != working { self.working = working }
         if self.voiceOn != voiceOn { self.voiceOn = voiceOn }
-        if !voiceStarting && voiceBuffered { voiceBuffered = false }
         if self.voiceStarting != voiceStarting { self.voiceStarting = voiceStarting }
         if self.suppressCommands != suppressCommands { self.suppressCommands = suppressCommands }
     }
@@ -110,23 +106,12 @@ final class ViewState: ObservableObject {
         if let previous { previousTasks = previous }
     }
 
-    func updateTotals(_ value: RealtimeSessionInfo.Totals?) {
-        if totals != value { totals = value }
-    }
-
     func save(_ continuation: RealtimeHistory.Continuation?) { savedSession = continuation }
     func setActivity(_ label: String?) { activityLabel = label }
     func setPreview(_ label: String?) { previewLabel = label }
     func setMicrophoneEnabled(_ enabled: Bool) {
         if microphoneEnabled != enabled { microphoneEnabled = enabled }
-        if !enabled {
-            if voiceBuffered { voiceBuffered = false }
-            setVoiceLevel(0)
-        }
-    }
-
-    func markVoiceBuffered() {
-        if voiceStarting { voiceBuffered = true }
+        if !enabled { setVoiceLevel(0) }
     }
 
     func setVoiceLevel(_ level: Double) {

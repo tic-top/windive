@@ -95,7 +95,6 @@ final class SkydiveRealtimePeer {
     private var channelOpen: Bool { tail?.ready == true }
     private var transportID: ObjectIdentifier? { tail.map(ObjectIdentifier.init) }
     private var expectedSessionID: String?
-    private var microphoneRequested = false
     private var progressSignal: AsyncStream<Void>.Continuation?
     private var createdSession: String? { didSet { progressSignal?.yield(()) } }
     private var verified = false { didSet { progressSignal?.yield(()) } }
@@ -106,7 +105,6 @@ final class SkydiveRealtimePeer {
     var voiceTiming: (@Sendable (String) -> Void)? {
         didSet { tail?.voiceTiming = voiceTiming }
     }
-    var onVoiceBuffered: (@MainActor @Sendable () -> Void)?
     var onClosed: (() -> Void)?
     private var onEvent: (([String: Any]) -> Void)?
     private var closing = false
@@ -146,13 +144,13 @@ final class SkydiveRealtimePeer {
 
     func deliverVoiceStart(_ handle: ([String: Any]) throws -> Void) throws {
         if let startupError { throw OpenSkydiveError.message(startupError) }
-        guard verified, microphoneRequested, tail?.hasMicrophoneSamples == true, let expectedSessionID,
+        guard verified, let expectedSessionID,
               let event = try backlog.takeCreation(expectedSessionID: expectedSessionID) else { return }
         try handle(event)
     }
 
     func connect(credentials: ChatGPTSession?, sendVideo: Bool = false, sendAudio: Bool = false,
-                 microphoneEnabled: Bool = true, bufferInput: Bool = false,
+                 microphoneEnabled: Bool = true,
                  syntheticDevice: SyntheticAudioDevice? = nil,
                  reasoning: Reasoning = .medium,
                  ink: Bool = true,
@@ -167,8 +165,6 @@ final class SkydiveRealtimePeer {
             guard sendVideo, syntheticDevice == nil, tail?.sendsAudio == sendAudio,
                   !verified, expectedSessionID == nil else { throw CancellationError() }
         }
-        microphoneRequested = microphoneEnabled
-        if bufferInput && microphoneEnabled { try tail?.bufferMicrophone(onBuffered: onVoiceBuffered) }
         try await wait(seconds: 8, description: "Windive RTC offer") { tail?.offer != nil }
         guard let sdp = tail?.offer else { throw CancellationError() }
         try Task.checkCancellation()
@@ -188,7 +184,7 @@ final class SkydiveRealtimePeer {
         try Task.checkCancellation()
         guard self.tail === tail, channelOpen else { throw CancellationError() }
         voiceTiming?("verified")
-        try tail.setMicrophoneEnabled(microphoneRequested)
+        try tail.setMicrophoneEnabled(microphoneEnabled)
         verified = true
         _ = RealtimeInspection.timestamp
         progress("Skydive 已连接 · DataChannel 0 · session.created 已验证")
@@ -215,27 +211,20 @@ final class SkydiveRealtimePeer {
         try helper.start(endpoint: signaling.endpoint, video: sendVideo, microphone: sendAudio, synthetic: syntheticDevice)
     }
 
-    func closeAndCollectTotals() async -> RealtimeSessionInfo.Totals? {
+    func closeAndWait() async {
         guard verified, !closing, channelOpen else {
             if !closing { close() }
-            return nil
+            return
         }
         closing = true
-        setMicrophoneEnabled(false)
+        try? setMicrophoneEnabled(false)
         onClosed = nil
-        var totals: RealtimeSessionInfo.Totals?
-        onEvent = { event in
-            totals = RealtimeSessionInfo.Totals(event["frame_token_totals"])
-            if CommandLine.arguments.contains("--latency-metrics") {
-                print("metric session.closed totals=\(totals != nil)")
-            }
-        }
+        onEvent = { _ in }
         defer { close() }
         do {
             try send(ApplicationCore.closeMessage())
             try await wait(seconds: 2, description: "SD 会话关闭确认") { !verified || !channelOpen }
-        } catch { return totals }
-        return totals
+        } catch {}
     }
 
     func close() {
@@ -258,14 +247,13 @@ final class SkydiveRealtimePeer {
 
     func microphoneLevel() async -> Double { tail?.microphoneLevel ?? 0 }
 
-    func setMicrophoneEnabled(_ enabled: Bool) {
-        microphoneRequested = enabled
-        guard !enabled || (verified && !closing) else { return }
-        do { try tail?.setMicrophoneEnabled(enabled) }
-        catch {
-            startupError = error.localizedDescription
-            onClosed?()
+    func setMicrophoneEnabled(_ enabled: Bool) throws {
+        if let replay {
+            replay.setMicrophoneEnabled(enabled)
+            return
         }
+        guard !enabled || (verified && !closing) else { return }
+        try tail?.setMicrophoneEnabled(enabled)
     }
 
     func prepareScreen(width: Int, height: Int, fps: Double) {
@@ -341,12 +329,6 @@ final class SkydiveRealtimePeer {
                 return
             }
             RealtimeInspection.observeCaptureMetrics(json)
-            if CommandLine.arguments.contains("--latency-metrics"),
-               let totals = json["frame_token_totals"] as? [String: Any] {
-                for field in ["input_tokens", "output_tokens"] {
-                    if let count = totals[field] as? Int { print("metric frame_token_totals.\(field) \(count)") }
-                }
-            }
             if let onEvent {
                 if handshake == .closed { verified = false }
                 else if closing { return }

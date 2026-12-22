@@ -260,13 +260,18 @@ public sealed class NativeCommands
                     await ExecuteAsync(entry, state, source.Token);
                 }
             }
-            catch (OperationCanceledException) when (source.IsCancellationRequested)
+            catch (OperationCanceledException)
             {
-                if (ReferenceEquals(active, entry))
+                if (source.IsCancellationRequested)
                 {
-                    active = null;
-                    InterruptedReceipt(entry, awaitingFrame, "user_input", false);
+                    if (ReferenceEquals(active, entry))
+                    {
+                        active = null;
+                        InterruptedReceipt(entry, awaitingFrame, "user_input", false);
+                    }
                 }
+                else if (!Stopped)
+                    Drain("unsupported", false);
             }
             catch
             {

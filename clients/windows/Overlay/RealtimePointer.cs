@@ -39,7 +39,7 @@ sealed partial class RealtimePointer : IDisposable
     internal interface IHost
     {
         bool DisplayCurrent { get; }
-        void CheckReady();
+        ApplicationCore.ControlKind? PhysicalInput();
         Point Position { get; }
         bool Dragging { get; }
         /// <summary>The core hold actions whose keys are held (`CommandCore.Settle`).</summary>
@@ -71,6 +71,7 @@ sealed partial class RealtimePointer : IDisposable
     public int CursorSpeed { get; init; } = Motion.Configured;
     internal Motion.Clock Clock { get; init; } = Motion.Clock.Live;
     internal Func<bool>? Permitted { get; init; }
+    internal Action<ApplicationCore.ControlKind>? UserInput { get; init; }
     /// <summary>Scroll carry and wheel settings for this session's scrolls.</summary>
     internal NativeCommands.Wheel Wheel { get; init; } = new();
 
@@ -275,7 +276,9 @@ sealed partial class RealtimePointer : IDisposable
     void CheckReady()
     {
         if (Permitted?.Invoke() == false) throw new OperationCanceledException("Control changed");
-        host.CheckReady();
+        if (host.PhysicalInput() is not { } kind) return;
+        UserInput?.Invoke(kind);
+        throw new OperationCanceledException("User is controlling the desktop");
     }
 
     void CheckPosition()
@@ -283,13 +286,19 @@ sealed partial class RealtimePointer : IDisposable
         if (!host.DisplayCurrent) throw new IOException("Display changed");
         if (host.Position == ExpectedPosition) return;
         borrowedFrom = null;
+        UserInput?.Invoke(ApplicationCore.ControlKind.Move);
         throw new OperationCanceledException("User moved the pointer");
     }
 
     void MoveSystem(Point target, bool handover = false)
     {
         if (target == ExpectedPosition) return;
-        host.Move(ExpectedPosition, target, handover);
+        try { host.Move(ExpectedPosition, target, handover); }
+        catch (OperationCanceledException)
+        {
+            CheckPosition();
+            throw;
+        }
         ExpectedPosition = target;
     }
 

@@ -45,7 +45,7 @@ enum UISnapshots {
         // it (the hover ×). The panel is transparent; a plain backdrop stands in for the desktop behind it.
         // C# `RunSnapshots` writes the same names.
         func composerPanel(hovering: Bool) -> NSView {
-            host(Composer(controller: controller, openSettings: {}, startVoice: {}, openLogo: {}, dismiss: { _ in }, hovering: hovering)
+            host(Composer(controller: controller, perform: { _ in }, hovering: hovering)
                 .background(LinearGradient(colors: [Color(white: 0.80), Color(white: 0.70)], startPoint: .top, endPoint: .bottom)),
                 size: NSSize(width: 509, height: 116))
         }

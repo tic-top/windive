@@ -8,7 +8,6 @@
      {"id": "stop", "kind": "shortcut", "title": "Stop Skydive", "value": "⇧⌘. or Esc twice", "effect": "none"},
      {"id": "reasoning", "kind": "choice", "title": "Reasoning for new sessions", "value": "medium", "effect": "nextSession",
       "options": [{"id": "low", "title": "Low"}, {"id": "medium", "title": "Medium"}, {"id": "high", "title": "High"}]},
-     {"id": "frameTelemetry", "kind": "toggle", "title": "Request frame token totals for new sessions", "value": false},
      {"id": "offerInk", "kind": "toggle", "title": "Offer freehand ink in new realtime sessions", "value": true,
       "help": "When off, the drawing tools advertised to the service are canvas creation and listing."},
      {"id": "multiDisplay", "kind": "toggle", "title": "Share all displays with Skydive for this app run", "value": false,
@@ -22,13 +21,13 @@
       "effect": "clearWhenOff"}]}},
   {"request": {"op": "settings", "platform": "macos", "args": ["OpenSkydive", "--latency-metrics", "--all-displays"]},
    "expect": {"ok": [{"id": "open"}, {"id": "stop"}, {"id": "reasoning"},
-     {"id": "frameTelemetry", "value": true}, {"id": "offerInk"}, {"id": "multiDisplay", "value": true}, {"id": "includeUI"},
+     {"id": "offerInk"}, {"id": "multiDisplay", "value": true}, {"id": "includeUI"},
      {"id": "compositeCursor"}, {"id": "rememberPrompts"}]}},
   {"request": {"op": "settings", "platform": "windows", "args": ["--realtime"]},
    "expect": {"ok": [
      {"id": "open", "kind": "shortcut", "title": "Open Skydive", "value": "Ctrl+Alt+Space", "effect": "none"},
      {"id": "stop", "kind": "shortcut", "title": "Stop Skydive", "value": "Ctrl+Shift+. or Esc twice"},
-     {"id": "reasoning", "value": "medium"}, {"id": "frameTelemetry", "value": false}, {"id": "offerInk", "value": true},
+     {"id": "reasoning", "value": "medium"}, {"id": "offerInk", "value": true},
      {"id": "multiDisplay", "value": false}, {"id": "includeUI", "value": false, "effect": "restartSession"},
      {"id": "compositeCursor", "value": false}, {"id": "rememberPrompts", "value": false}]}},
   {"request": {"op": "settings", "platform": "linux", "args": []}, "expect": {"error": "badRequest"}}

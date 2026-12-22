@@ -18,6 +18,8 @@ seconds, distances in points.
 - `highlightTargets`: `enabled`, `hovered`, `pressed`, `reduceMotion` give `to`
   and `duration`.
 - `highlightOpacities`: `from`, `to`, `duration`, `elapsed` give `opacity`.
+- `orbTurns`: `from`, `turning`, `elapsed` give `angle` in radians and `settled`.
+- `shimmers`: `time` gives `start` and `end`, in title widths, and `opacity`.
 
 On Apple platforms every double must match bit for bit. Elsewhere `exp`, `sin`,
 `cos` and `tanh` come from another libm, so a double may be off by

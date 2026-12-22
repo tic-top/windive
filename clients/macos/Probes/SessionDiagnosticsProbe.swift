@@ -59,7 +59,6 @@ extension SessionDiagnostics {
         let controller = SessionController(overlays: SessionOverlays(simulated: true), input: RealtimeInput(record: { _ in }))
         controller.diagnosticsSession = session
         controller.diagnosticsEndpoint = URL(string: "http://127.0.0.1:9/v1/reports")
-        controller.view.frameTelemetry = false
         defer { controller.disconnect() }
         try controller.dispatch("start", ["voice": false])
         controller.diagnostics.record("action", ["action": "input", "executeMs": 2.5, "text": "synthetic secret"])

@@ -8,6 +8,7 @@ final class SessionController {
     private let signaling: SkydiveRealtimeSignal
     private let overlays: SessionOverlays
     private let input: RealtimeInput
+    let voiceCues: VoiceCues
     private(set) lazy var runner = CommandRunner(session: self, input: input, overlays: overlays)
     private(set) var peer: SkydiveRealtimePeer? {
         didSet { view.setConnected(peer != nil) }
@@ -16,7 +17,6 @@ final class SessionController {
     private(set) var history: RealtimeHistory
     private(set) var drafts = RealtimeHistory.Drafts()
     private var activeRun: Task<Void, Never>?
-    private var lastSession: ObjectIdentifier?
     private var promptAccount: String?
     private(set) var diagnostics = SessionDiagnostics()
     private var diagnosticsSending = false
@@ -27,10 +27,11 @@ final class SessionController {
     var hasLiveSession: Bool { activeRun != nil || peer != nil || view.working || view.voiceOn || view.voiceStarting }
 
     init(overlays: SessionOverlays, signaling: SkydiveRealtimeSignal = .current,
-         input: RealtimeInput? = nil) {
+         input: RealtimeInput? = nil, voiceCues: VoiceCues? = nil) {
         self.overlays = overlays
         self.signaling = signaling
         self.input = input ?? RealtimeInput()
+        self.voiceCues = voiceCues ?? VoiceCues()
         history = RealtimeHistory(application: application)
         view.onTaskEdited = { [weak self] in self?.drafts.edited($0) }
         view.onForgetPrompts = { [weak self] in self?.clearPrompts() }
@@ -40,6 +41,9 @@ final class SessionController {
             expand()
         }
         overlays.bind(self.input) { [weak view] items in view?.setCanvases(items) }
+        self.voiceCues.failed = { [weak self] error in
+            self?.finish(error.localizedDescription, cause: .sessionError, failure: error)
+        }
     }
 
     static var requiresAccount: Bool { SkydiveRealtimeSignal.current.usesChatGPTSession }
@@ -199,7 +203,7 @@ final class SessionController {
 
     func toggleVoice() {
         if view.voiceOn || view.voiceStarting {
-            disconnect()
+            disconnect(.voiceDisconnect)
             expand()
         } else if activeRun == nil, !view.working, checkPermissions() {
             let prepared = takeVoice()
@@ -220,7 +224,7 @@ final class SessionController {
 
     func setMicrophoneEnabled(_ enabled: Bool) {
         view.setMicrophoneEnabled(enabled)
-        peer?.setMicrophoneEnabled(enabled)
+        voiceCues.setMicrophone(enabled, on: peer)
     }
 
     func stop() {
@@ -240,8 +244,8 @@ final class SessionController {
     }
 
     func bind(_ peer: SkydiveRealtimePeer) {
-        lastSession = ObjectIdentifier(peer)
         self.peer = peer
+        voiceCues.bind(peer)
     }
 
     private func beginRealtime(prompt: RealtimeHistory.Drafts.Ticket?, voice: Bool, prepared: SkydiveRealtimePeer? = nil) {
@@ -249,10 +253,6 @@ final class SessionController {
         do { try dispatch("start", ["voice": voice]) }
         catch { prepared?.close(); finish(error.localizedDescription); return }
         let peer = prepared ?? SkydiveRealtimePeer(signaling: signaling)
-        peer.onVoiceBuffered = { [weak self, weak peer] in
-            guard let self, let peer, self.peer === peer else { return }
-            self.view.markVoiceBuffered()
-        }
         if voice && CommandLine.arguments.contains("--latency-metrics") {
             let start = DispatchTime.now().uptimeNanoseconds
             peer.voiceTiming = { stage in
@@ -263,7 +263,6 @@ final class SessionController {
         let selected = view.canResume && view.resumeNext ? view.savedSession : nil
         let generation = drafts.generation
         view.resumeNext = false
-        view.updateTotals(nil)
         bind(peer)
         view.notice = nil
         if prompt != nil { view.acceptSubmission() }
@@ -302,7 +301,7 @@ final class SessionController {
                 try checkHistory()
                 let resume = try selected?.sessionFields(accountID: promptAccount, target: self.target) ?? [:]
                 try await peer.connect(credentials: credentials, sendVideo: true, sendAudio: voice,
-                                       microphoneEnabled: application.control.microphone != 0, bufferInput: voice,
+                                       microphoneEnabled: false,
                                        reasoning: view.reasoning, ink: view.offerInk, resume: resume) { _ in }
                 try Task.checkCancellation()
                 guard self.peer === peer, let sessionID = peer.sessionID else { return }
@@ -394,7 +393,7 @@ final class SessionController {
         diagnostics.record("stop", stop)
         lastExitKind = SessionDiagnostics.exitKind(source: cause.rawValue, reason: reason)
         let abnormal = diagnostics.outcome(message)
-        disconnect()
+        disconnect(cause)
         view.notice = abnormal ?? message
         view.canSendDiagnostics = abnormal != nil
         expand()
@@ -424,9 +423,9 @@ final class SessionController {
         }
     }
 
-    func disconnect() {
+    func disconnect(_ cause: StopCause? = nil) {
         discardVoice()
-        view.setMicrophoneEnabled(false)
+        setMicrophoneEnabled(false)
         if drafts.disconnect() { view.task = "" }
         runner.stopInput()
         activeRun?.cancel()
@@ -434,22 +433,13 @@ final class SessionController {
         runner.cancelRun()
         if let capture { Task { await capture.stop() } }
         capture = nil
-        if let peer, view.frameTelemetry, !view.voiceOn, !view.voiceStarting, peer.sessionID != nil {
-            let identity = ObjectIdentifier(peer)
-            Task { [weak self] in
-                guard let final = await peer.closeAndCollectTotals(),
-                      let self, self.lastSession == identity else { return }
-                self.view.updateTotals(final)
-            }
-        } else {
-            peer?.close()
-        }
+        peer?.close()
         peer = nil
         runner.startSession()
         preserveSession(exitKind: lastExitKind)
         history.close()
         history = RealtimeHistory(application: application)
-        _ = try? dispatch("disconnect")
+        _ = try? dispatch("disconnect", ["source": cause?.rawValue ?? NSNull()])
         view.updateTasks([], previous: view.savedSession?.tasks ?? [])
         runner.reset()
         view.setActivity(nil)

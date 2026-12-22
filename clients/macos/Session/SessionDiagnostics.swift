@@ -101,4 +101,6 @@ enum StopCause: String {
     case displayChanged = "DisplayChanged"
     case taskFinished = "TaskFinished"
     case stopButton = "StopButton"
+    case voiceDisconnect = "VoiceDisconnect"
+    case stopShortcut = "StopShortcut"
 }

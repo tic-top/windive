@@ -39,7 +39,7 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
 done
 rm -rf "$app/Contents/Frameworks" "$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
-install -m 644 Brand/SkydiveAppIcon.icns "$app/Contents/Resources/"
+install -m 644 Brand/{SkydiveAppIcon.icns,voice-start.wav,voice-end.wav} "$app/Contents/Resources/"
 install -m 644 LICENSE "$app/Contents/Resources/Windive-LICENSE.txt"
 install -m 644 "$rtc"/aarch64-apple-darwin/release/{TailRemote-AGPL-3.0.txt,TailRemote-ThirdParty.md} NOTICE "$app/Contents/Resources/"
 helper="$app/Contents/MacOS/windive-rtc"

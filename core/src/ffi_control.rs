@@ -43,13 +43,24 @@ extern "C" fn skydive_control_quiet(ms: f64) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn skydive_control_panel(intent: u32, setup_complete: bool, working: bool, voice_on: bool, expanded_visible: bool) -> u32 {
+pub extern "C" fn skydive_control_panel(
+    intent: u32,
+    setup_complete: bool,
+    working: bool,
+    voice_on: bool,
+    voice_starting: bool,
+    blocked: bool,
+    expanded_visible: bool,
+) -> u32 {
     match intent {
         1 if !setup_complete => 1,
         1 if working => 4,
         1 if expanded_visible && voice_on => 2,
         1 if expanded_visible => 3,
         1 | 2 => 1,
+        3 if !setup_complete || !expanded_visible => 0,
+        3 if working || voice_on => 2,
+        3 if !voice_starting && !blocked => 3,
         _ => 0,
     }
 }

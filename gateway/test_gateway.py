@@ -628,6 +628,29 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
         await stream.step(turn, "second")
         self.assertNotEqual(requests[0], requests[1])
 
+    async def test_unparsed_reply_waits_and_logs_the_reply(self):
+        replies = iter(["I will click the button now", "click 500 500"])
+
+        def post(url, json, allow_redirects):
+            if url.endswith("/open_session"):
+                return FakeResponse({"session_id": json["session_id"]})
+            if url.endswith("/generate"):
+                return FakeResponse({"text": next(replies)})
+            return FakeResponse({})
+
+        stream = sglang_session.SglangStreamSession(Mock(post=post), "windows", coord_mode="norm1000")
+        self.addAsyncCleanup(stream.close)
+        image = Image.new("RGB", (200, 100), "green")
+        turn = sglang_session.TurnInput(0, 0, 0, [], [], image=image, image_size=image.size, user_text="go")
+        with self.assertRaises(ValueError):
+            sglang_session.parse_model_reply("I will click the button now")
+        with self.assertLogs(level="WARNING") as logs:
+            action, _ = await stream.step(turn, "go")
+        self.assertEqual(action, {"type": "wait"})
+        self.assertIn("I will click the button now", logs.output[0])
+        action, _ = await stream.step(turn, "go")
+        self.assertEqual((action["type"], action["x"], action["y"]), ("click", 100, 50))
+
     def test_visual_blocks_and_reply_parsing(self):
         self.assertEqual(sglang_session.visual_blocks((1024, 664)), 672)
         self.assertEqual(sglang_session.visual_blocks((1280, 960)), 1200)

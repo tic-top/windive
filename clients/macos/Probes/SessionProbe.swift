@@ -50,12 +50,55 @@ enum SessionProbe {
         state.userInput(.keyUp, key: 12)
         guard application.control.record == 0, application.control.takeover == 0 else { throw failure }
         try probeModifiers(state)
-        guard ApplicationCore.panel(.logo, setupComplete: true, working: true, voiceOn: true, expandedVisible: false) == .show,
-              ApplicationCore.panel(.tray, setupComplete: true, working: true, voiceOn: true, expandedVisible: false) == .disconnectAndHide,
-              ApplicationCore.panel(.tray, setupComplete: true, working: false, voiceOn: true, expandedVisible: true) == .collapse,
-              ApplicationCore.panel(.tray, setupComplete: true, working: false, voiceOn: false, expandedVisible: true) == .hide
-        else { throw failure }
-        print("PASS control handoff, repeated key, release across focus, microphone and panel actions")
+        print("PASS control handoff, repeated key, release across focus and microphone")
+        try probePanel()
+    }
+
+    private struct PanelFixture: Decodable {
+        struct Rule: Decodable {
+            let intent, action: String
+            let when: [String: Bool]
+        }
+        let intents, actions: [String: UInt32]
+        let state: [String]
+        let rules: [Rule]
+    }
+
+    private static func probePanel() throws {
+        let file = CoreFixtures.root.appendingPathComponent("panel/panel.json")
+        let fixture = try JSONDecoder().decode(PanelFixture.self, from: Data(contentsOf: file))
+        guard Set(fixture.intents.values) == Set(ApplicationCore.PanelIntent.allCases.map(\.rawValue)) else {
+            throw OpenSkydiveError.message("panel.json does not cover every intent")
+        }
+        var reached = Set<UInt32>()
+        for (name, code) in fixture.intents {
+            guard let intent = ApplicationCore.PanelIntent(rawValue: code) else {
+                throw OpenSkydiveError.message("panel.json: unknown intent \(name)")
+            }
+            for bits in 0..<(1 << fixture.state.count) {
+                let state = Dictionary(uniqueKeysWithValues: fixture.state.enumerated().map { ($1, bits >> $0 & 1 == 1) })
+                let rules = fixture.rules.filter { rule in
+                    rule.intent == name && rule.when.allSatisfy { state[$0.key] == $0.value }
+                }
+                guard rules.count == 1, let expected = fixture.actions[rules[0].action],
+                      let setupComplete = state["setupComplete"], let working = state["working"],
+                      let voiceOn = state["voiceOn"], let voiceStarting = state["voiceStarting"],
+                      let blocked = state["blocked"], let expandedVisible = state["expandedVisible"] else {
+                    throw OpenSkydiveError.message("panel.json: \(rules.count) rules match \(name) \(state)")
+                }
+                let action = ApplicationCore.panel(intent, setupComplete: setupComplete, working: working, voiceOn: voiceOn,
+                                                   voiceStarting: voiceStarting, blocked: blocked,
+                                                   expandedVisible: expandedVisible)
+                guard action.rawValue == expected else {
+                    throw OpenSkydiveError.message("panel \(name) \(state): \(action), expected \(rules[0].action)")
+                }
+                reached.insert(action.rawValue)
+            }
+        }
+        guard reached == Set(fixture.actions.values) else {
+            throw OpenSkydiveError.message("panel.json does not reach every action")
+        }
+        print("PASS panel actions: \(fixture.intents.count << fixture.state.count) tray, logo and outside-click states")
     }
 
     private static func probeModifiers(_ state: SessionController) throws {
@@ -113,7 +156,6 @@ enum SessionProbe {
             record(event)
         }
         let state = SessionController(overlays: SessionOverlays(simulated: true, annotations: annotations), input: input)
-        state.view.frameTelemetry = false
         state.bind(peer)
         try state.dispatch("start", ["voice": false])
         let capture = state.attachCapture(to: peer, multiDisplay: false)
@@ -297,7 +339,7 @@ enum SessionProbe {
             if try completed(), !state.runner.isRunning {
                 print("PASS SessionController focus, resume, fresh frame, commands, paused_frames=0 admitted=\(capture.admittedFrames)")
                 await capture.stop()
-                _ = await peer.closeAndCollectTotals()
+                await peer.closeAndWait()
                 return
             }
             guard state.peer === peer else { throw OpenSkydiveError.message(state.view.notice ?? "测试会话提前结束。") }
@@ -331,21 +373,15 @@ enum SessionProbe {
         try state.handle(["type": "input.accepted", "delivery": "inference_transport", "client_event_id": "second"], expectedSessionID: "fixture")
         guard state.view.working else { throw failure }
         let previousCommands = state.runner.commands
-        try state.handle(["type": "session.closed", "reason": "client_closed",
-                          "frame_token_totals": ["input_tokens": 37, "output_tokens": 2]], expectedSessionID: "fixture")
-        guard !state.view.working, state.view.savedSession == nil, state.view.totals?.input == 37, state.view.totals?.output == 2,
+        try state.handle(["type": "session.closed", "reason": "client_closed"], expectedSessionID: "fixture")
+        guard !state.view.working, state.view.savedSession == nil,
               state.view.recentPrompts.isEmpty, state.view.tasks.isEmpty else { throw failure }
         try state.dispatch("start", ["voice": true])
-        guard state.view.voiceStarting, !state.view.voiceOn, !state.view.voiceBuffered else { throw failure }
-        state.view.markVoiceBuffered()
-        guard state.view.voiceBuffered else { throw failure }
-        state.view.setMicrophoneEnabled(false)
-        guard !state.view.voiceBuffered else { throw failure }
-        state.view.markVoiceBuffered()
+        guard state.view.voiceStarting, !state.view.voiceOn else { throw failure }
         try state.handle(["type": "session.created", "session": ["id": "voice"]], expectedSessionID: "voice")
         try? previousCommands.track("late")
         try state.handle(["type": "input.accepted", "delivery": "inference_transport", "client_event_id": "late"], expectedSessionID: "voice")
-        guard state.view.voiceOn, !state.view.voiceStarting, !state.view.voiceBuffered, !state.view.working else { throw failure }
+        guard state.view.voiceOn, !state.view.voiceStarting, !state.view.working else { throw failure }
         state.view.setVoiceLevel(0.5)
         guard state.view.voiceLevel == 0.5 else { throw OpenSkydiveError.message("语音启动后没有音量反馈。") }
         state.composerFocusChanged(true)
@@ -373,7 +409,7 @@ enum SessionProbe {
         guard !state.view.working, state.view.voiceOn else { throw failure }
         try state.runner.completeTask(hangup: true, interrupted: false)
         guard !state.view.voiceOn, !state.view.working, state.view.voiceLevel == 0 else { throw failure }
-        print("PASS SessionController prompt clearing, late receipts, close and token totals")
+        print("PASS SessionController prompt clearing, late receipts and close")
         print("PASS voice meter resets on mute and pause and reads fresh levels after resume")
         try state.dispatch("start", ["voice": true])
         try state.handle(["type": "session.created", "session": ["id": "retry"]], expectedSessionID: "retry")
@@ -399,7 +435,6 @@ enum SessionProbe {
             let session = SessionController(overlays: SessionOverlays(simulated: true), input: RealtimeInput(record: { _ in }))
             released = session
             let view = session.view
-            view.frameTelemetry = false
             var presentations = [Bool]()
             view.onPresentationChanged = { compact, focus in
                 if focus != compact { presentations.append(compact) }
@@ -429,7 +464,6 @@ enum SessionProbe {
         let state = SessionController(overlays: SessionOverlays(simulated: true), input: RealtimeInput(record: { _ in }))
         state.view.rememberPrompts = true
         state.bindAccount("replay")
-        state.view.frameTelemetry = false
         defer { state.disconnect() }
         func attach(_ id: String, selected: RealtimeHistory.Continuation? = nil) throws -> MacSessionReplay {
             let replay = MacSessionReplay()

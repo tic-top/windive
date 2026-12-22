@@ -63,7 +63,10 @@ int skydive_abi_check(void) {
         control.submit || skydive_control_permits(&control, control.revision, 11)) return 93;
     if (skydive_application_control(app, 2, 12, NULL, 0, &control) || control.submit) return 94;
     if (skydive_control_handback(true, true, true, 1, 1) || skydive_control_handback(true, true, true, 2, 0) != 4 ||
-        skydive_control_panel(1, true, true, true, true) != 4 || skydive_control_panel(2, true, true, true, true) != 1) return 95;
+        skydive_control_panel(1, true, true, true, false, false, true) != 4 ||
+        skydive_control_panel(2, true, true, true, false, false, true) != 1 ||
+        skydive_control_panel(3, true, false, false, false, false, true) != 3 ||
+        skydive_control_panel(3, true, false, false, false, true, true) != 0) return 95;
     skydive_application_free(app);
     if (!ok) return 81;
     /* Session info, offer and NACK (ffi_session.rs). */
@@ -265,6 +268,12 @@ int skydive_abi_check(void) {
         if (skydive_composer_highlight_opacity(highlight, 0.2) != 0.12) return 46;
         if (skydive_composer_highlight_target(false, true, true, false).to != 0.0) return 47;
         if (skydive_composer_fold_drop(1.0, 36.0, 54.0) != 9.0) return 48;
+        SkydiveComposerOrbTurn turn = skydive_composer_orb_turn(0.25, true, 0.0);
+        if (turn.settled || turn.angle != 0.25) return 90;
+        turn = skydive_composer_orb_turn(0.25, false, 2.0);
+        if (!turn.settled || turn.angle != 0.0) return 98;
+        SkydiveComposerShimmer shimmer = skydive_composer_shimmer(0.0);
+        if (shimmer.start != -0.8 || shimmer.end != 0.0 || shimmer.opacity != 0.42) return 99;
     }
     return 0;
 }

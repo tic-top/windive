@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use SkydiveCore::composer_motion::{Fold, Highlight};
 use SkydiveCore::ffi_composer_motion::{
     skydive_composer_fold, skydive_composer_fold_drop, skydive_composer_fold_spring, skydive_composer_fold_width,
-    skydive_composer_highlight_opacity, skydive_composer_highlight_target, skydive_composer_submit,
-    skydive_composer_submit_duration,
+    skydive_composer_highlight_opacity, skydive_composer_highlight_target, skydive_composer_orb_turn,
+    skydive_composer_shimmer, skydive_composer_submit, skydive_composer_submit_duration,
 };
 use serde_json::{Value, json};
 
@@ -84,6 +84,17 @@ fn opacity_row(from: f64, to: f64, duration: f64, elapsed: f64) -> Value {
            "opacity": hex(skydive_composer_highlight_opacity(Highlight { from, to, duration }, elapsed))})
 }
 
+fn turn_row(from: f64, turning: bool, elapsed: f64) -> Value {
+    let turn = skydive_composer_orb_turn(from, turning, elapsed);
+    json!({"from": hex(from), "turning": turning, "elapsed": hex(elapsed), "angle": hex(turn.angle),
+           "settled": turn.settled})
+}
+
+fn shimmer_row(time: f64) -> Value {
+    let shimmer = skydive_composer_shimmer(time);
+    json!({"time": hex(time), "start": hex(shimmer.start), "end": hex(shimmer.end), "opacity": hex(shimmer.opacity)})
+}
+
 fn steps(count: u32, unit: f64) -> impl Iterator<Item = f64> {
     (0..=count).map(move |index| f64::from(index) * unit)
 }
@@ -107,6 +118,11 @@ fn generate() -> Value {
             steps(16, 1.0 / 64.0).map(move |elapsed| opacity_row(from, to, duration, elapsed))
         })
         .collect();
+    let turns: Vec<_> = [(0.0, true), (2.0, true), (0.0, false), (0.5, false), (0.55, false), (1.1, false), (6.0, false)]
+        .into_iter()
+        .flat_map(|(from, turning)| steps(12, 0.125).map(move |elapsed| turn_row(from, turning, elapsed)))
+        .collect();
+    let shimmers: Vec<_> = steps(32, 0.125).chain([54_321.0, 787_654_321.5]).map(shimmer_row).collect();
     json!({
         "submitDuration": hex(skydive_composer_submit_duration()),
         "submit": submit,
@@ -116,6 +132,8 @@ fn generate() -> Value {
         "drops": drops,
         "highlightTargets": targets,
         "highlightOpacities": opacities,
+        "orbTurns": turns,
+        "shimmers": shimmers,
     })
 }
 
@@ -130,6 +148,8 @@ fn replay(row: &Value, section: &str) -> Value {
         "drops" => drop_row(double("progress"), double("diameter"), double("orb")),
         "highlightTargets" => target_row(["enabled", "hovered", "pressed", "reduceMotion"].map(flag)),
         "highlightOpacities" => opacity_row(double("from"), double("to"), double("duration"), double("elapsed")),
+        "orbTurns" => turn_row(double("from"), flag("turning"), double("elapsed")),
+        "shimmers" => shimmer_row(double("time")),
         _ => panic!("unknown section {section}"),
     }
 }
@@ -149,7 +169,7 @@ fn replays_through_the_c_abi() {
             rows += 1;
         }
     }
-    assert!(rows > 350, "{rows}");
+    assert!(rows > 480, "{rows}");
 }
 
 #[test]

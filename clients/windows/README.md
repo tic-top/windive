@@ -96,7 +96,7 @@ dotnet run --project tests/NativeSession -- --rtc-loopback clients/windows/bin/n
 
 - `--stats` 通过两个本机 WebRTC 对端收发 1600×1000 合成动态图。预热 2 秒后计 8 秒，`--steady` 改为预热 10 秒后计 20 秒。`receiveFps` 统计重组的 H.264 帧，不含解码。`payloadKbps` 不含网络协议开销。
 - 无 `--stats` 的回环通过 FFmpeg 解码绿蓝目标，从收到的视频提取 STIME，回送对应帧的命令，验证四条动作回执。设置 `SKYDIVE_FFMPEG` 为可信 `ffmpeg.exe` 的绝对路径，或将它放在 PATH。正常实时会话不启动 FFmpeg。
-- `--windows-probe` 使用本进程窗口验证排除标志、预览、透明标注和画布关闭重开。`--input-probe` 使用模拟输入。这两项均不调用真实屏幕捕获或麦克风。
+- `--windows-probe` 使用本进程窗口验证排除标志、预览、透明标注和画布关闭重开，并按 [`controls/composer.json`](../../core/tests/fixtures/controls/README.md) 对浮条的真实控件回放悬停、按下、移出、松开和输入。`--input-probe` 使用模拟输入。这两项均不调用真实屏幕捕获或麦克风。
 - `--ui-snapshots <目录> [--dpi-unaware]` 用假数据把本进程自己的窗口（各步引导、控制窗各状态、右键菜单、设置、确认面板）画到 PNG：窗口放在屏幕外，用 `PrintWindow` 只打印自己的 HWND，不读桌面、不联网、不开麦克风、不注册热键、不写设置。`--dpi-unaware` 按 96 DPI 排版，相当于 100% 缩放。macOS 的 `--ui-snapshots <目录>` 输出同名文件，对照图在 `docs/ui-snapshots/`。
 - 和 Mac 一样，默认信令地址是 `https://chatgpt.com/realtime/sd`。两端首次引导都检查 ChatGPT 账号，选择 **Open desktop app** 登录后点 **Check again**。开始会话时再次调用内置助手 `codex app-server`，不读凭据文件。发往官方端点的 offer 和 User-Agent 使用 Mac 平台标识。
 - Windows 查找当前用户安装的 Codex 或 ChatGPT 桌面应用，仅接受包族匹配、Store 签名且状态正常的 MSIX 包。助手应在包内 `app\resources\codex.exe` 或 `app\resources\codex-cli\bin\codex.exe`。`CODEX_CLI_PATH` 只能指定其中一个可信候选的完整路径。系统 PATH、独立 CLI、npm 启动脚本及旧的 `SKYDIVE_CODEX` 不参与查找。`OpenSkydive.exe --login-helper-probe` 只检查定位，不启动助手或读取登录信息。

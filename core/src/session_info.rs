@@ -1,11 +1,6 @@
 //! Session-level server events and the connection offer, shared by both
 //! clients.
 //!
-//! [`SessionInfo`] follows `session.created`, `tool.call`,
-//! `computer.label.updated`, `telemetry.frame` and `session.closed`: it keeps
-//! the activity label, the window index and the token totals, and answers
-//! undeclared tool calls. [`offer`] builds the `POST /realtime/sd` body.
-//!
 //! Behaviour follows the original where documented
 //! and the Swift client otherwise; see SESSION-DIVERGENCES.md.
 
@@ -18,12 +13,6 @@ use crate::history::json::{base64url_decode, identifier, string};
 pub const LABEL_LIMIT: usize = 120;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Totals {
-    pub input: u64,
-    pub output: u64,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     InvalidIdentifier,
 }
@@ -33,27 +22,6 @@ impl Failure {
         match self {
             Self::InvalidIdentifier => "invalidIdentifier",
         }
-    }
-}
-
-/// A token count: a JSON integer ≥ 0 (no booleans, no floats).
-fn count(value: Option<&Value>) -> Option<u64> {
-    match value {
-        Some(Value::Number(number)) if !number.is_f64() => number.as_u64(),
-        _ => None,
-    }
-}
-
-impl Totals {
-    /// `frame_token_totals`: an object with integer `input_tokens` and
-    /// `output_tokens`.
-    pub fn parse(value: Option<&Value>) -> Option<Self> {
-        let fields = value?.as_object()?;
-        Some(Self { input: count(fields.get("input_tokens"))?, output: count(fields.get("output_tokens"))? })
-    }
-
-    pub fn to_json(self) -> Value {
-        json!({"input": self.input, "output": self.output})
     }
 }
 
@@ -69,24 +37,10 @@ fn exact_i64(value: Option<&Value>) -> Option<i64> {
         .then_some(float as i64)
 }
 
-fn exact_u64(value: Option<&Value>) -> Option<u64> {
-    let Some(Value::Number(number)) = value else { return None };
-    if let Some(value) = number.as_u64() {
-        return Some(value);
-    }
-    if number.is_i64() {
-        return None;
-    }
-    let float = number.as_f64()?;
-    (float.fract() == 0.0 && (0.0..18_446_744_073_709_551_616.0).contains(&float)).then_some(float as u64)
-}
-
 #[derive(Debug, Default)]
 pub struct SessionInfo {
     last_label_id: Option<String>,
-    frame: Option<u64>,
     window_index: Option<i64>,
-    totals: Option<Totals>,
     label: Option<String>,
 }
 
@@ -103,15 +57,10 @@ impl SessionInfo {
         self.window_index
     }
 
-    pub fn totals(&self) -> Option<Totals> {
-        self.totals
-    }
-
     pub fn state(&self) -> Value {
         json!({
             "label": self.label,
             "windowIndex": self.window_index,
-            "totals": self.totals.map(Totals::to_json),
         })
     }
 
@@ -146,22 +95,6 @@ impl SessionInfo {
                     }
                     self.last_label_id = Some(id);
                     self.label = (!trimmed.is_empty()).then(|| trimmed.graphemes(true).take(LABEL_LIMIT).collect());
-                }
-            }
-            Some("telemetry.frame") => {
-                let Some(index) = exact_u64(event.get("frame_id")) else { return Ok(None) };
-                if self.frame.is_some_and(|frame| index <= frame) || !event.get("metrics").is_some_and(Value::is_object)
-                {
-                    return Ok(None);
-                }
-                self.frame = Some(index);
-                if let Some(totals) = Totals::parse(event.get("frame_token_totals")) {
-                    self.totals = Some(totals);
-                }
-            }
-            Some("session.closed") => {
-                if let Some(totals) = Totals::parse(event.get("frame_token_totals")) {
-                    self.totals = Some(totals);
                 }
             }
             _ => {}
@@ -309,20 +242,6 @@ mod tests {
         state.observe(&event(json!({"type": "computer.label.updated", "label_id": "old", "title": ""}))).unwrap();
         state.observe(&event(json!({"type": "computer.label.updated", "label_id": "now"}))).unwrap();
         assert_eq!((state.window_index(), state.label()), (Some(4), Some("Test")));
-        for index in [12, 11] {
-            state
-                .observe(&event(json!({"type": "telemetry.frame", "frame_id": index, "metrics": {},
-                    "frame_token_totals": {"input_tokens": index, "output_tokens": 1}})))
-                .unwrap();
-        }
-        assert_eq!(state.totals(), Some(Totals { input: 12, output: 1 }));
-        assert_eq!(Totals::parse(Some(&json!({"input_tokens": true, "output_tokens": 0}))), None);
-        state
-            .observe(&event(
-                json!({"type": "session.closed", "frame_token_totals": {"input_tokens": 14, "output_tokens": 2}}),
-            ))
-            .unwrap();
-        assert_eq!(state.totals(), Some(Totals { input: 14, output: 2 }));
     }
 
     #[test]
@@ -356,10 +275,6 @@ mod tests {
         assert_eq!(exact_i64(Some(&json!(2.0))), Some(2));
         assert_eq!(exact_i64(Some(&json!(2.5))), None);
         assert_eq!(exact_i64(Some(&json!(true))), None);
-        assert_eq!(exact_u64(Some(&json!(-1))), None);
-        assert_eq!(exact_u64(Some(&json!(7.0))), Some(7));
-        assert_eq!(count(Some(&json!(7.0))), None);
-        assert_eq!(count(Some(&json!(u64::MAX))), Some(u64::MAX));
     }
 
     fn options(platform: Platform) -> OfferOptions {

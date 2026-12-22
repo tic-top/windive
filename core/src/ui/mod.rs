@@ -19,7 +19,6 @@
 //! | `settings` | no | `platform`, `args` [string] | rows `{id, kind, title, help?, value, options?, effect}` |
 //! | `composer` | no | `voiceCoach`, `voiceStarting`, `voiceOn`, `working`, `suppressCommands`, `hasInput` (bools), `activityLabel`?, `previewLabel`? | controls and labels, see [`composer::view`] |
 //! | `escape` | no | `at` (seconds, host clock), `previous`? (the last reply's `previous`) | `{stop, previous}`: the second Esc within [`ESCAPE_WINDOW`] stops |
-//! | `menu` | no | `connected`, `rememberPrompts`, `resumeNext` (bools), `saved`? {`canResumeRemotely`, `hasTaskNotes`, `historyItemCount`}, `totals`? {`input`, `output`}, `canvases` [{`title`, `open`, `retained`}], `previousTasks`, `tasks` [{`title`, `state`}], `recentPrompts` [string] | `{canResume, items}` |
 //! | `open` | yes | `platform`, `step`? (saved), `requiresAccount`? (default true) | setup view |
 //! | `facts` | yes | `capture`, `control`, `checkingAccount`, `microphoneDenied` | setup view |
 //! | `event` | yes | `name` (see [`setup::Event`]) | setup view; `changed` beside `ok` |
@@ -156,7 +155,6 @@ fn composer_op(request: &Value) -> Result<Value, Error> {
     Ok(composer::view(&composer::State {
         voice_coach: flag(request, "voiceCoach")?,
         voice_starting: flag(request, "voiceStarting")?,
-        voice_buffered: flag(request, "voiceBuffered")?,
         voice_on: flag(request, "voiceOn")?,
         working: flag(request, "working")?,
         suppress_commands: flag(request, "suppressCommands")?,
@@ -188,10 +186,6 @@ fn menu_op(request: &Value) -> Result<Value, Error> {
                 .map_err(|_| bad("exitKind must be appQuit or unexpectedExit"))?,
         }),
     };
-    let totals = match request.get("totals") {
-        None | Some(Value::Null) => None,
-        Some(totals) => Some((number(totals, "input")?, number(totals, "output")?)),
-    };
     let canvases = list(request, "canvases")?
         .iter()
         .map(|canvas| {
@@ -211,7 +205,6 @@ fn menu_op(request: &Value) -> Result<Value, Error> {
         remember_prompts: flag(request, "rememberPrompts")?,
         saved,
         resume_next: flag(request, "resumeNext")?,
-        totals,
         canvases,
         previous_tasks: tasks("previousTasks")?,
         tasks: tasks("tasks")?,

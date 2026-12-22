@@ -4,8 +4,7 @@
  "steps": [
   {"request": {"op": "text", "id": "status.open"}, "expect": {"ok": "Open Skydive"}},
   {"request": {"op": "text", "id": "status.quit"}, "expect": {"ok": "Quit OpenSkydive"}},
-  {"request": {"op": "text", "id": "menu.frameTokens", "args": {"input": 5, "output": 6}}, "expect": {"ok": "Frame tokens · 5 in · 6 out"}},
-  {"request": {"op": "text", "id": "menu.frameTokens", "args": {"input": 5}}, "expect": {"ok": "Frame tokens · 5 in · {output} out"}},
+  {"request": {"op": "text", "id": "windows.display", "args": {"number": 2}}, "expect": {"ok": "Display 2 · {width}×{height}"}},
   {"request": {"op": "text", "id": "windows.display.primary", "args": {"number": 1, "width": 2560, "height": 1600}},
    "expect": {"ok": "Display 1 · 2560×1600 · Primary"}},
   {"request": {"op": "text", "id": "windows.consent", "args": {"host": "gateway.example"}}, "expect": {"ok": "gateway.example will see and control the selected screen."}},

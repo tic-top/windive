@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -9,6 +9,7 @@ import test from 'node:test'
 
 test('Windows development builds reuse only successful, intact outputs', async context => {
   const root = mkdtempSync(join(tmpdir(), 'skydive build '))
+  const project = readFileSync(new URL('../clients/windows/OpenSkydive.csproj', import.meta.url), 'utf8')
   const original = process.cwd()
   const argv = process.argv
   const external = process.env.WINDIVE_RTC_EXTERNAL_BUILD
@@ -29,13 +30,16 @@ test('Windows development builds reuse only successful, intact outputs', async c
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, text)
   }
-  const licenses = ['../../LICENSE', '../../NOTICE', 'third_party/tailremote/LICENSE']
-  for (const file of [...licenses, '../../core/Cargo.toml', '../../core/Cargo.lock', '../../core/build.rs',
-    '../../core/src/lib.rs', '../../core/include/SkydiveCore.h', '../../Brand/SkydiveAppIcon.ico',
-    '../../updates/windows-public.pem', 'OpenSkydive.csproj', 'BuildNative.cmd', 'BuildDev.mjs', 'UI/App.cs',
+  const shared = ['../../Brand/SkydiveAppIcon.ico', '../../updates/windows-public.pem', '../../LICENSE', '../../NOTICE',
+    '../../Brand/voice-start.wav', '../../Brand/voice-end.wav', '../../core/tests/fixtures/controls/composer.json']
+  for (const path of shared) assert.ok(project.includes(path), path)
+  for (const file of [...shared, 'third_party/tailremote/LICENSE', '../../core/Cargo.toml', '../../core/Cargo.lock', '../../core/build.rs',
+    '../../core/src/lib.rs', '../../core/include/SkydiveCore.h',
+    'BuildNative.cmd', 'BuildDev.mjs', 'UI/App.cs',
     'BuildRtc.cmd', 'BuildTarget.cmd', '../tailrtc/src/peer.rs', '../tailrtc/Cargo.toml', '../tailrtc/Cargo.lock',
     '../tailrtc/build.rs', '../tailrtc/build.mjs', '../tailrtc/packetizer.c',
     'Capture/GpuVideo.cpp', 'Probes/GpuProbe.cpp', 'Gpu.mak']) write(file)
+  write('OpenSkydive.csproj', project)
 
   let calls = []
   let fail = false
@@ -87,12 +91,10 @@ test('Windows development builds reuse only successful, intact outputs', async c
   assert.deepEqual(await build(), [])
   assert.deepEqual(await build(true, 'win-arm64'), ['core', 'VideoObjects', 'publish', 'rtc', 'NativeVideo'])
   await assert.rejects(build(true, 'win-x86'), /Expected win-x64 or win-arm64/)
-  for (const path of licenses) {
-    write(path, 'updated terms')
-    assert.deepEqual(await build(), ['publish'])
+  for (const path of [...shared, 'third_party/tailremote/LICENSE']) {
+    write(path, 'updated')
+    assert.deepEqual(await build(), ['publish'], path)
   }
-  write('../../updates/windows-public.pem', 'rotated')
-  assert.deepEqual(await build(), ['publish'])
   write('UI/App.cs', 'changed')
   assert.deepEqual(await build(), ['publish'])
   write('UI/New.cs')

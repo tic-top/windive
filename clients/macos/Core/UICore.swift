@@ -37,7 +37,7 @@ enum UICore {
     // MARK: Settings
 
     enum SettingID: String {
-        case open, stop, reasoning, frameTelemetry, offerInk, multiDisplay, includeUI, compositeCursor, rememberPrompts
+        case open, stop, reasoning, offerInk, multiDisplay, includeUI, compositeCursor, rememberPrompts
     }
 
     struct Setting: Identifiable {
@@ -89,6 +89,7 @@ enum UICore {
         let dismiss: Dismiss?
         let compactLabel: String
         let compactLeading: Bool
+        let compactActive: Bool
         let compactWide: Bool
         let compactStop: Bool
         let compactResume: Bool
@@ -97,8 +98,8 @@ enum UICore {
     }
 
     static func composer(voiceCoach: Bool, voiceStarting: Bool, voiceOn: Bool, working: Bool, suppressCommands: Bool,
-                         hasInput: Bool, activityLabel: String?, previewLabel: String?, voiceBuffered: Bool = false) -> ComposerView {
-        let view = call(nil, ["op": "composer", "voiceCoach": voiceCoach, "voiceBuffered": voiceBuffered, "voiceStarting": voiceStarting, "voiceOn": voiceOn,
+                         hasInput: Bool, activityLabel: String?, previewLabel: String?) -> ComposerView {
+        let view = call(nil, ["op": "composer", "voiceCoach": voiceCoach, "voiceStarting": voiceStarting, "voiceOn": voiceOn,
                               "working": working, "suppressCommands": suppressCommands, "hasInput": hasInput,
                               "activityLabel": activityLabel ?? NSNull(), "previewLabel": previewLabel ?? NSNull()])["ok"]
             as? [String: Any] ?? [:]
@@ -111,6 +112,7 @@ enum UICore {
                             dismiss: (view["dismiss"] as? String).flatMap(Dismiss.init(rawValue:)),
                             compactLabel: compact["label"] as? String ?? "",
                             compactLeading: compact["leading"] as? Bool ?? false,
+                            compactActive: compact["active"] as? Bool ?? false,
                             compactWide: compact["wide"] as? Bool ?? false,
                             compactStop: compact["stop"] as? Bool ?? false,
                             compactResume: compact["resumeVoice"] as? Bool ?? false)
@@ -158,7 +160,6 @@ enum UICore {
         var rememberPrompts = false
         var resumeNext = false
         var saved: RealtimeHistory.Continuation?
-        var totals: (input: Int, output: Int)?
         var canvases: [(title: String, open: Bool, retained: Bool)] = []
         var previousTasks: [RealtimeHistory.TaskSummary] = []
         var tasks: [RealtimeHistory.TaskSummary] = []
@@ -181,7 +182,6 @@ enum UICore {
             if let kind = saved.exitKind { savedFields["exitKind"] = kind }
             request["saved"] = savedFields
         }
-        if let totals = input.totals { request["totals"] = ["input": totals.input, "output": totals.output] }
         let reply = call(nil, request)["ok"] as? [String: Any] ?? [:]
         let items = (reply["items"] as? [[String: Any]] ?? []).compactMap { item -> MenuItem? in
             let title = item["title"] as? String ?? ""

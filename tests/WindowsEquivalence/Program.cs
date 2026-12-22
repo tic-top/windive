@@ -57,7 +57,7 @@ static class Probe
         }
 
         public bool DisplayCurrent => true;
-        public void CheckReady() { }
+        public ApplicationCore.ControlKind? PhysicalInput() => null;
         public Point Position { get; private set; }
         public bool Dragging => Held.Dragging;
         JsonArray RealtimePointer.IHost.Held => Held.Held;

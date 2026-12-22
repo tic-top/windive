@@ -65,7 +65,6 @@ final class TailRtcPeer {
     private var microphoneWatch: Task<Void, Never>?
     private var nextStamp: UInt64 = 0
     var microphoneLevel: Double { recording?.level ?? 0 }
-    var hasMicrophoneSamples: Bool { recording?.hasSamples == true }
     private var requestKey = true
     private(set) var offer: String?
     private(set) var ready = false
@@ -164,12 +163,6 @@ final class TailRtcPeer {
         try writer.send(["type": "answer", "sdp": sdp])
     }
 
-    func bufferMicrophone(onBuffered: (@MainActor @Sendable () -> Void)?) throws {
-        guard sendsAudio, recording == nil, let writer else { throw CancellationError() }
-        writer.beginAudio(onBuffered)
-        try startInput(writer)
-    }
-
     func setMicrophoneEnabled(_ enabled: Bool) throws {
         guard sendsAudio else { return }
         if !enabled {
@@ -177,18 +170,10 @@ final class TailRtcPeer {
             microphoneWatch = nil
             if let recording { nextStamp = recording.stop() }
             recording = nil
-            writer?.finishAudio(nil)
             return
         }
         guard ready, let writer else { throw CancellationError() }
-        if let recording {
-            writer.finishAudio(recording)
-            return
-        }
-        try startInput(writer)
-    }
-
-    private func startInput(_ writer: TailRtcWriter) throws {
+        guard recording == nil else { return }
         let source = TailRtcInput(after: nextStamp) { source, data, stamp in
             writer.pushPCM(source, data: data, timestamp: stamp)
         }
@@ -262,8 +247,6 @@ private final class TailRtcWriter: @unchecked Sendable {
     private let failure: @MainActor @Sendable () -> Void
     private let encoder = ExternalScreenEncoder()
     private var failed = false
-    private var buffering = false
-    private var startup: [(Data, UInt32)] = []
 
     private var voiceTiming: (@Sendable (String) -> Void)?
 
@@ -306,31 +289,6 @@ private final class TailRtcWriter: @unchecked Sendable {
         }
     }
 
-    private var onBuffered: (@MainActor @Sendable () -> Void)?
-
-    func beginAudio(_ notify: (@MainActor @Sendable () -> Void)?) {
-        queue.async { [self] in
-            buffering = true
-            onBuffered = notify
-        }
-    }
-
-    func finishAudio(_ source: TailRtcInput?) {
-        queue.async { [self, weak source] in
-            guard buffering else { return }
-            buffering = false
-            onBuffered = nil
-            defer { startup.removeAll() }
-            for (data, stamp) in startup {
-                guard source?.running == true else { return }
-                if !write(type: 2, timestamp: UInt64(stamp), data: data) {
-                    DispatchQueue.main.async(execute: failure)
-                    return
-                }
-            }
-        }
-    }
-
     func pushPCM(_ source: TailRtcInput, data: Data, timestamp: UInt32) {
         guard audio.wait(timeout: .now()) == .success else { return }
         queue.async { [self, weak source] in
@@ -339,18 +297,6 @@ private final class TailRtcWriter: @unchecked Sendable {
             if firstSample {
                 firstSample = false
                 voiceTiming?("sample")
-            }
-            if buffering {
-                if startup.count == 5 * 48_000 / 960 { startup.removeFirst() }
-                startup.append((data, timestamp))
-                if let notify = onBuffered {
-                    onBuffered = nil
-                    DispatchQueue.main.async { [weak source] in
-                        guard source?.running == true else { return }
-                        notify()
-                    }
-                }
-                return
             }
             if !write(type: 2, timestamp: UInt64(timestamp), data: data) {
                 DispatchQueue.main.async(execute: failure)

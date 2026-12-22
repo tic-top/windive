@@ -101,7 +101,6 @@ pub const COPY: &[(&str, &str)] = &[
     ("menu.resumeUnexpected", "Last session ended unexpectedly · resume only if you choose"),
     ("menu.resumeShares", "Resuming can share {count} session history items"),
     ("menu.noRecentTasks", "No recent tasks to review"),
-    ("menu.frameTokens", "Frame tokens · {input} in · {output} out"),
     ("menu.canvases", "Canvases"),
     ("menu.canvas.retained", "{title} · In memory"),
     ("menu.canvas.front", "Bring to Front"),
@@ -125,7 +124,6 @@ pub const COPY: &[(&str, &str)] = &[
     ("settings.reasoning.low", "Low"),
     ("settings.reasoning.medium", "Medium"),
     ("settings.reasoning.high", "High"),
-    ("settings.frameTelemetry", "Request frame token totals for new sessions"),
     ("settings.offerInk", "Offer freehand ink in new realtime sessions"),
     (
         "settings.offerInk.help",
@@ -301,8 +299,8 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), COPY.len());
         assert_eq!(
-            text("menu.frameTokens", &[("input", json!(12)), ("output", json!(3))]),
-            "Frame tokens · 12 in · 3 out"
+            text("windows.display", &[("number", json!(2)), ("width", json!(1920)), ("height", json!(1080))]),
+            "Display 2 · 1920×1080"
         );
         assert_eq!(text("setup.microphone.heading", &[]), "Click {mic} to use Skydive with voice");
         assert_eq!(prefix("e\u{301}abc", 2), "e\u{301}a");

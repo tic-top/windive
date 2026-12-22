@@ -9,6 +9,8 @@
     <Compile Include="../../clients/windows/UI/VoiceMeter.cs" />
     <Compile Include="../../clients/windows/UI/ComposerAnimation.cs" />
     <Compile Include="../../clients/windows/Core/ComposerMotion.cs" />
+    <Compile Include="../../clients/windows/Session/VoiceCues.cs" />
+    <Compile Include="../../clients/windows/Transport/IRealtimePeer.cs" />
   </ItemGroup>
   <Import Project="../SessionCore.targets" />
 </Project>

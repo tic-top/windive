@@ -30,6 +30,17 @@ static class ComposerMotion
     [StructLayout(LayoutKind.Sequential)]
     internal record struct Highlight(double From, double To, double Duration);
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct OrbTurn
+    {
+        public double Angle;
+        byte settled;
+        public readonly bool Settled => settled != 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal record struct Shimmer(double Start, double End, double Opacity);
+
     internal static readonly double SubmitDuration = skydive_composer_submit_duration();
 
     internal static SubmitMotion Submit(double elapsed) => skydive_composer_submit(elapsed);
@@ -49,6 +60,11 @@ static class ComposerMotion
 
     internal static double HighlightOpacity(Highlight highlight, double elapsed) =>
         skydive_composer_highlight_opacity(highlight, elapsed);
+
+    internal static OrbTurn TurnOrb(double from, bool turning, double elapsed) =>
+        skydive_composer_orb_turn(from, turning, elapsed);
+
+    internal static Shimmer ShimmerAt(double time) => skydive_composer_shimmer(time);
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
@@ -83,4 +99,12 @@ static class ComposerMotion
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
     static extern double skydive_composer_highlight_opacity(Highlight highlight, double elapsed);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
+    static extern OrbTurn skydive_composer_orb_turn(double from, [MarshalAs(UnmanagedType.U1)] bool turning, double elapsed);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
+    static extern Shimmer skydive_composer_shimmer(double time);
 }

@@ -47,7 +47,7 @@ struct MacPhysicalInput {
 @main
 @MainActor
 final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
-    private let controller = SessionController(overlays: SessionOverlays())
+    private let controller = SessionController(overlays: SessionOverlays(), voiceCues: .systemSounds())
     private var state: ViewState { controller.view }
     private let setup = SetupState()
     private var window: ComposerPanel?
@@ -86,11 +86,7 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
         panel.level = .floating
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        let composer = Composer(controller: controller,
-                                openSettings: { [weak self] in self?.showSettings() },
-                                startVoice: { [weak self] in self?.activateMicrophone() },
-                                openLogo: { [weak self] in self?.panelIntent(.logo) },
-                                dismiss: { [weak self] action in self?.dismissComposer(action) })
+        let composer = Composer(controller: controller, perform: { [weak self] action in self?.perform(action) })
         panel.contentView = NSHostingView(rootView: composer)
         window = panel
         state.onPresentationChanged = { [weak self] compact, focus in
@@ -239,7 +235,10 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
 
     private func panelIntent(_ intent: ApplicationCore.PanelIntent) {
         switch ApplicationCore.panel(intent, setupComplete: setup.step == .complete, working: state.working,
-                                     voiceOn: state.voiceOn, expandedVisible: window?.isVisible == true && !state.compact) {
+                                     voiceOn: state.voiceOn, voiceStarting: state.voiceStarting,
+                                     blocked: state.needsPermissions || state.notice != nil,
+                                     expandedVisible: window?.isVisible == true && !state.compact) {
+        case .none: break
         case .show: showPanel()
         case .collapse: controller.setCompact(true)
         case .hide:
@@ -267,19 +266,26 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
     @objc private func terminate() { NSApp.terminate(nil) }
 
     private func stopAndHide() {
-        controller.disconnect()
+        controller.disconnect(.stopShortcut)
         window?.orderOut(nil)
         previousApp?.activate(options: [])
     }
 
     private func outsideClick() {
-        guard setup.step == .complete, let window, window.isVisible, !state.compact,
-              !window.frame.contains(NSEvent.mouseLocation) else { return }
-        if state.voiceOn || state.working {
-            controller.setCompact(true)
-        } else if !state.voiceStarting, !state.needsPermissions, state.notice == nil {
-            controller.discardVoice()
-            window.orderOut(nil)
+        guard let window, !window.frame.contains(NSEvent.mouseLocation) else { return }
+        panelIntent(.outside)
+    }
+
+    private func perform(_ action: ComposerAction) {
+        switch action {
+        case .submit: controller.submit()
+        case .endVoice: controller.toggleVoice()
+        case .resumeVoice: controller.resumeVoice()
+        case .stop: controller.stop()
+        case .speak: activateMicrophone()
+        case .openLogo: panelIntent(.logo)
+        case .openSettings: showSettings()
+        case .dismiss(let action): dismissComposer(action)
         }
     }
 

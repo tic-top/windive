@@ -121,11 +121,11 @@ sealed partial class RealtimePointer
         static extern int GetDpiForMonitor(nint monitor, int type, out uint dpiX, out uint dpiY);
         public bool DisplayCurrent => Desktop.Current(display);
 
-        public void CheckReady()
+        public ApplicationCore.ControlKind? PhysicalInput()
         {
             CheckThread();
-            if (Desktop.Stopped || !Dragging && Desktop.MousePressed)
-                throw new OperationCanceledException("User is controlling the desktop");
+            if (Desktop.Stopped) return ApplicationCore.ControlKind.KeyboardPulse;
+            return !Dragging && Desktop.MousePressed ? ApplicationCore.ControlKind.ClickPulse : null;
         }
 
         public void Move(Point expected, Point target, bool handover)

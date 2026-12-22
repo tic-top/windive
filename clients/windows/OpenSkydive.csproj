@@ -13,6 +13,9 @@
     <PackageReference Include="Velopack" Version="[1.2.161]" />
     <PackageReference Include="Concentus" Version="[2.2.2]" />
     <EmbeddedResource Include="../../updates/windows-public.pem" LogicalName="Windive.UpdateKey" />
+    <EmbeddedResource Include="../../Brand/voice-start.wav" LogicalName="Windive.VoiceStart" />
+    <EmbeddedResource Include="../../Brand/voice-end.wav" LogicalName="Windive.VoiceEnd" />
+    <EmbeddedResource Include="../../core/tests/fixtures/controls/composer.json" LogicalName="composer-controls.json" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
   </ItemGroup>
   <ItemGroup>

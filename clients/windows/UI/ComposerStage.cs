@@ -9,9 +9,9 @@ static class MotionClock
     internal static double Now => ProbeTime ?? Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
     internal static bool Animated => ProbeTime != null || ProbeLive || !Probing && (settings ??= new()).AnimationsEnabled;
 
-    internal static System.Windows.Forms.Timer Timer(Action frame)
+    internal static System.Windows.Forms.Timer Timer(Action frame, int interval = 15)
     {
-        var timer = new System.Windows.Forms.Timer { Interval = 15 };
+        var timer = new System.Windows.Forms.Timer { Interval = interval };
         timer.Tick += (_, _) => frame();
         return timer;
     }
@@ -70,12 +70,13 @@ sealed partial class Realtime
     {
         readonly HighlightAnimation highlight = new();
         readonly System.Windows.Forms.Timer fade;
-        bool hovered, held, pressed;
+        bool hovered, held, pressed, clicked;
 
         protected IconButton() => fade = MotionClock.Timer(RenderHighlight);
 
         protected virtual bool Highlighted => true;
         protected virtual bool Cued => false;
+        protected bool KeyboardFocused => Focused && !clicked;
         internal double HighlightOpacity => highlight.Opacity(MotionClock.Now);
 
         internal void SetPointer(bool over, bool down)
@@ -117,7 +118,11 @@ sealed partial class Realtime
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left) SetPointer(true, true);
+            if (e.Button == MouseButtons.Left)
+            {
+                clicked = true;
+                SetPointer(true, true);
+            }
             base.OnMouseDown(e);
         }
 
@@ -147,6 +152,7 @@ sealed partial class Realtime
 
         protected override void OnLostFocus(EventArgs e)
         {
+            clicked = false;
             UpdateHighlight(MotionClock.Animated);
             base.OnLostFocus(e);
         }

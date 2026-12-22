@@ -2,13 +2,14 @@ import Foundation
 import SkydiveCore
 
 final class ApplicationCore {
-    enum PanelIntent: UInt32 { case tray = 1, logo }
-    enum PanelAction: UInt32 { case show = 1, collapse, hide, disconnectAndHide }
+    enum PanelIntent: UInt32, CaseIterable { case tray = 1, logo, outside }
+    enum PanelAction: UInt32 { case none, show, collapse, hide, disconnectAndHide }
     enum Handback: UInt32 { case restore, noCursor, displayChanged, outsideDisplay, userMoved }
 
     static func panel(_ intent: PanelIntent, setupComplete: Bool, working: Bool, voiceOn: Bool,
-                      expandedVisible: Bool) -> PanelAction {
-        let action = skydive_control_panel(intent.rawValue, setupComplete, working, voiceOn, expandedVisible)
+                      voiceStarting: Bool, blocked: Bool, expandedVisible: Bool) -> PanelAction {
+        let action = skydive_control_panel(intent.rawValue, setupComplete, working, voiceOn, voiceStarting, blocked,
+                                           expandedVisible)
         guard let result = PanelAction(rawValue: action) else { preconditionFailure("Unsupported panel action") }
         return result
     }
@@ -72,6 +73,13 @@ final class ApplicationCore {
         let reconnectVoice: Bool
     }
 
+    enum VoiceSound: String, Decodable { case start, end }
+
+    struct VoiceCue: Decodable {
+        let sound: VoiceSound
+        let microphoneDelay: Double
+    }
+
     struct Snapshot {
         let generation: UInt64
         let operation: UInt64
@@ -93,10 +101,10 @@ final class ApplicationCore {
         let voiceStarting: Bool
         let suppressCommands: Bool
         let label: String?
-        let totals: RealtimeSessionInfo.Totals?
         let reply: [String: Any]?
         let effects: [Effect]
         let exitKind: String?
+        let voiceCue: VoiceCue?
 
         init(_ fields: [String: Any]) throws {
             guard fields["version"] as? Int == 1, let generation = fields["generation"] as? UInt64,
@@ -131,9 +139,11 @@ final class ApplicationCore {
             self.suppressCommands = suppressCommands
             let info = fields["info"] as? [String: Any]
             label = info?["label"] as? String
-            totals = RealtimeSessionInfo.Totals(core: info?["totals"])
             reply = fields["reply"] as? [String: Any]
             exitKind = fields["exitKind"] as? String
+            if let cue = fields["voiceCue"] as? [String: Any] {
+                voiceCue = try JSONDecoder().decode(VoiceCue.self, from: JSONSerialization.data(withJSONObject: cue))
+            } else { voiceCue = nil }
             effects = try names.map { name in
                 guard let effect = Effect(rawValue: name) else { throw CoreJSON.Invalid() }
                 return effect

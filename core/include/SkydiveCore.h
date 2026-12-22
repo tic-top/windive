@@ -87,7 +87,8 @@ bool skydive_application_control(SkydiveApplication *handle, uint64_t generation
                                  const SkydiveControlEvent *events, uint32_t count, SkydiveControl *out);
 bool skydive_control_permits(const SkydiveControl *control, uint64_t revision, uint64_t now_ns);
 bool skydive_control_frame(const SkydiveControl *control, int64_t captured, int64_t resume);
-uint32_t skydive_control_panel(uint32_t intent, bool setup_complete, bool working, bool voice_on, bool expanded_visible);
+uint32_t skydive_control_panel(uint32_t intent, bool setup_complete, bool working, bool voice_on,
+                               bool voice_starting, bool blocked, bool expanded_visible);
 uint32_t skydive_control_handback(bool has_cursor, bool same_screen, bool inside, double dx, double dy);
 uint64_t skydive_control_quiet(double ms);
 typedef struct SkydiveNack SkydiveNack;
@@ -97,7 +98,6 @@ void skydive_nack_record(SkydiveNack *handle, uint32_t activity, int64_t at, int
 /* ---- Session info, offer and NACK (core/src/session_api.rs) ----
  * Same conventions as the history calls: one JSON request {"op": ...} per
  * call, reply {"ok": ...} or {"error": name}, freed with skydive_string_free.
- * skydive_session_call takes NULL for the stateless ops (offer, totals, account, login).
  * NACK times are integer nanoseconds relative to the capture origin. */
 typedef struct SkydiveSession SkydiveSession;
 SkydiveSession *skydive_session_new(void);
@@ -278,6 +278,11 @@ typedef struct {
     bool settled;
 } SkydiveComposerFoldSample;
 typedef struct { double from, to, duration; } SkydiveComposerHighlight;
+typedef struct {
+    double angle;
+    bool settled;
+} SkydiveComposerOrbTurn;
+typedef struct { double start, end, opacity; } SkydiveComposerShimmer;
 double skydive_composer_submit_duration(void);
 SkydiveComposerSubmit skydive_composer_submit(double elapsed);
 SkydiveComposerFoldSpring skydive_composer_fold_spring(double to);
@@ -286,6 +291,8 @@ double skydive_composer_fold_width(double progress, double field_width, double d
 double skydive_composer_fold_drop(double progress, double diameter, double orb);
 SkydiveComposerHighlight skydive_composer_highlight_target(bool enabled, bool hovered, bool pressed, bool reduce_motion);
 double skydive_composer_highlight_opacity(SkydiveComposerHighlight highlight, double elapsed);
+SkydiveComposerOrbTurn skydive_composer_orb_turn(double from, bool turning, double elapsed);
+SkydiveComposerShimmer skydive_composer_shimmer(double time);
 
 #ifdef __cplusplus
 }

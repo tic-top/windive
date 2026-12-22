@@ -40,7 +40,7 @@
 
 `allowed` 是普通命令的必要条件，非目标或画面的授权；入队和执行都在 Rust 内重验。`revision` 随接管、聚焦和语音暂停变化，异步动作拿开始时的修订号向最新快照调用 `skydive_control_permits`。`submit` 独立控制画面，`skydive_control_frame` 比较同一媒体时基上的采集和恢复时间。`microphone` 在语音启动或监听且编辑器未聚焦时打开。`takeover` 要求原生端执行清理；在没有新工作时连续活动只更新修订、静默和帧截止。`record` 是最后一个需要登记的 NACK 类别（0 无、1 指针、2 键盘、3 点击）。需要按类发送 NACK 时每次传一个事件，不合并不同类别或时刻。无待处理边界时通过 `skydive_nack_active` 跳过逐帧 JSON。
 
-`skydive_control_panel` 区分托盘和小浮窗；× 继续使用 `composer.dismiss`。指针归还由 `pointer_return_ms` 和 `skydive_control_handback` 决定，不影响用户交回控制权的时间。
+`skydive_control_panel` 决定点托盘、点小浮窗和点浮条外面的结果；× 继续使用 `composer.dismiss`。`blocked` 表示浮条上有提示或 Mac 的权限行，此时点外面不隐藏空闲浮条。“点在外面”由原生端判定：Mac 用全局左键按下，Windows 用离开应用后松开鼠标键。规则表在 `tests/fixtures/panel/panel.json`，三处回放都遍历全部状态组合，并要求每个组合恰好命中一条规则。指针归还由 `pointer_return_ms` 和 `skydive_control_handback` 决定，不影响用户交回控制权的时间。
 
 ## 允许的状态转换
 
@@ -65,6 +65,8 @@
 | `disconnect` | 当前代次 | 清空命令、信息与活动状态，回到 idle。历史由宿主保存后关闭，不自动重连 |
 
 普通服务端消息先 `observe → history`，再执行表中专用效果；未知消息不产生额外动作。`observe` 的 `reply` 来自会话域。连接建立前除了创建、关闭和错误都拒绝。当前代次 `server` 处理出错时只返回错误，立即转入 closing 并使活动操作失效；宿主清理后调用 `disconnect`。关闭后不再分派消息或接受任务。语音已暂停时重复 `stop` 不会断开。
+
+每个快照都带 `voiceCue`，没有提示音时为 null。值为 `sound`（`start` 或 `end`）和 `microphoneDelay`（秒）。连接就绪和恢复给开始音，暂停和由用户或任务结束的语音会话给结束音。`disconnect` 可带 `source`，用来区分用户停止和故障，故障、未知来源和已进入 closing 的会话不给提示音。宿主先处理提示音，再执行其他动作；麦克风在开始音之后等 `microphoneDelay` 才打开。规则在 `src/application/cue.rs`，夹具为 `tests/fixtures/application/voice-cues.json`。
 
 ## 命令与领域边界
 

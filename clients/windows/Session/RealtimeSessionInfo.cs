@@ -39,7 +39,6 @@ sealed class RealtimeSessionInfo : IDisposable
 
     readonly Handle handle = new();
     public string? Label { get; private set; }
-    public (ulong Input, ulong Output)? Totals { get; private set; }
     public long? WindowIndex { get; private set; }
 
     public RealtimeSessionInfo()
@@ -57,8 +56,6 @@ sealed class RealtimeSessionInfo : IDisposable
         {
             Label = state["label"]?.GetValue<string>();
             WindowIndex = state["windowIndex"]?.GetValue<long>();
-            Totals = state["totals"] is JsonObject totals
-                ? (totals["input"]!.GetValue<ulong>(), totals["output"]!.GetValue<ulong>()) : null;
         }
         return response["error"]?.GetValue<string>() switch
         {

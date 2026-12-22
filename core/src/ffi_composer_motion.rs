@@ -1,4 +1,6 @@
-use crate::composer_motion::{self, Fold, FoldSample, FoldSpring, Highlight, SubmitMotion};
+use crate::composer_motion::{
+    self, Fold, FoldSample, FoldSpring, Highlight, OrbTurn, Shimmer, SubmitMotion,
+};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn skydive_composer_submit_duration() -> f64 {
@@ -43,4 +45,14 @@ pub extern "C" fn skydive_composer_highlight_target(
 #[unsafe(no_mangle)]
 pub extern "C" fn skydive_composer_highlight_opacity(highlight: Highlight, elapsed: f64) -> f64 {
     composer_motion::highlight_opacity(highlight, elapsed)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn skydive_composer_orb_turn(from: f64, turning: bool, elapsed: f64) -> OrbTurn {
+    composer_motion::orb_turn(from, turning, elapsed)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn skydive_composer_shimmer(time: f64) -> Shimmer {
+    composer_motion::shimmer(time)
 }

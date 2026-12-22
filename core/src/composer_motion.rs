@@ -1,4 +1,4 @@
-use std::f64::consts::{FRAC_PI_2, TAU};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_8, TAU};
 
 use crate::motion::ease_smoothstep;
 
@@ -29,6 +29,17 @@ const HOVERED_OPACITY: f64 = 0.12;
 const HIGHLIGHT_FADE: f64 = 0.2;
 const EASE_OUT_X: f64 = 0.58;
 const CURVE_BISECTIONS: u32 = 40;
+
+const ORB_TURN_SPEED: f64 = 0.11728612573401893;
+const ORB_SETTLE_SPEED: f64 = FRAC_PI_8;
+const ORB_SETTLE_MINIMUM: f64 = 0.35;
+
+const SHIMMER_PERIOD: f64 = 3.6;
+const SHIMMER_SWEEP: f64 = 2.4;
+const SHIMMER_START: f64 = -0.8;
+const SHIMMER_WIDTH: f64 = 0.8;
+const SHIMMER_TRAVEL: f64 = 1.8;
+const SHIMMER_OPACITY: f64 = 0.42;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -192,6 +203,41 @@ fn ease_out(time: f64) -> f64 {
     ease_smoothstep((low + high) / 2.0)
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OrbTurn {
+    pub angle: f64,
+    pub settled: bool,
+}
+
+pub fn orb_turn(from: f64, turning: bool, elapsed: f64) -> OrbTurn {
+    let elapsed = elapsed.max(0.0);
+    if turning {
+        return OrbTurn { angle: from + ORB_TURN_SPEED * elapsed, settled: false };
+    }
+    let petal = (from / FRAC_PI_3).round() * FRAC_PI_3;
+    let duration = ((petal - from).abs() / ORB_SETTLE_SPEED).max(ORB_SETTLE_MINIMUM);
+    if elapsed >= duration {
+        return OrbTurn { angle: petal, settled: true };
+    }
+    OrbTurn { angle: from + (petal - from) * ease_smoothstep(elapsed / duration), settled: false }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shimmer {
+    pub start: f64,
+    pub end: f64,
+    pub opacity: f64,
+}
+
+pub fn shimmer(time: f64) -> Shimmer {
+    let phase = time.rem_euclid(SHIMMER_PERIOD);
+    let travel = if phase < SHIMMER_SWEEP { SHIMMER_TRAVEL * phase / SHIMMER_SWEEP } else { SHIMMER_TRAVEL };
+    let start = SHIMMER_START + travel;
+    Shimmer { start, end: start + SHIMMER_WIDTH, opacity: SHIMMER_OPACITY }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,5 +359,33 @@ mod tests {
         assert_eq!(highlight_target(false, true, true, false).to, 0.0);
         let hover = Highlight { from: 0.0, ..highlight_target(true, true, false, true) };
         assert_eq!(highlight_opacity(hover, 0.0), 0.12);
+    }
+
+    #[test]
+    fn the_orb_turns_steadily_and_settles_on_the_nearest_petal() {
+        close(orb_turn(1.0, true, 60.0).angle, 1.0 + 60.0 * ORB_TURN_SPEED, 1e-12);
+        assert!(!orb_turn(0.0, true, 3600.0).settled);
+        for (from, petal) in [(0.0, 0.0), (0.5, 0.0), (0.6, 1.0), (1.2, 1.0), (13.0, 12.0)] {
+            assert_eq!(orb_turn(from, false, 0.0).angle, from);
+            let rest = orb_turn(from, false, 1.34);
+            assert!(rest.settled);
+            close(rest.angle, petal * FRAC_PI_3, 1e-12);
+            assert_eq!(orb_turn(from, false, 60.0), rest);
+        }
+        assert!(!orb_turn(0.5, false, 0.5 / FRAC_PI_8 - NUDGE).settled);
+        assert!(orb_turn(0.01, false, ORB_SETTLE_MINIMUM).settled);
+    }
+
+    #[test]
+    fn the_shimmer_crosses_the_title_then_waits() {
+        let shimmer_at = |time| (shimmer(time).start, shimmer(time).end);
+        assert_eq!(shimmer_at(0.0), (-0.8, 0.0));
+        close(shimmer(1.2).start, 0.1, 1e-12);
+        close(shimmer(1.2).end, 0.9, 1e-12);
+        for time in [2.4, 3.0, 3.6 - NUDGE] {
+            close(shimmer(time).start, 1.0, 1e-12);
+        }
+        close(shimmer(3.6 * 1000.0 + 1.2).start, 0.1, 1e-9);
+        assert_eq!(shimmer(1.2).opacity, 0.42);
     }
 }

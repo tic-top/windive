@@ -40,14 +40,15 @@ async function fingerprint(paths) {
 }
 
 async function inputs() {
+    const shared = [...new Set([...readFileSync('OpenSkydive.csproj', 'utf8')
+        .matchAll(/(?:Include="|<ApplicationIcon>)(\.\.\/\.\.\/[^"<]+)/g)].map(match => match[1]))];
     const sources = files('.');
     const config = ['.', '..', '../..'].flatMap(directory => readdirSync(directory)
         .filter(name => /^(Directory\..+\.(props|targets)|global\.json|nuget\.config)$/i.test(name))
         .map(name => join(directory, name)));
     const project = digest([...new Set([...config, 'BuildNative.cmd', 'BuildDev.mjs',
         ...sources.filter(path => /\.(csproj|props|targets|lock\.json)$/i.test(path))])]);
-    const managed = digest(['../../Brand/SkydiveAppIcon.ico', '../../updates/windows-public.pem',
-        '../../LICENSE', '../../NOTICE', 'third_party/tailremote/LICENSE',
+    const managed = digest([...shared, 'third_party/tailremote/LICENSE',
         ...sources.filter(path => /\.(cs|resx)$/i.test(path))]);
     const coreSources = [...files(`${core}/src`), ...files(`${core}/include`),
         `${core}/Cargo.toml`, `${core}/Cargo.lock`, `${core}/build.rs`];

@@ -27,7 +27,7 @@ everything that is plain computation over values lives here, once.
   Swift `RealtimeHistory.swift` and C# `clients/windows/Session/RealtimeHistory.cs` are thin
   wrappers over it. How the old C# client differed: `HISTORY-DIVERGENCES.md`.
 - `session_info`, `nack`, `session_api`, `ffi_session`: session-level events
-  (`tool.call`, `computer.label.updated`, `telemetry.frame`, `session.*`), the
+  (`session.created`, `tool.call`, `computer.label.updated`), the
   `POST /realtime/sd` offer, and the `computer.input.nack` tracker. Swift
   `RealtimeSessionInfo.swift` / `RealtimeNack.swift` and C#
   `clients/windows/Session/RealtimeSessionInfo.cs` / `clients/windows/Input/RealtimeNack.cs` are thin wrappers
@@ -37,9 +37,9 @@ everything that is plain computation over values lives here, once.
   `skydive_motion_step`, `skydive_motion_wake`). Swift `RealtimeInput.move` and
   C# `RealtimePointer.ApplyAsync` only sleep and post. Differences:
   `MOTION-DIVERGENCES.md`.
-- `composer_motion`, `ffi_composer_motion`: the submit motion, fold spring and
-  button highlight of the composer, as functions of elapsed time returned by
-  value (`skydive_composer_*`). Fixtures: `tests/fixtures/composer_motion`.
+- `composer_motion`, `ffi_composer_motion`: the submit motion, fold spring, button
+  highlight, orb turn and title shimmer of the composer, as plain
+  functions returned by value (`skydive_composer_*`). Fixtures: `tests/fixtures/composer_motion`.
   Differences: `COMPOSER-MOTION-DIVERGENCES.md`.
 - `inspection`, `ffi_inspection`: ordinary and detail picture sizes, NTP capture time,
   video-pixel/screen mapping, and the `computer.inspect` state machine (picture

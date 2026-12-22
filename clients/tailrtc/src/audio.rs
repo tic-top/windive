@@ -336,88 +336,104 @@ mod tests {
         flight.into_iter().map(|(_, _, index)| index).collect()
     }
 
+    fn replay(seed: u64, active: &[u8]) -> (usize, usize, usize) {
+        let silence = [0xf8, 0xff, 0xfe];
+        let (mut played, mut concealed, mut discarded) = (0usize, 0usize, 0usize);
+        let mut random = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+        let sent = talk(&mut random);
+        let mut decoder = Decoder::new().unwrap();
+        let mut output: Vec<Option<usize>> = vec![None; sent.len()];
+        let mut last: Option<(usize, u32)> = None;
+        for index in channel(&mut random, sent.len()) {
+            let packet = &sent[index];
+            let mut header = header(packet.sequence, packet.timestamp, packet.marker);
+            header.ssrc = packet.ssrc.into();
+            let payload: &[u8] = if packet.active { active } else { &silence };
+            let current = last.filter(|(previous, _)| sent[*previous].ssrc == packet.ssrc);
+            let newer = current.is_none_or(|(previous, _)| {
+                packet.sequence.wrapping_sub(sent[previous].sequence) as i16 > 0
+                    && packet.timestamp.wrapping_sub(sent[previous].timestamp) as i32 > 0
+            });
+            let Some((start, pcm)) = decoder.decode_rtp(&header, payload) else {
+                assert!(
+                    !newer || last.is_some_and(|(previous, _)| sent[previous].ssrc != packet.ssrc),
+                    "seed {seed}: in-order packet {index} was dropped"
+                );
+                discarded += 1;
+                continue;
+            };
+            assert!(
+                output[index].is_none(),
+                "seed {seed}: packet {index} played twice"
+            );
+            assert!(
+                last.is_none_or(
+                    |(previous, _)| previous < index || sent[previous].ssrc == packet.ssrc
+                ),
+                "seed {seed}: retired stream packet {index} played after the new stream"
+            );
+            if let Some((previous, end)) = current {
+                assert!(
+                    newer,
+                    "seed {seed}: late packet {index} played after {previous}"
+                );
+                assert!(
+                    start.wrapping_sub(end) as i32 >= 0,
+                    "seed {seed}: packet {index} overlaps"
+                );
+            }
+            let frames = (pcm.len() / 4) as u32;
+            if frames == 1920 {
+                let (previous, _) = current.expect("concealment needs a previous packet");
+                let before = &sent[previous];
+                assert_eq!(start, packet.timestamp.wrapping_sub(960), "seed {seed}");
+                assert_eq!(
+                    packet.sequence.wrapping_sub(before.sequence),
+                    2,
+                    "seed {seed}"
+                );
+                assert_eq!(
+                    packet.timestamp.wrapping_sub(before.timestamp),
+                    1920,
+                    "seed {seed}"
+                );
+                assert!(
+                    !packet.marker && before.active && packet.active,
+                    "seed {seed}"
+                );
+                assert!(
+                    output[index - 1].is_none(),
+                    "seed {seed}: concealed a packet that played"
+                );
+                concealed += 1;
+            } else {
+                assert_eq!((start, frames), (packet.timestamp, 960), "seed {seed}");
+            }
+            output[index] = Some(index);
+            last = Some((index, packet.timestamp.wrapping_add(960)));
+            played += 1;
+        }
+        (played, concealed, discarded)
+    }
+
     #[test]
     fn seeded_loss_reordering_and_duplicates_keep_one_monotonic_timeline() {
         let active = Encoder::new().unwrap().encode(&tone()).unwrap();
-        let silence = [0xf8, 0xff, 0xfe];
         let (mut played, mut concealed, mut discarded) = (0usize, 0usize, 0usize);
-        for seed in 1..=16u64 {
-            let mut random = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
-            let sent = talk(&mut random);
-            let mut decoder = Decoder::new().unwrap();
-            let mut output: Vec<Option<usize>> = vec![None; sent.len()];
-            let mut last: Option<(usize, u32)> = None;
-            for index in channel(&mut random, sent.len()) {
-                let packet = &sent[index];
-                let mut header = header(packet.sequence, packet.timestamp, packet.marker);
-                header.ssrc = packet.ssrc.into();
-                let payload: &[u8] = if packet.active { &active } else { &silence };
-                let current = last.filter(|(previous, _)| sent[*previous].ssrc == packet.ssrc);
-                let newer = current.is_none_or(|(previous, _)| {
-                    packet.sequence.wrapping_sub(sent[previous].sequence) as i16 > 0
-                        && packet.timestamp.wrapping_sub(sent[previous].timestamp) as i32 > 0
-                });
-                let Some((start, pcm)) = decoder.decode_rtp(&header, payload) else {
-                    assert!(
-                        !newer
-                            || last.is_some_and(|(previous, _)| sent[previous].ssrc != packet.ssrc),
-                        "seed {seed}: in-order packet {index} was dropped"
-                    );
-                    discarded += 1;
-                    continue;
-                };
-                assert!(
-                    output[index].is_none(),
-                    "seed {seed}: packet {index} played twice"
-                );
-                assert!(
-                    last.is_none_or(
-                        |(previous, _)| previous < index || sent[previous].ssrc == packet.ssrc
-                    ),
-                    "seed {seed}: retired stream packet {index} played after the new stream"
-                );
-                if let Some((previous, end)) = current {
-                    assert!(
-                        newer,
-                        "seed {seed}: late packet {index} played after {previous}"
-                    );
-                    assert!(
-                        start.wrapping_sub(end) as i32 >= 0,
-                        "seed {seed}: packet {index} overlaps"
-                    );
-                }
-                let frames = (pcm.len() / 4) as u32;
-                if frames == 1920 {
-                    let (previous, _) = current.expect("concealment needs a previous packet");
-                    let before = &sent[previous];
-                    assert_eq!(start, packet.timestamp.wrapping_sub(960), "seed {seed}");
-                    assert_eq!(
-                        packet.sequence.wrapping_sub(before.sequence),
-                        2,
-                        "seed {seed}"
-                    );
-                    assert_eq!(
-                        packet.timestamp.wrapping_sub(before.timestamp),
-                        1920,
-                        "seed {seed}"
-                    );
-                    assert!(
-                        !packet.marker && before.active && packet.active,
-                        "seed {seed}"
-                    );
-                    assert!(
-                        output[index - 1].is_none(),
-                        "seed {seed}: concealed a packet that played"
-                    );
-                    concealed += 1;
-                } else {
-                    assert_eq!((start, frames), (packet.timestamp, 960), "seed {seed}");
-                }
-                output[index] = Some(index);
-                last = Some((index, packet.timestamp.wrapping_add(960)));
-                played += 1;
+        std::thread::scope(|scope| {
+            let replays = (1..=16u64)
+                .map(|seed| {
+                    let active = &active;
+                    scope.spawn(move || replay(seed, active))
+                })
+                .collect::<Vec<_>>();
+            for thread in replays {
+                let counts = thread.join().unwrap();
+                played += counts.0;
+                concealed += counts.1;
+                discarded += counts.2;
             }
-        }
+        });
         assert!(
             played > 15_000 && concealed > 125 && discarded > 250,
             "{played} {concealed} {discarded}"

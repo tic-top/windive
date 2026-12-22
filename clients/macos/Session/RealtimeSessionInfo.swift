@@ -7,29 +7,8 @@ import SkydiveCore
 /// requests (core/src/session_api.rs) and caches the state each reply carries.
 /// clients/windows/Session/RealtimeSessionInfo.cs is the same wrapper in C#.
 final class RealtimeSessionInfo {
-    struct Totals: Equatable {
-        let input: UInt64
-        let output: UInt64
-
-        /// A `frame_token_totals` value: integer `input_tokens` and `output_tokens`.
-        init?(_ value: Any?) {
-            guard let value, let response = try? RealtimeSessionInfo.call(nil, ["op": "totals", "value": value]) else {
-                return nil
-            }
-            self.init(core: response["ok"])
-        }
-
-        init?(core value: Any?) {
-            guard let fields = value as? [String: Any], let input = (fields["input"] as? NSNumber)?.uint64Value,
-                  let output = (fields["output"] as? NSNumber)?.uint64Value else { return nil }
-            self.input = input
-            self.output = output
-        }
-    }
-
     private let handle: OpaquePointer
     private(set) var windowIndex: Int?
-    private(set) var totals: Totals?
     private(set) var label: String?
 
     init() {
@@ -46,7 +25,6 @@ final class RealtimeSessionInfo {
         if let state = response["state"] as? [String: Any] {
             label = state["label"] as? String
             windowIndex = (state["windowIndex"] as? NSNumber)?.intValue
-            totals = Totals(core: state["totals"])
         }
         switch response["error"] as? String {
         case nil: return response["ok"] as? [String: Any]
