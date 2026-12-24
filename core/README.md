@@ -50,7 +50,6 @@ everything that is plain computation over values lives here, once.
   Settings and becomes the guide panel, the panel's place, the arrow's stretch and the
   steps of one request, as plain functions (`skydive_permission_*`). macOS only. Rectangles
   are AppKit's, y up, except the System Settings window and heading, which are Quartz's.
-  Fixtures: `tests/fixtures/permission_flight`.
 - `cursor`, `ffi_cursor`, `ffi_cursor_dock`, `ffi_treatment`: the model cursor's spring, trail, press, ripple and arrow
   outline, as a handle fed with samples and read once per frame into caller-owned
   C structs (`skydive_cursor_*`). Fixtures: `tests/fixtures/cursor`.
@@ -98,7 +97,8 @@ everything that is plain computation over values lives here, once.
 
 - `settings`, `ffi_settings`: the stored settings under the original key names (defaults,
   retired keys, validation), shortcut labels, candidates and conflict checks, when a ChatGPT
-  token needs a refresh, the account state and the sign-in messages of the Codex helper. The
+  token needs a refresh (also first, with `refused`, after the server refused the last login, and
+  `answered` says when that refusal is settled), the account state and the sign-in messages of the Codex helper. The
   host passes the stored values in and writes the returned key back. `load` also takes
   `existing` (this machine finished the setup of an earlier version) and `previousOpen` (the
   index of the open shortcut it had chosen): on the first load such an install keeps its

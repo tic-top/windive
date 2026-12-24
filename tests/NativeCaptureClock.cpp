@@ -104,7 +104,7 @@ void testPendingCapture() {
     frames.start(1, true, create);
     state.frames.push_back({11308943, &closes[4]});
     assert(poll(11000000, Result::fresh));
-    assert(closes[4] == 1 && pending == 11000000 && texture == 11308943);
+    assert(closes[4] == 1 && pending == 11308943 && texture == 11308943);
     assert(!frames.read(unexpected));
     unsigned failed = 0;
     state.frames.push_back({12000000, &failed});
@@ -114,7 +114,7 @@ void testPendingCapture() {
         });
         assert(false);
     } catch (int error) {
-        assert(error == 42 && failed == 1 && pending == 11000000);
+        assert(error == 42 && failed == 1 && pending == 11308943);
     }
 }
 
@@ -149,6 +149,10 @@ void testWindowCard() {
     WindowCard mismatch;
     assert(mismatch.observe(1000, wrong, 0) == Step::restart);
     assert(mismatch.observe(3000, nullptr, 1) == Step::wrongColor);
+    const std::uint8_t face[] = {240, 240, 240, 255};
+    WindowCard unpainted;
+    assert(unpainted.observe(0, face, 0) == Step::wait);
+    assert(unpainted.lastPixel == 0xf0f0f0 && unpainted.mismatches == 1);
     WindowCard recovered;
     assert(recovered.observe(0, wrong, 0) == Step::wait);
     assert(recovered.observe(1100, nullptr, 0) == Step::restart);
@@ -162,27 +166,38 @@ int main() {
     testWarpPixels();
     testPendingCapture();
     using Result = CaptureClock::Result;
+    const auto counterOf = [](std::int64_t units, std::int64_t frequency) {
+        return units / 10000000 * frequency + units % 10000000 * frequency / 10000000;
+    };
     for (const auto frequency : {10000000LL, 24000000LL, 3579545LL}) {
         CaptureClock clock;
         std::int64_t units = 100000000;
         for (const auto lead : {127300, 200000, 200001, 243094, 298328, 308943, 333333}) {
             const auto acquired = units * frequency / 10000000;
+            const auto display = counterOf(units + lead, frequency);
             assert(clock.sample(units + lead, frequency, acquired) == Result::fresh);
-            assert(clock.latest == acquired);
+            assert(clock.latest == display && clock.latest > acquired);
             assert(clock.sample(units + lead, frequency, acquired + 10) == Result::stale);
             assert(clock.sample(units + lead - 1, frequency, acquired + 20) == Result::stale);
-            assert(clock.latest == acquired);
+            assert(clock.latest == display);
             units += 166667;
         }
         const auto requested = 12 * frequency;
         assert(clock.sample(119000000, frequency, requested + 100) == Result::fresh);
         assert(clock.latest == 119 * frequency / 10 && clock.latest < requested);
         assert(clock.sample(120300000, frequency, requested) == Result::fresh);
-        assert(clock.latest == requested);
-        assert(clock.sample(120300001, frequency, requested) == Result::stale);
+        assert(clock.latest == counterOf(120300000, frequency) && clock.latest > requested);
+        assert(clock.sample(120300000, frequency, requested + 1) == Result::stale);
         assert(clock.sample(150000000, frequency, requested + 1) == Result::outOfRange);
+        assert(clock.latest == counterOf(120300000, frequency));
         assert(clock.sample(120500000, frequency, requested + 2) == Result::fresh);
-        assert(clock.latest == requested + 2);
+        assert(clock.latest == counterOf(120500000, frequency));
+    }
+    {
+        CaptureClock clock;
+        assert(clock.sample(100000000, 3579545, 35795450) == Result::fresh);
+        assert(clock.sample(100000001, 3579545, 35795451) == Result::stale);
+        assert(clock.lastUnits == 100000001 && clock.latest == counterOf(100000000, 3579545));
     }
     CaptureClock clock;
     assert(clock.sample(0, 10000000, 1) == Result::invalid);
@@ -190,5 +205,5 @@ int main() {
     assert(clock.sample(1, 10000000, 0) == Result::invalid);
     assert(clock.sample(INT64_MAX, 24000000, 1) == Result::overflow);
     assert(clock.latest == 0 && clock.lastUnits == 0);
-    std::puts("PASS WGC capture clock: Intel leads, freshness, duplicates, invalid input, pending slots, frame leases, refresh retry");
+    std::puts("PASS WGC capture clock: raw WGC display time with Intel leads, freshness, duplicates, invalid input, pending slots, frame leases, refresh retry");
 }

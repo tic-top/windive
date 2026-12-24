@@ -1,6 +1,6 @@
 {
  "name": "typing",
- "source": "Synthetic desktop client fixtures",
+ "source": "Client behavior specification",
  "steps": [
   {
    "on": "a",

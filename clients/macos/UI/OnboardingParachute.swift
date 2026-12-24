@@ -42,13 +42,13 @@ struct ParachuteCanopy: View {
 
 struct OnboardingParachute: View {
     @Binding var showsReadyMessage: Bool
-    @State private var started = Date.now
+    @State private var started: Date?
     @State private var landed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TimelineView(.animation(paused: landed || reduceMotion)) { timeline in
-            let elapsed = landed ? .infinity : timeline.date.timeIntervalSince(started)
+            let elapsed = landed ? .infinity : started.map(timeline.date.timeIntervalSince) ?? 0
             let flight = SceneMotion.flight(at: elapsed, reduceMotion: reduceMotion)
             ParachuteScene(flight: flight)
                 .onChange(of: flight.stage(tile: 62).message, initial: true) { _, message in

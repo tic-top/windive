@@ -228,11 +228,11 @@ sealed partial class Realtime
         int width = 2 * padX + Math.Max(Math.Max(rowWidth, rowsWidth), pickerWidth);
         int height = 2 * padY + rowsHeight + rowHeight + pickerGap + pickerHeight;
 
-        int left = capsule.Left + (capsule.Width - width) / 2, top = capsule.Bottom + Px(8);
+        int left = capsule.Left + (capsule.Width - width) / 2, top = capsule.Bottom + Px((float)ShownLayout.RowGap);
         // `--windows-probe` and `--ui-snapshots` keep the composer off screen; there the bubble stays beside it.
         if (!probing)
         {
-            if (top + height > area.Bottom) top = capsule.Top - Px(8) - height;
+            if (top + height > area.Bottom) top = capsule.Top - Px((float)ShownLayout.RowGap) - height;
             left = Math.Clamp(left, area.Left, Math.Max(area.Left, area.Right - width));
             top = Math.Clamp(top, area.Top, Math.Max(area.Top, area.Bottom - height));
         }

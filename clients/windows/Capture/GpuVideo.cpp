@@ -716,9 +716,9 @@ int composeProbe(const std::wstring& directory) {
                 if (step == Step::restart) {
                     source.restart(false);
                 } else if (step != Step::wait) {
-                    std::fprintf(stderr, "windowProbe=%s emptyPolls=%u staleFrames=%u mismatches=%u restarted=%d\n",
+                    std::fprintf(stderr, "windowProbe=%s emptyPolls=%u staleFrames=%u mismatches=%u pixel=%06x restarted=%d\n",
                         step == Step::wrongColor ? "wrongColor" : step == Step::stale ? "stale" : "noFrame",
-                        source.emptyPolls, source.staleFrames, card.mismatches, int(card.restarted));
+                        source.emptyPolls, source.staleFrames, card.mismatches, unsigned(card.lastPixel), int(card.restarted));
                     throw HRESULT_FROM_WIN32(ERROR_TIMEOUT);
                 }
                 Sleep(10);

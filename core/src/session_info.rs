@@ -238,7 +238,7 @@ pub fn offer(options: &OfferOptions) -> Result<Value, &'static str> {
 
 fn is_submission(input: &Value) -> bool {
     let named = |message: &Value| message["submission_id"].as_str().is_some_and(|id| !id.is_empty());
-    input.as_array().is_some_and(|messages| matches!(messages.as_slice(), [message] if named(message)))
+    input.as_array().is_some_and(|messages| matches!(messages.as_slice(), [] | [_]) && messages.iter().all(named))
 }
 
 #[cfg(test)]

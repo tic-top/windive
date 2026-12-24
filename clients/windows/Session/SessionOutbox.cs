@@ -12,7 +12,7 @@ sealed partial class SessionController
     bool StartRefused => refusedId != null && refusedId == submissionId;
 
     bool KeepsForNextSession(string? id) =>
-        id != null && ledger is { KeepsPending: true, IsBlocked: false } && ledger.PendingText(id) != null;
+        id != null && ledger is { KeepsPending: true, IsBlocked: false, IsTemporary: false } && ledger.PendingText(id) != null;
 
     string? StoredText(JsonElement message) =>
         RefusedId(message) is { } id && ledger?.PendingText(id) is { Accepted: false } row ? row.Text : null;
@@ -80,6 +80,19 @@ sealed partial class SessionController
         ledger = null;
         Release(opened.TakeUnsent());
         opened.Dispose();
+    }
+
+    void RestoreQueued(TaskLedger opened)
+    {
+        IReadOnlyList<JsonObject> queued;
+        try { queued = opened.TakeUnsent(); }
+        catch (IOException) { return; }
+        foreach (var message in queued.Reverse())
+        {
+            string id = message["submission_id"]!.GetValue<string>();
+            if (!taskSent && !voice && id == submissionId) continue;
+            host.RestorePrompt(outboxPrompts.GetValueOrDefault(id) ?? message["text"]!.GetValue<string>());
+        }
     }
 
     void ReleaseBlocked()

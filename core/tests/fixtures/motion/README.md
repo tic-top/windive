@@ -26,7 +26,7 @@ codes) are plain JSON numbers.
   past the deadline.
 
 On Apple platforms every double must match bit for bit: the rows are generated
-there, with the libm the original calls. On Windows x64 Rust's `exp` and
+there, with Apple's libm. On Windows x64 Rust's `exp` and
 `log1p` come from the MSVC UCRT, which differs from Apple's in the last bits
 (on Windows 5 of the 1,236 steps, positions off by 2 ULP, about 2e-13 points), so
 `tests/motion_fixtures.rs` and `tests/WindowsPointer` each accept, off macOS,
@@ -43,4 +43,4 @@ Swift replay always runs on macOS and is exact.
 
 The rows are generated from `src/motion.rs`
 (`cargo test --test motion_fixtures -- --ignored regenerate`), not written by
-hand. Both clients replay these rows through the shared core.
+hand. Both clients replay these rows through the shared core. No row produces a NaN, whose bits differ between arm64 and x64.

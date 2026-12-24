@@ -33,7 +33,8 @@ enum SettingsCore {
     }
 
     enum Credentials: Equatable {
-        case use(token: String, account: String?)
+        case use(token: String, account: String?, answered: Bool)
+        case read
         case refresh(account: String?)
         case restart
     }
@@ -91,13 +92,14 @@ enum SettingsCore {
         (try? call("shortcutFailure", ["platform": "macos", "label": label, "status": Int(status)])) as? String ?? label
     }
 
-    static func credentials(phase: String, status: Any?, account: String?, now: Date) throws -> Credentials {
+    static func credentials(phase: String, status: Any?, account: String?, refused: Bool, now: Date) throws -> Credentials {
         let reply = try object("credentials", ["phase": phase, "status": status ?? NSNull(), "account": account ?? NSNull(),
-                                                "now": now.timeIntervalSince1970])
+                                                "refused": refused, "now": now.timeIntervalSince1970])
         switch reply["next"] as? String {
         case "use":
-            guard let token = reply["token"] as? String else { throw CoreJSON.Invalid() }
-            return .use(token: token, account: reply["account"] as? String)
+            guard let token = reply["token"] as? String, let answered = reply["answered"] as? Bool else { throw CoreJSON.Invalid() }
+            return .use(token: token, account: reply["account"] as? String, answered: answered)
+        case "read": return .read
         case "refresh": return .refresh(account: reply["account"] as? String)
         case "restart": return .restart
         default: throw CoreJSON.Invalid()

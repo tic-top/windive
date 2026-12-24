@@ -1,6 +1,6 @@
 {
  "name": "setup",
- "source": "Synthetic desktop client fixtures",
+ "source": "Client behavior specification",
  "steps": [
   {"on": "custom", "request": {"op": "open", "platform": "macos", "step": "account", "requiresAccount": false},
    "expect": {"ok": {"step": "microphone", "checkAccount": false}}},

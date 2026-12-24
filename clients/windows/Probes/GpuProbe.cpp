@@ -41,6 +41,7 @@
 #pragma comment(lib,"mf.lib")
 #pragma comment(lib,"strmiids.lib")
 #pragma comment(lib,"user32.lib")
+#pragma comment(lib,"gdi32.lib")
 #pragma comment(lib,"windowsapp.lib")
 #pragma comment(lib,"ole32.lib")
 #pragma comment(lib,"oleaut32.lib")
@@ -123,6 +124,37 @@ void copyCapture(const capture::Direct3D11CaptureFrame& frame, ID3D11DeviceConte
     context->CopyResource(destination, image.Get());
 }
 
+LRESULT CALLBACK paintCard(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message == WM_ERASEBKGND) return 1;
+    if (message != WM_PAINT) return DefWindowProcW(window, message, wParam, lParam);
+    PAINTSTRUCT paint{};
+    HDC dc = BeginPaint(window, &paint);
+    const bool blue = GetWindowLongPtrW(window, GWLP_USERDATA) != 0;
+    RECT client{};
+    GetClientRect(window, &client);
+    HBRUSH background = CreateSolidBrush(RGB(0xe1, 0xe6, 0xef));
+    HBRUSH mark = CreateSolidBrush(blue ? RGB(0, 0, 0xff) : RGB(0, 0x80, 0));
+    RECT box = blue ? RECT{145, 130, 270, 220} : RECT{410, 295, 550, 380};
+    FillRect(dc, &client, background);
+    FillRect(dc, &box, mark);
+    DeleteObject(background);
+    DeleteObject(mark);
+    EndPaint(window, &paint);
+    return 0;
+}
+
+const wchar_t* cardClass() {
+    static const ATOM atom = [] {
+        WNDCLASSEXW type{sizeof(type)};
+        type.lpfnWndProc = paintCard;
+        type.hInstance = GetModuleHandleW(nullptr);
+        type.lpszClassName = L"OpenSkydiveProbeCard";
+        return RegisterClassExW(&type);
+    }();
+    if (!atom) videoFailure(HRESULT_FROM_WIN32(GetLastError()), "sourceWindow", __LINE__);
+    return L"OpenSkydiveProbeCard";
+}
+
 struct Source : CaptureFeed<capture::Direct3D11CaptureFramePool, capture::GraphicsCaptureSession> {
     bool card = false, blue = false;
     HWND window = nullptr;
@@ -158,15 +190,12 @@ struct Source : CaptureFeed<capture::Direct3D11CaptureFramePool, capture::Graphi
         if (!usesVideoProcessor(device)) desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
         HR(device->CreateTexture2D(&desc, nullptr, &input));
         if (useWindow) {
-            window = CreateWindowExW(WS_EX_APPWINDOW, L"STATIC", L"OpenSkydive synthetic GPU probe",
+            window = CreateWindowExW(WS_EX_APPWINDOW, cardClass(), L"OpenSkydive synthetic GPU probe",
                 WS_POPUP, 48, 48, sourceWidth, sourceHeight, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
             if (!window) videoFailure(E_FAIL, "sourceWindow", __LINE__);
+            SetWindowLongPtrW(window, GWLP_USERDATA, blue ? 1 : 0);
             ShowWindow(window, SW_SHOWNOACTIVATE);
             UpdateWindow(window);
-            ComPtr<ID2D1HwndRenderTarget> surface;
-            HR(factory->CreateHwndRenderTarget(properties, D2D1::HwndRenderTargetProperties(window,
-                D2D1::SizeU(sourceWidth, sourceHeight), D2D1_PRESENT_OPTIONS_IMMEDIATELY), &surface));
-            target = surface;
             auto interop = winrt::get_activation_factory<capture::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
             HR(interop->CreateForWindow(window, winrt::guid_of<capture::GraphicsCaptureItem>(), winrt::put_abi(item)));
         }
@@ -190,7 +219,7 @@ struct Source : CaptureFeed<capture::Direct3D11CaptureFramePool, capture::Graphi
             DWRITE_FONT_STRETCH_NORMAL, 28, L"en-us", &font));
         if (target) HR(target->CreateSolidColorBrush(D2D1::ColorF(0xffffff), &brush));
         if (window) {
-            draw(0);
+            repaint();
             restart(captureCursor);
         }
         if (!usesVideoProcessor(device)) return;
@@ -249,8 +278,13 @@ struct Source : CaptureFeed<capture::Direct3D11CaptureFramePool, capture::Graphi
         HR(target->EndDraw());
     }
 
+    void repaint() {
+        RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+    }
+
     bool render(int tick, ID3D11DeviceContext* context, Slot& slot) {
-        if (target) draw(tick);
+        if (window) repaint();
+        else if (target) draw(tick);
         if (item) {
             if (!receive(slot.captured.QuadPart, sourceWidth, sourceHeight, [&](const auto& fresh) {
                     copyCapture(fresh, context, input.Get(), sourceWidth, sourceHeight);

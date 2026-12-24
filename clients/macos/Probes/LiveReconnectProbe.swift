@@ -69,11 +69,13 @@ final class LiveReconnectProbe {
         var sessionID: String?
         var created: [String: Any] = [:]
         var textsOut: [String] = []
+        var appended: [String] = []
         var accepted: [String] = []
         var commands: [String] = []
         var results: [(id: String, status: String)] = []
         var inTypes: [String: Int] = [:]
         var errors: [String] = []
+        var updated: [(outcome: String, revision: Int?)] = []
     }
 
     static let prompt = "This gray window shows a step counter and one green rectangle. Click the center of the green "
@@ -97,8 +99,19 @@ final class LiveReconnectProbe {
     private var offeredText: String?
     private var session: SessionController!
     private let outage: Double
+    private let outageAt: String
+    private let secondText: Bool
+    private var offerAt: Double?
+    private var secondSent = false
+    private var tasksBySubmission: [String: Set<String>] = [:]
+    private var firstRequestText = false
+    private var outageDetail = ""
 
-    private init(trace: URL, outage: Double) {
+    static let secondPrompt = "Second request: after the window shows DONE, do nothing more and do not click anywhere else."
+
+    private init(trace: URL, outage: Double, outageAt: String, secondText: Bool) {
+        self.outageAt = outageAt
+        self.secondText = secondText
         self.trace = TraceReader(url: trace.appendingPathComponent("events.jsonl"))
         self.outage = outage
         panel = NSPanel(contentRect: board.bounds, styleMask: [.borderless, .nonactivatingPanel],
@@ -115,7 +128,10 @@ final class LiveReconnectProbe {
         guard RealtimeTrace.shared != nil else { throw OpenSkydiveError.message("无法创建会话记录目录。") }
         let outage = argument("--outage-seconds").flatMap(Double.init) ?? 40
         print("trace \(directory.path)")
-        let probe = LiveReconnectProbe(trace: directory, outage: outage)
+        let outageAt = argument("--outage-at") ?? "update"
+        guard ["update", "accepted", "offer"].contains(outageAt) else { throw OpenSkydiveError.message("--outage-at 只接受 update、accepted、offer。") }
+        let probe = LiveReconnectProbe(trace: directory, outage: outage, outageAt: outageAt,
+                                       secondText: CommandLine.arguments.contains("--second-text"))
         try await probe.exercise()
     }
 
@@ -144,13 +160,13 @@ final class LiveReconnectProbe {
         panel.orderFrontRegardless()
         panel.displayIfNeeded()
         let promptStore = "local.openskydive.reconnect-probe.\(UUID().uuidString)"
-        let tasks = CommandLine.arguments.contains("--remember-tasks")
-            ? FileManager.default.temporaryDirectory.appendingPathComponent("openskydive-tasks-\(UUID().uuidString)") : nil
+        let remember = CommandLine.arguments.contains("--remember-tasks")
+        let tasks = FileManager.default.temporaryDirectory.appendingPathComponent("openskydive-tasks-\(UUID().uuidString)")
         defer {
             resumeHelper()
             panel.close()
             UserDefaults.standard.removePersistentDomain(forName: promptStore)
-            if let tasks { try? FileManager.default.removeItem(at: tasks) }
+            try? FileManager.default.removeItem(at: tasks)
         }
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         guard let window = content.windows.first(where: {
@@ -163,6 +179,8 @@ final class LiveReconnectProbe {
             var offer = offer
             if let input = offer.resume["input"] as? [[String: Any]], let id = input.first?["submission_id"] as? String {
                 offeredText = id
+                firstRequestText = true
+                if offerAt == nil { offerAt = elapsed }
                 note("out session.input submission=\(id)")
             }
             if CommandLine.arguments.contains("--resend-text"), let id = connections.first?.textsOut.first {
@@ -202,13 +220,12 @@ final class LiveReconnectProbe {
         }
         session = SessionController(overlays: SessionOverlays(simulated: true), input: input, voiceCues: VoiceCues(),
                                     link: link, clock: .live, promptStore: UserDefaults(suiteName: promptStore),
-                                    taskLocation: tasks.map {
-                                        .init(directory: $0, outbox: CommandLine.arguments.contains("--outbox") ? true : nil) { _ in
-                                            Data(repeating: 43, count: 32)
-                                        }
+                                    taskLocation: .init(directory: tasks, outbox: CommandLine.arguments.contains("--no-outbox") ? false : nil) { _ in
+                                        Data(repeating: 43, count: 32)
                                     })
         session.view.rememberPrompts = true
-        session.view.rememberTasks = tasks != nil
+        session.view.rememberTasks = remember
+        session.permitted = { true }
         defer { if session.hasLiveSession { session.stop() } }
         note("submit official=\(SkydiveRealtimeSignal.current.usesChatGPTSession) rememberTasks=\(session.view.rememberTasks)")
         session.beginRealtime(prompt: session.drafts.capture(Self.prompt), voice: false)
@@ -235,6 +252,17 @@ final class LiveReconnectProbe {
             }
             observe()
             if firstPeer == nil, connections.first?.accepted.isEmpty == false { firstPeer = session.peer }
+            if secondText, !secondSent, connections.first?.accepted.isEmpty == false, session.peer != nil {
+                secondSent = true
+                note("submit second text")
+                do {
+                    guard let peer = session.peer else { throw OpenSkydiveError.message("没有连接") }
+                    try session.sendPrompt(Self.secondPrompt, via: peer)
+                    note("second text handed to the session")
+                } catch {
+                    note("second text failed: \(error)")
+                }
+            }
             if staysConnected {
                 if acceptedAt == nil, connections.first?.accepted.isEmpty == false {
                     acceptedAt = elapsed
@@ -250,7 +278,8 @@ final class LiveReconnectProbe {
                     finished = elapsed
                     note("board.done")
                 }
-                if let finished, !session.view.working || elapsed - finished > 20 { break }
+                let secondSettled = !secondText || (secondSent && tasksBySubmission.count >= 2)
+                if let finished, secondSettled && !session.view.working || elapsed - finished > (secondText ? 60 : 20) { break }
                 if !session.hasLiveSession {
                     note("session.ended notice=\(session.view.notice ?? "nil")")
                     break
@@ -265,12 +294,13 @@ final class LiveReconnectProbe {
                 }
                 continue
             }
-            if outageStart == nil, let firstPeer, session.peer === firstPeer, board.stage >= 2, !session.waiting {
-                let helper = try helperProcess()
+            if outageStart == nil, !session.waiting, let helper = outageHelper(firstPeer: firstPeer) {
                 guard kill(helper, SIGSTOP) == 0 else { throw OpenSkydiveError.message("无法暂停传输子进程。") }
                 stoppedHelper = helper
                 outageStart = elapsed
-                note("outage.start SIGSTOP helper stage=\(board.stage) seconds=\(outage)")
+                let first = connections.first
+                outageDetail = "at=\(outageAt) accepted=\(first?.accepted.count ?? 0) memory.update=\(first?.inTypes["memory.update"] ?? 0) created=\(connections.count)"
+                note("outage.start SIGSTOP helper stage=\(board.stage) seconds=\(outage) \(outageDetail)")
             }
             if let outageStart, outageEnd == nil, elapsed - outageStart >= outage {
                 resumeHelper()
@@ -318,6 +348,20 @@ final class LiveReconnectProbe {
         try report(recoveredPeer: recoveredPeer, discovered: discovered, recovered: recovered, finished: finished)
     }
 
+    private func outageHelper(firstPeer: SkydiveRealtimePeer?) -> pid_t? {
+        switch outageAt {
+        case "offer":
+            guard let offerAt, elapsed - offerAt >= 0.3 else { return nil }
+            return try? helperProcess()
+        case "accepted":
+            guard let firstPeer, session.peer === firstPeer else { return nil }
+            return try? helperProcess()
+        default:
+            guard let firstPeer, session.peer === firstPeer, board.stage >= 2 else { return nil }
+            return try? helperProcess()
+        }
+    }
+
     private func observe() {
         for record in trace.read() {
             let kind = record["kind"] as? String
@@ -357,6 +401,9 @@ final class LiveReconnectProbe {
                     let tasks = (update?["upsert_tasks"] as? [[String: Any]] ?? []).map {
                         "\($0["id"] ?? "?"):\($0["state"] ?? "?"):\($0["submission_id"] ?? "-")"
                     }
+                    for task in update?["upsert_tasks"] as? [[String: Any]] ?? [] {
+                        if let submission = task["submission_id"] as? String { tasksBySubmission[submission, default: []].insert("\(task["id"] ?? "?")") }
+                    }
                     if update != nil {
                         note("in memory.update connection=\(connections.count) base=\(update?["base_revision"] ?? "?") tasks=\(tasks)")
                     }
@@ -373,8 +420,14 @@ final class LiveReconnectProbe {
             } else {
                 switch type {
                 case "input.text.append":
-                    connections[index].textsOut.append(event["submission_id"] as? String ?? "?")
-                    note("out input.text.append connection=\(connections.count)")
+                    let id = event["submission_id"] as? String ?? "?"
+                    connections[index].textsOut.append(id)
+                    connections[index].appended.append(id)
+                    note("out input.text.append connection=\(connections.count) submission=\(id)")
+                case "memory.updated":
+                    let outcome = event["outcome"] as? String ?? "?"
+                    connections[index].updated.append((outcome, event["revision"] as? Int))
+                    note("out memory.updated connection=\(connections.count) outcome=\(outcome) revision=\(event["revision"] ?? "-") reason=\(event["reason"] ?? "-")")
                 case "computer.command.results":
                     for result in event["results"] as? [[String: Any]] ?? [] {
                         connections[index].results.append((result["command_id"] as? String ?? "?",
@@ -442,6 +495,44 @@ final class LiveReconnectProbe {
         self.stoppedHelper = nil
     }
 
+    private func printRecord(oldTargetClicks: Int) {
+        let submissions = Array(Set(connections.flatMap(\.textsOut))).sorted()
+        let perConnection = connections.enumerated().map { index, connection in
+            "c\(index + 1){text=\(connection.textsOut.count) appended=\(connection.appended.count) accepted=\(connection.accepted.count) "
+                + "updated=\(connection.updated.filter { $0.outcome == "committed" }.count)/\(connection.updated.filter { $0.outcome != "committed" }.count)}"
+        }
+        let tasks = tasksBySubmission.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value.sorted())" }
+        print("outbox_record first_request_text=\(firstRequestText) second_text=\(secondText) outage=\(outageDetail.isEmpty ? "none" : outageDetail) "
+              + "submissions=\(submissions) connections=\(perConnection) tasks_by_submission=\(tasks) "
+              + "clicks=\(board.clicks.count) misses=\(board.clicks.filter { !$0.hit }.count) old_target_clicks=\(oldTargetClicks) "
+              + "errors=\(connections.flatMap(\.errors))")
+    }
+
+    private func outboxVerdict() -> (pass: Bool, detail: String)? {
+        guard firstRequestText, let first = connections.first else { return nil }
+        let submissions = Set(connections.flatMap(\.textsOut))
+        let expected = secondText ? 2 : 1
+        let accepted = connections.flatMap(\.accepted)
+        let singleTasks = tasksBySubmission.values.allSatisfy { $0.count == 1 } && Set(tasksBySubmission.keys) == submissions
+        let pass = submissions.count == expected && first.appended.count == expected - 1 && accepted.count == expected
+            && Set(accepted) == submissions && singleTasks
+        return (pass, "submissions=\(submissions.count) appended=\(first.appended.count) accepted=\(accepted.count) tasks=\(tasksBySubmission.mapValues(\.count))")
+    }
+
+    private func updateSummary(_ connection: Connection?) -> String {
+        let updated = connection?.updated ?? []
+        let committed = updated.filter { $0.outcome == "committed" }.count
+        let rejected = updated.filter { $0.outcome == "rejected" }.count
+        let revision = updated.last?.revision.map(String.init) ?? "-"
+        return "committed=\(committed) rejected=\(rejected) last_revision=\(revision) updates_in=\(connection?.inTypes["memory.update"] ?? 0) errors_in=\(connection?.errors ?? [])"
+    }
+
+    private func updateVerdict() -> Bool? {
+        guard resumes.first?.contains("history") == true else { return nil }
+        let updated = connections.flatMap(\.updated)
+        return !updated.isEmpty && updated.allSatisfy { $0.outcome == "committed" } && connections.allSatisfy { $0.errors.isEmpty }
+    }
+
     private func reportFirstConnection(accepted: Double?, firstCommand: Double?, finished: Double?, stalled: Bool) throws {
         func seconds(_ value: Double?) -> String { value.map { String(format: "%.3f", $0) } ?? "-" }
         let first = connections.first
@@ -455,13 +546,28 @@ final class LiveReconnectProbe {
         } else {
             outcome = "unfinished"
         }
+        let reclicked = board.clicks.filter { click in
+            Board.targets.prefix(click.stage).contains { $0.contains(click.point) }
+        }
+        printRecord(oldTargetClicks: reclicked.count)
         let commandsAfterStall = stalled && firstCommand != nil
         print("first_connection connections=\(connections.count) resume_keys=\(resumes.map { $0.joined(separator: "+") }) "
               + "texts_out=\(first?.textsOut.count ?? 0) accepted=\(first?.accepted.count ?? 0) commands=\(first?.commands.count ?? 0) "
               + "errors=\(first?.errors ?? []) in=\(first?.inTypes.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" } ?? [])")
+        let verdict = updateVerdict()
+        print("first_connection_memory_updated \(updateSummary(first)) history_offered=\(resumes.first?.contains("history") == true) "
+              + "verdict=\(verdict.map { $0 ? "PASS" : "FAIL" } ?? "NOT_TESTED")")
         print("first_connection_result outcome=\(outcome) accepted=\(seconds(accepted)) first_command=\(seconds(firstCommand)) "
               + "finished=\(seconds(finished)) stage=\(board.stage) moved_after_stall=\(commandsAfterStall)")
         guard outcome == "finished" else { throw OpenSkydiveError.message("FAIL first connection \(outcome)") }
+        guard verdict != false else {
+            throw OpenSkydiveError.message("FAIL first connection with history sent no memory.updated, rejected one or received an error")
+        }
+        if let outboxVerdict = outboxVerdict() {
+            print("outbox_verdict \(outboxVerdict.pass ? "PASS" : "FAIL") \(outboxVerdict.detail)")
+            guard outboxVerdict.pass else { throw OpenSkydiveError.message("FAIL outbox \(outboxVerdict.detail)") }
+        }
+        guard reclicked.isEmpty else { throw OpenSkydiveError.message("FAIL a click repeated on an old target") }
         print("PASS first connection")
     }
 
@@ -484,8 +590,12 @@ final class LiveReconnectProbe {
         let reclicked = board.clicks.filter { click in
             Board.targets.prefix(click.stage).contains { $0.contains(click.point) }
         }
+        let expectedTexts = secondText ? 2 : 1
+        let textsOnce = firstRequestText
+            ? Set(texts).count == expectedTexts
+            : texts.count == expectedTexts && later.allSatisfy(\.textsOut.isEmpty)
         let fifthPass: Bool? = recovered.map { _ in
-            texts.count == 1 && later.allSatisfy(\.textsOut.isEmpty)
+            textsOnce && tasksBySubmission.values.allSatisfy { $0.count <= 1 }
                 && Set(succeeded).count == succeeded.count && reclicked.isEmpty
         }
         print("connections=\(connections.count) resume_keys=\(resumes.map { $0.joined(separator: "+") })")
@@ -495,15 +605,18 @@ final class LiveReconnectProbe {
             print("connection \(index + 1) created_keys=\(created.keys.sorted()) history_keys=\(history?.keys.sorted() ?? []) "
                   + "history.resume=\(history?["resume"].map { "\($0)" } ?? "absent") texts_out=\(connection.textsOut.count) "
                   + "accepted=\(connection.accepted.count) commands=\(connection.commands.count) "
-                  + "results=\(connection.results.map(\.status)) errors=\(connection.errors) in=\(connection.inTypes.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" })")
+                  + "memory.updated=[\(updateSummary(connection))] results=\(connection.results.map(\.status)) errors=\(connection.errors) in=\(connection.inTypes.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" })")
         }
         print("board stage=\(board.stage) clicks=\(board.clicks.count) misses=\(board.clicks.filter { !$0.hit }.count) old_target_clicks=\(reclicked.count)")
+        printRecord(oldTargetClicks: reclicked.count)
         print("1 first connection accepted and acting: \(status(firstPass))")
         print("2 transport loss detected, waiting with countdown: \(status(secondPass))")
         print("3 new session.created with resumed history: \(status(thirdPass))")
         print("4 task continued on the new connection: \(status(fourthPass)) later_commands=\(laterCommands)")
-        print("5 no resent text and no repeated click: \(status(fifthPass)) texts_out=\(texts.count)")
-        let all = [firstPass, secondPass, thirdPass, fourthPass, fifthPass]
+        print("5 each text keeps one submission id, one task and no repeated click: \(status(fifthPass)) texts_out=\(texts.count)")
+        let sixthPass = updateVerdict()
+        print("6 every run with history sent memory.updated committed and received no error: \(status(sixthPass))")
+        let all = [firstPass, secondPass, thirdPass, fourthPass, fifthPass, sixthPass ?? true]
         guard all.allSatisfy({ $0 == true }) else {
             throw OpenSkydiveError.message("FAIL live reconnect")
         }

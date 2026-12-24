@@ -187,7 +187,17 @@
         }
        ]
       }
-     }
+     },
+     "settled": [
+      {
+       "type": "memory.updated",
+       "event_id": "t1",
+       "update_id": "u1",
+       "outcome": "committed",
+       "revision": 1
+      }
+     ],
+     "replies": []
     }
    ]
   },

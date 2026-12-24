@@ -315,7 +315,7 @@ extension RealtimeConfirmation {
         }
         let valid = try command(fields)
         guard let request = Request(valid, in: frame, holding: false),
-              request.target == CGPoint(x: -1279, y: 599), request.duration == .seconds(10),
+              request.target == CGPoint(x: -1280, y: 598), request.duration == .seconds(10),
               Request(valid, in: frame, holding: true) == nil else { throw failure() }
         let invalid: [String: [Any]] = [
             // NaN and infinity cannot arrive in JSON; core/tests/fixtures/commands/confirmation.json has the rest.
@@ -385,7 +385,7 @@ extension RealtimeConfirmation {
         accepted.decide(.approved)
         guard confirmation.approvedTarget == nil,
               await confirmation.wait(for: accepted, isCurrent: { true }) == .approved,
-              confirmation.pendingID == nil, confirmation.approvedTarget == CGPoint(x: -1279, y: 599),
+              confirmation.pendingID == nil, confirmation.approvedTarget == CGPoint(x: -1280, y: 598),
               await confirmation.review(cancel, in: frame, holding: false, isCurrent: { false }) == .invalid,
               confirmation.approvedTarget == nil else { throw failure() }
         let reentered = Review(request)

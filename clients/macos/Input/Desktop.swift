@@ -146,7 +146,6 @@ enum Desktop {
         return LocalCapture(filter: filter, config: config, displayID: displayID, bounds: CGDisplayBounds(displayID))
     }
 
-    /// The screen point at the centre of a video pixel (core `frameToScreen`).
     static func position(x: Int, y: Int, frame: ScreenGeometry) throws -> CGPoint {
         let bounds = frame.displayBounds
         let edges = [Double(bounds.minX), Double(bounds.minY), Double(bounds.width), Double(bounds.height)]

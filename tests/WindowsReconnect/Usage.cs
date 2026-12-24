@@ -290,7 +290,7 @@ static class UsageChecks
                 { id = "s1", state_revision = offered["state_snapshot"]!["revision"], window_index = 0, history = offered["history"] } }));
             stored.Pump();
             stored.Frame();
-            stored.Accept(ready, ready.Messages("input.text.append").Single());
+            OutboxScenarios.Accept(stored, offered["input"]![0]!["submission_id"]!.GetValue<string>());
             Refuse(stored, ready, "blocked", Blocked);
             ExpectNoApproval(stored);
         }

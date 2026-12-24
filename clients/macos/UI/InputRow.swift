@@ -68,14 +68,7 @@ final class PromptMeasure {
 }
 
 struct InputRow: Layout {
-    struct Coach {
-        static let leading = 10.0
-        static let trailing = 5.0
-        static let gap = 2.0
-        static let lineHeight = 12.0
-    }
-
-    let coach: Bool
+    let layout: UICore.ComposerLayout
     var expansion: Double
     var textHeight: Double
 
@@ -89,19 +82,23 @@ struct InputRow: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard let editor = subviews.first, let buttons = subviews.last, subviews.count == 2 else { return }
-        let buttonWidth = buttons.sizeThatFits(.unspecified).width
-        if coach {
-            let width = max(0, bounds.width - Coach.leading - Coach.gap - buttonWidth - Coach.trailing)
-            editor.place(at: CGPoint(x: bounds.minX + Coach.leading, y: bounds.midY), anchor: .leading,
-                         proposal: ProposedViewSize(width: width, height: Coach.lineHeight))
-            buttons.place(at: CGPoint(x: bounds.maxX - Coach.trailing, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
-            return
+        guard let editor = subviews.first else { return }
+        let anchor: CGPoint
+        if let trailing = layout.anchorTrailing {
+            let width = max(0, bounds.width - layout.editorLeading - layout.editorTrailing)
+            editor.place(at: CGPoint(x: bounds.minX + layout.editorLeading, y: bounds.midY), anchor: .leading,
+                         proposal: ProposedViewSize(width: width, height: layout.editorHeight))
+            anchor = CGPoint(x: bounds.maxX - trailing, y: bounds.midY)
+        } else {
+            let place = InputGeometry.layout(width: bounds.width, buttons: layout.trailingWidth, textHeight: textHeight,
+                                             expansion: expansion)
+            editor.place(at: CGPoint(x: bounds.minX + place.text_x, y: bounds.minY + place.text_y), anchor: .topLeading,
+                         proposal: ProposedViewSize(width: place.text_width, height: place.text_height))
+            anchor = CGPoint(x: bounds.minX + place.buttons_right, y: bounds.minY + place.buttons_center)
         }
-        let place = InputGeometry.layout(width: bounds.width, buttons: buttonWidth, textHeight: textHeight, expansion: expansion)
-        editor.place(at: CGPoint(x: bounds.minX + place.text_x, y: bounds.minY + place.text_y), anchor: .topLeading,
-                     proposal: ProposedViewSize(width: place.text_width, height: place.text_height))
-        buttons.place(at: CGPoint(x: bounds.minX + place.buttons_right, y: bounds.minY + place.buttons_center), anchor: .trailing,
-                      proposal: .unspecified)
+        for (control, slot) in zip(subviews.dropFirst(), layout.trailing) {
+            control.place(at: CGPoint(x: anchor.x + slot.frame.midX, y: anchor.y + slot.frame.midY), anchor: .center,
+                          proposal: ProposedViewSize(slot.frame.size))
+        }
     }
 }

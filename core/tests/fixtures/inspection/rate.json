@@ -1,6 +1,6 @@
 {
   "name": "rate",
-  "source": "ExternalScreenEncoder.targetBitrate; tools/compare-rate.sh 952-group original Mac/Windows formula",
+  "source": "Client behavior specification",
   "steps": [
     {"request": {"op": "targetBitrate", "pixels": 100, "fps": 30, "scale": 1}, "expect": {"ok": 500000}},
     {"request": {"op": "targetBitrate", "pixels": 307200, "fps": 60, "scale": 1}, "expect": {"ok": 1228800}},

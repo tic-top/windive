@@ -10,7 +10,7 @@ struct SessionLink {
         let ink: Bool
         let resume: [String: Any]
         let resumeAfter: ((String?, String?) throws -> [String: Any]?)?
-        let kept: @MainActor ([String: Any]) -> [String: Any]
+        let kept: @MainActor ([String: Any]) throws -> [String: Any]
         let screen: [String: Any]?
         let guidance: [String: Any]
         var reserved: ConnectionReservation.Claim?

@@ -47,7 +47,7 @@ enum DeveloperProbe {
         defer { defaults.removePersistentDomain(forName: suite) }
         let first = SettingsStore(arguments: [])
         first.open(defaults, existing: true)
-        try check(!first.developer.visible && !first.flag(.keepSession) && first.number(.composerTopOffset) == Composer.topInset,
+        try check(!first.developer.visible && !first.flag(.keepSession) && first.number(.composerTopOffset) == ComposerMover.topInset,
                   "Developer defaults")
         defaults.set(true, forKey: "skydive.showDeveloperSettings")
         try first.change(.keepSession, to: true)

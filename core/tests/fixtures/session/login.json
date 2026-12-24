@@ -1,6 +1,6 @@
 {
  "name": "login",
- "source": "Synthetic desktop client fixtures",
+ "source": "Client behavior specification",
  "steps": [
   {"handle": null, "request": {"op": "login", "authMethod": "chatgpt", "authToken": "header.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdC0xIn19.signature"}, "response": {"ok": "acct-1"}},
   {"handle": null, "request": {"op": "login", "authMethod": "chatgpt", "authToken": "opaque"}, "response": {"ok": null}},

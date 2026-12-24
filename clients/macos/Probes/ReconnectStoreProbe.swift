@@ -5,7 +5,7 @@ extension ReconnectProbe {
     static func inFolder(_ work: (TaskLedger.Location) async throws -> Void) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("openskydive-tasks-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        try await work(.init(directory: folder) { _ in Data(repeating: 43, count: 32) })
+        try await work(.init(directory: folder, outbox: false) { _ in Data(repeating: 43, count: 32) })
     }
 
     static func saving(_ location: TaskLedger.Location) -> ReconnectProbe {
@@ -71,6 +71,27 @@ extension ReconnectProbe {
             try check(probe.stored(location, "account-a") == 3, "重连前后的任务都已保存")
         }
         print("PASS stored tasks survive a failed start, two losses and a failed reconnect in one store")
+    }
+
+    static func sessionTasksWhenNotRemembered() async throws {
+        try await inFolder { location in
+            let probe = ReconnectProbe(tasks: location)
+            let session = probe.session!
+            try await probe.startVoice()
+            let ledger = try require(session.ledger, "没开记住任务时也要有本次会话的任务库")
+            let directory = try require(ledger.temporaryDirectory, "本次会话的任务库应在临时目录")
+            try check(probe.offered == (0, false), "首次连接带新建的历史：\(probe.offered)")
+            try probe.update(0)
+            try probe.loseTransport()
+            try await probe.reconnect(2)
+            try check(probe.offered == (1, true) && session.ledger === ledger, "重连续用同一历史：\(probe.offered)")
+            try check(session.view.tasks.count == 1, "重连后任务还在：\(session.view.tasks.count)")
+            try check(!FileManager.default.fileExists(atPath: location.directory.path), "不写进记住任务的目录")
+            session.disconnect()
+            try check(!FileManager.default.fileExists(atPath: directory.path), "会话结束后删掉临时任务库")
+            try check(probe.notices.isEmpty, "不提示任务存储：\(probe.notices)")
+        }
+        print("PASS tasks not remembered still resume the history after a loss, from a session store removed at the end")
     }
 
     static func brokenStoreLeavesTheSession() async throws {
@@ -170,12 +191,16 @@ extension ReconnectProbe {
             let before = try reader.integer("SELECT count(*) FROM rows")
             nonisolated(unsafe) let holder = try LedgerSQLite(file)
             try holder.execute("BEGIN IMMEDIATE")
-            try probe.update(base)
-            try check(reader.integer("SELECT count(*) FROM rows") == before, "写入应被挡住")
             DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { try? holder.execute("ROLLBACK") }
+            let started = ContinuousClock.now
+            try probe.update(base)
+            try check(ContinuousClock.now - started > .milliseconds(200), "更新应等到写入完成才返回")
+            try check(reader.integer("SELECT count(*) FROM rows") > before, "回执发出前任务更新应已存盘")
+            try check(probe.replays[0].sent.contains { $0["type"] as? String == "memory.updated" && $0["outcome"] as? String == "committed" },
+                      "写入完成后才回执")
             try probe.replays[0].emit(["type": "computer.commands", "batch_seq": 1, "updates": [[
                 "op": "ready", "command_id": "after-save", "command": ["type": "computer.click"]]]])
-            try check(reader.integer("SELECT count(*) FROM rows") > before, "执行命令前任务更新应已存盘")
+            try check(probe.replays[0].results["after-save"] != nil, "回执之后命令照常执行")
             session.disconnect()
         }
         print("PASS a command that follows a task update runs only after the update is on disk")

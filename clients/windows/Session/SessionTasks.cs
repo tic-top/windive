@@ -22,7 +22,12 @@ sealed partial class SessionController
         outboxSent.Clear();
         outboxPrompts.Clear();
         tasksNotice = new();
-        if (pattern || resuming != null || !Settings.RememberTasks || account == null || TaskLocation == null) return;
+        if (pattern || resuming != null || account == null || TaskLocation == null) return;
+        if (!Settings.RememberTasks)
+        {
+            OpenSessionLedger(account, TaskLocation.Outbox);
+            return;
+        }
         TaskLedger? opened = null;
         try
         {
@@ -43,6 +48,22 @@ sealed partial class SessionController
         }
     }
 
+    void OpenSessionLedger(string owner, bool? outbox)
+    {
+        TaskLedger? opened = null;
+        try
+        {
+            opened = new TaskLedger(TaskLedger.Location.Session() with { Outbox = outbox }, owner, scope);
+            opened.Start();
+            history.Store(opened, tasksNotice);
+            ledger = opened;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            opened?.Dispose();
+        }
+    }
+
     internal void ShowTasksNotice()
     {
         var keys = tasksNotice.Take();
@@ -57,13 +78,12 @@ sealed partial class SessionController
 
     internal void ForgetTasks()
     {
-        restoring?.Remove("state_snapshot");
-        restoring?.Remove("history");
         if (TaskLocation == null) return;
         IReadOnlyList<JsonObject> unsent = [];
         if (ledger is { } opened)
         {
             opened.Forget();
+            if (restoring != null) restoring = opened.Kept(restoring);
             unsent = opened.TakeUnsent();
             outboxSent.UnionWith(opened.Outbox ?? []);
             opened.End();

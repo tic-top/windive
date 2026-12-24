@@ -7,9 +7,11 @@ from unittest.mock import AsyncMock, Mock, patch
 from PIL import Image
 from av import VideoFrame
 
+import harness
 import sglang_session
 import tasks
 from server import Frame, Reply, Session
+from test_gateway import acts, official
 
 
 def screen(stamp):
@@ -40,7 +42,7 @@ class BookTests(unittest.TestCase):
         book.submit("one")
         book.submit("two")
         self.assertEqual([(task.id, task.state) for task in book.tasks.values()], [(1, "queued"), (2, "active")])
-        book.apply({"op": "finish"})
+        book.apply({"op": "stop", "task_id": 2})
         self.assertEqual([(task.id, task.state) for task in book.open_tasks()], [(1, "active")])
 
     def test_a_task_that_was_only_waiting_can_be_resumed_after_newer_input(self):
@@ -51,19 +53,11 @@ class BookTests(unittest.TestCase):
         self.assertTrue(book.apply({"op": "activate", "task_id": 1}).applied)
         self.assertEqual([(task.id, task.state) for task in book.open_tasks()], [(1, "active"), (2, "queued")])
 
-    def test_without_task_actions_new_input_replaces_the_old_task(self):
-        book = tasks.TaskBook(keeps=lambda: False)
-        book.submit("one")
-        book.submit("two")
-        self.assertEqual([(task.id, task.state) for task in book.tasks.values()], [(1, "done"), (2, "active")])
-        self.assertEqual(book.tasks[1].reason, "replaced")
-        self.assertEqual(book.context(), "two")
-
     def test_stopping_the_active_task_continues_with_the_next_queued_one(self):
         book = tasks.TaskBook()
         for text in ("one", "two", "three"):
             book.submit(text)
-        outcome = book.apply({"type": "task", "op": "finish", "task_id": 3})
+        outcome = book.apply(*acts("stop task3"))
         self.assertEqual(outcome.commands, [])
         self.assertEqual([(task.id, task.state) for task in book.open_tasks()], [(1, "active"), (2, "queued")])
         self.assertEqual(book.request(), "one")
@@ -72,53 +66,39 @@ class BookTests(unittest.TestCase):
         book = tasks.TaskBook()
         book.submit("one")
         book.submit("two")
-        self.assertEqual(book.apply({"op": "finish", "task_id": 2}).commands, [])
-        self.assertEqual(book.apply({"op": "finish", "task_id": 1}).commands,
+        self.assertEqual(book.apply({"op": "stop", "task_id": 2}).commands, [])
+        self.assertEqual(book.apply({"op": "stop", "task_id": 1}).commands,
                          [{"type": "computer.task.finish", "task_id": 1}])
 
-    def test_names_from_one_reply_point_at_the_tasks_it_created(self):
+    def test_voice_names_point_at_the_tasks_they_created(self):
         book = tasks.TaskBook()
         book.submit("one")
-        names = {}
-        book.apply({"op": "request", "text": "heard this"}, aliases=names)
-        book.apply({"op": "queue", "text": "later"}, aliases=names)
-        self.assertEqual(names, {"v1": 2, "v2": 3})
-        book.apply({"op": "queue", "task_alias": "v1"}, aliases=names)
-        self.assertEqual([(task.id, task.state) for task in book.open_tasks()],
-                         [(1, "active"), (3, "queued"), (2, "queued")][:1] + [(3, "queued"), (2, "queued")])
-        self.assertTrue(book.apply({"op": "finish", "task_alias": "v2"}, aliases=names).applied)
-        self.assertFalse(book.apply({"op": "finish", "task_alias": "v9"}, aliases=names).applied)
-        self.assertFalse(book.apply({"op": "finish", "task_alias": "v1"}).applied)
+        book.apply({"op": "request", "voice": "v1", "text": "heard this"})
+        book.apply({"op": "request", "voice": "v2", "text": "and this"})
+        self.assertEqual(book.voices, {"v1": 2, "v2": 3})
+        self.assertEqual([(task.id, task.state) for task in book.open_tasks()], [(3, "active"), (1, "queued"), (2, "queued")])
+        self.assertTrue(book.apply({"op": "stop", "task_alias": "v2"}).applied)
+        self.assertFalse(book.apply({"op": "stop", "task_alias": "v9"}).applied)
+        self.assertTrue(book.apply({"op": "activate", "task_alias": "v1"}).applied)
+        self.assertEqual(book.active_id, 2)
 
     def test_stopping_a_queued_task_sends_nothing_to_the_client(self):
         book = tasks.TaskBook()
         book.submit("one")
         book.submit("two")
-        outcome = book.apply({"type": "task", "op": "finish", "task_id": 1})
+        outcome = book.apply(*acts("stop task1"))
         self.assertEqual((outcome.applied, outcome.commands), (True, []))
         self.assertEqual(book.active_id, 2)
-
-    def test_a_bare_stop_belongs_to_the_task_the_model_was_answering(self):
-        book = tasks.TaskBook()
-        book.submit("old")
-        answering = book.active_id
-        book.submit("new")
-        outcome = book.apply({"type": "task", "op": "finish"}, answering)
-        self.assertEqual(outcome.commands, [])
-        self.assertEqual(book.request(), "new")
-        nothing = book.apply({"type": "task", "op": "finish"}, None)
-        self.assertFalse(nothing.applied)
-        self.assertEqual(book.request(), "new")
 
     def test_unknown_or_finished_tasks_change_nothing(self):
         book = tasks.TaskBook()
         book.submit("one")
         version = book.version
-        for action in ({"op": "finish", "task_id": 9}, {"op": "finish", "task_id": True}, {"op": "finish", "task_id": "1"},
-                       {"op": "activate", "task_id": 7}, {"op": "queue", "text": "  "}, {"op": "request"}, {"op": "nope"}):
+        for action in ({"op": "stop", "task_id": 9}, {"op": "activate", "task_id": 7}, {"op": "queue", "task_id": 8},
+                       {"op": "title", "task_id": 9, "text": "x"}, {"op": "stop", "task_alias": "v3"}):
             self.assertFalse(book.apply(dict(action, type="task")).applied, action)
-        book.apply({"type": "task", "op": "finish", "task_id": 1})
-        again = book.apply({"type": "task", "op": "finish", "task_id": 1})
+        book.apply(*acts("stop task1"))
+        again = book.apply(*acts("stop task1"))
         self.assertFalse(again.applied)
         self.assertGreater(book.version, version)
 
@@ -129,62 +109,28 @@ class BookTests(unittest.TestCase):
         self.assertTrue(book.apply({"op": "activate", "task_id": 1}).applied)
         self.assertEqual([(task.id, task.state) for task in book.open_tasks()], [(1, "active"), (2, "queued")])
         self.assertFalse(book.apply({"op": "activate", "task_id": 1}).applied)
-        book.apply({"op": "finish", "task_id": 1})
-        book.apply({"op": "finish", "task_id": 2})
+        book.apply({"op": "stop", "task_id": 1})
+        book.apply({"op": "stop", "task_id": 2})
         self.assertEqual(book.open_tasks(), [])
         book.apply({"op": "activate", "task_id": 1})
         self.assertEqual(book.request(), "one")
 
-    def test_queue_moves_the_active_task_back_or_adds_a_later_one(self):
+    def test_queue_moves_the_active_task_back(self):
         book = tasks.TaskBook()
         book.submit("one")
         self.assertFalse(book.apply({"op": "queue", "task_id": 1}).applied)
-        self.assertTrue(book.apply({"op": "queue", "text": "later"}).applied)
-        self.assertFalse(book.apply({"op": "queue", "text": "later"}).applied)
+        book.submit("two")
+        self.assertTrue(book.apply({"op": "queue", "task_id": 2}).applied)
         self.assertEqual([(task.id, task.state) for task in book.open_tasks()], [(1, "active"), (2, "queued")])
-        self.assertTrue(book.apply({"op": "queue", "task_id": 1}).applied)
-        self.assertEqual([(task.id, task.state) for task in book.open_tasks()], [(2, "active"), (1, "queued")])
-
-    def test_a_queued_request_with_nothing_active_starts_at_once(self):
-        book = tasks.TaskBook()
-        book.apply({"op": "queue", "text": "later"})
-        self.assertEqual(book.request(), "later")
 
     def test_a_spoken_request_becomes_the_active_task(self):
         book = tasks.TaskBook()
         book.submit("one")
-        book.apply({"op": "request", "text": "close the window"})
+        book.apply({"op": "request", "voice": "v1", "text": "close the window"})
         self.assertEqual([(task.id, task.state, task.source) for task in book.open_tasks()],
                          [(2, "active", "spoken_summary"), (1, "queued", "typed")])
-        self.assertFalse(book.apply({"op": "request", "text": "close the window"}).applied)
-
-    def test_speech_revisions_update_one_task_and_a_dropped_draft_restores_the_old_one(self):
-        book = tasks.TaskBook()
-        book.submit("one")
-        book.hear("open", False)
-        book.hear("open the mail", False)
-        self.assertEqual([task.request for task in book.open_tasks()], ["open the mail", "one"])
-        book.drop_draft()
-        self.assertEqual([(task.id, task.state) for task in book.open_tasks()], [(1, "active")])
-        book.hear("open the mail", True)
-        book.hear("then the calendar", True)
-        self.assertEqual(len(book.tasks), 3)
-
-    def test_typed_input_replaces_a_speech_draft(self):
-        book = tasks.TaskBook()
-        book.hear("open", False)
-        book.submit("type this")
-        self.assertEqual([task.request for task in book.open_tasks()], ["type this"])
-        self.assertEqual(len(book.tasks), 1)
-        self.assertIsNone(book.draft)
-
-    def test_context_stays_plain_for_one_task_and_lists_the_rest_for_more(self):
-        book = tasks.TaskBook()
-        self.assertEqual(book.context(), "")
-        book.submit("one")
-        self.assertEqual(book.context(), "one")
-        book.submit("two\nlines")
-        self.assertEqual(book.context(), "two\nlines\n\nOpen tasks:\n#2 active: two lines\n#1 queued: one")
+        self.assertFalse(book.apply({"op": "request", "voice": "v2", "text": "close the window"}).applied)
+        self.assertEqual(book.voices, {"v1": 2, "v2": 2})
 
     def test_the_model_hears_about_tasks_only_when_there_is_more_than_one(self):
         book = tasks.TaskBook()
@@ -194,9 +140,9 @@ class BookTests(unittest.TestCase):
         self.assertTrue(book.attention())
         self.assertEqual(book.notice(), "#2 active: two\n#1 queued: one")
         self.assertEqual(book.notice(), "")
-        book.apply({"op": "finish", "task_id": 2})
+        book.apply({"op": "stop", "task_id": 2})
         self.assertEqual(book.notice(), "#1 active: one")
-        book.apply({"op": "finish", "task_id": 1})
+        book.apply({"op": "stop", "task_id": 1})
         self.assertEqual(book.notice(), "")
         self.assertFalse(book.attention())
 
@@ -234,90 +180,55 @@ class BookTests(unittest.TestCase):
 
 
 class ParseTests(unittest.TestCase):
-    def test_compact_lines_and_aliases(self):
+    def read(self, reply):
+        reader = sglang_session.ReplyReader()
+        reader.feed(reply)
+        reader.close()
+        return reader
+
+    def test_task_lines(self):
         task = lambda **fields: {"type": "task"} | fields
         parse = tasks.parse_line
-        self.assertEqual(parse("stop"), task(op="finish"))
-        self.assertEqual(parse("stop 3"), task(op="finish", task_id=3))
-        self.assertEqual(parse("Stop #3"), task(op="finish", task_id=3))
-        self.assertEqual(parse("task.finish 3"), task(op="finish", task_id=3))
-        self.assertEqual(parse("task.stop"), task(op="finish"))
-        self.assertEqual(parse("activate 2"), task(op="activate", task_id=2))
-        self.assertEqual(parse("task.activate 2"), task(op="activate", task_id=2))
-        self.assertEqual(parse("queue 4"), task(op="queue", task_id=4))
-        self.assertEqual(parse("queue send the report"), task(op="queue", text="send the report"))
-        self.assertEqual(parse("request open the mail"), task(op="request", text="open the mail"))
-        self.assertEqual(parse("task.request 12 apples"), task(op="request", text="12 apples"))
-        self.assertEqual(parse("stop v1"), task(op="finish", task_alias="v1"))
+        self.assertEqual(parse("stop 3"), task(op="stop", task_id=3, success=False))
+        self.assertEqual(parse("Stop #3"), task(op="stop", task_id=3, success=False))
+        self.assertEqual(parse("stop task3 success"), task(op="stop", task_id=3, success=True))
+        self.assertEqual(parse("stop v1"), task(op="stop", task_alias="v1", success=False))
         self.assertEqual(parse("activate V2"), task(op="activate", task_alias="v2"))
-        self.assertIsNone(parse("finish"))
+        self.assertEqual(parse("queue 4"), task(op="queue", task_id=4))
+        self.assertEqual(parse("request v1 Book it"), task(op="request", text="Book it", voice="v1"))
+        self.assertEqual(parse("title task1 Trip"), task(op="title", task_id=1, text="Trip"))
 
     def test_malformed_task_lines_are_not_actions(self):
-        for line in ("stop the music", "activate", "activate later", "queue", "request", "stop 3 4"):
+        for line in ("stop", "stop the music", "stop task1 maybe", "stop 3 4", "activate", "activate later", "queue", "queue send it",
+                     "request", "request open the mail", "title task1", "finish", "task.finish 3"):
             self.assertIsNone(tasks.parse_line(line), line)
 
-    def test_task_verbs_are_only_read_where_the_model_was_taught_them(self):
-        for line in ("stop 2", "request v1 open the mail", "queue send it", "activate 3"):
-            self.assertIsNone(sglang_session.parse_compact_action(line), line)
-            reader = sglang_session.ReplyReader(True, lambda action: action)
-            reader.feed(line)
-            reader.close()
-            self.assertEqual([action["type"] for action in reader.actions], ["wait"], line)
-        reader = sglang_session.ReplyReader(True, lambda action: action, taught_tasks=True)
-        reader.feed('request fix {"a": 1} in the file')
-        reader.close()
-        self.assertEqual(reader.actions, [{"type": "task", "op": "request", "text": 'fix {"a": 1} in the file'}])
-        json_action = {"type": "task", "op": "finish", "task_id": 2}
-        self.assertEqual(sglang_session.parse_model_reply(json.dumps(json_action)), json_action)
-
     def test_a_reply_can_stop_a_task_and_go_on(self):
-        reader = sglang_session.ReplyReader(True, lambda action: action, taught_tasks=True)
-        reader.feed("stop 2\nrequest read the page\nclick 5 6\nwait")
-        reader.close()
-        self.assertEqual([action["type"] for action in reader.actions], ["task", "task", "click", "wait"])
+        reader = self.read('stop 2\nrequest v1 fix {"a": 1} in the file\nmove5,6\nclick')
+        self.assertEqual([action["type"] for action in reader.actions], ["task", "task", "move", "click"])
+        self.assertEqual(reader.actions[1]["text"], 'fix {"a": 1} in the file')
 
     def test_inspect_may_follow_a_task_action_but_not_a_command(self):
-        reader = sglang_session.ReplyReader(True, lambda action: action, taught_tasks=True)
-        reader.feed("stop 2\ninspect\n")
-        reader.close()
-        self.assertEqual([action["type"] for action in reader.actions], ["task", "inspect"])
-        self.assertEqual(reader.cut, "")
-        mixed = sglang_session.ReplyReader(True, lambda action: action)
-        mixed.feed("click 5 5\ninspect\n")
-        mixed.close()
+        reader = self.read("stop 2\ninspect\n")
+        self.assertEqual(([action["type"] for action in reader.actions], reader.cut), (["task", "inspect"], ""))
+        mixed = self.read("click\ninspect\n")
         self.assertEqual((mixed.cut, [action["type"] for action in mixed.actions]), ("inspect_with_others", ["click"]))
 
-    def test_the_prompt_teaches_tasks_only_when_switched_on_and_only_in_extended(self):
-        def prompt(mode):
-            with patch.dict("os.environ", SD_PROMPT_MODE=mode):
-                return sglang_session.SglangStreamSession(Mock(), "macos").system_prompt()
-        with patch.dict("os.environ", SD_TASKS="1"):
-            self.assertIn("stop is not finish", prompt("extended"))
-            self.assertNotIn("stop N", prompt("compact"))
-            self.assertNotIn("stop N", prompt("harness"))
-        with patch.dict("os.environ", {}, clear=True):
-            self.assertEqual(prompt("extended"), f"Platform: macos\n{sglang_session.EXTENDED_ACTION_PROMPT}")
-
     def test_the_task_list_reaches_the_model_and_the_new_window(self):
-        stream = sglang_session.SglangStreamSession(Mock(), "macos")
-        turn = sglang_session.TurnInput(0, 0, 0, [], [], task_summary="#2 active: two\n#1 queued: one")
-        chunk = stream.build_chunk(turn, "two", False)
-        self.assertIn("[TASKS]\n#2 active: two\n#1 queued: one", chunk)
-        self.assertLess(chunk.index("[TASKS]"), chunk.index("[VISION]") if "[VISION]" in chunk else len(chunk))
         book = tasks.TaskBook()
+        stream = sglang_session.SglangStreamSession(Mock(), "macos", book=book)
         book.submit("one")
         book.submit("two")
-        body = sglang_session.compacted_body(book.context(), ["User: one"])
-        self.assertIn("#1 queued: one", body)
-        self.assertIn("#2 active: two", body)
-        self.assertNotIn("[TASKS]", stream.build_chunk(sglang_session.TurnInput(0, 0, 0, [], []), "two", False))
+        chunk = stream.build_chunk(sglang_session.TurnInput(0, 0, [], [], task_summary=book.notice()), False)
+        self.assertIn("Open tasks:\ntask2 active: two\ntask1 queued: one", chunk)
+        body = stream.reset_body()
+        self.assertIn("task1 queued: one", body)
+        self.assertIn("task2 active: two", body)
+        self.assertNotIn("Open tasks", stream.build_chunk(sglang_session.TurnInput(0, 0, [], []), False))
 
 
 class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        switch = patch.dict("os.environ", SD_TASKS="1")
-        switch.start()
-        self.addCleanup(switch.stop)
         self.session = Session(None, "macos")
         self.addAsyncCleanup(self.session.close)
         self.session.channel = Mock(readyState="open")
@@ -332,16 +243,20 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     def updates(self):
         return [update for event in self.events() if event["type"] == "computer.commands" for update in event["updates"]]
 
-    def listen(self, *actions, prompt_mode="extended"):
+    def attach(self, **fields):
+        self.session.stream = Mock(close=AsyncMock(), closing=set(), hears=True, harness=harness.Harness(book=self.session.book), turns=1, **fields)
+
+    def listen(self, *actions):
         replies = iter(actions)
         turns = []
 
-        async def step(turn, task, reply):
-            turns.append((turn, task))
-            return next(replies, {"type": "wait"}), 0.0
+        async def step(turn, reply):
+            turns.append(turn)
+            for action in acts(next(replies, "")):
+                reply.add(action)
+            return 0.0
 
-        self.session.stream = Mock(close=AsyncMock(), step=step, profile_name="qwen3_omni",
-                                   prompt_mode=prompt_mode, turns=1)
+        self.attach(step=step, profile_name="qwen3_omni")
         return turns
 
     async def test_a_retried_input_is_acknowledged_again_and_runs_once(self):
@@ -356,7 +271,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                          [("e1", "s1")] * 2 + [("e2", "s1")])
         self.assertEqual(len(turns), 1)
         self.assertEqual(len(self.session.book.tasks), 1)
-        self.assertEqual(self.session.task, "open Safari")
+        self.assertEqual(self.session.book.request(), "open Safari")
         self.session.interrupt()
 
     async def test_acceptance_carries_a_submission_id_only_when_the_client_sent_one(self):
@@ -378,16 +293,15 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.event("input.text.append", event_id="e2", submission_id="s2", text="second")
         await asyncio.sleep(0.1)
         self.assertEqual(self.session.book.request(), "second")
-        self.assertIn("second", [turn.user_text for turn, _ in turns])
+        self.assertIn("second", [turn.user_text for turn in turns])
         self.session.interrupt()
 
     async def test_stopping_a_task_never_hangs_up(self):
-        self.session.supports_hangup = True
-        turns = self.listen({"type": "task", "op": "finish", "task_id": 1})
+        turns = self.listen("stop task1")
         self.event("input.text.append", event_id="e1", text="open Safari")
         await asyncio.sleep(0.1)
         self.assertEqual([update["command"] for update in self.updates()],
-                         [{"type": "computer.task.finish", "task_id": 1}])
+                         [{"type": "computer.release"}, {"type": "computer.task.finish", "task_id": 1}])
         self.assertFalse(self.session.finished)
         self.assertEqual(self.session.book.open_tasks(), [])
         self.session.push_audio_pcm(bytes(3200))
@@ -396,29 +310,28 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(turns), 1)
 
     async def test_stopping_a_task_does_not_wait_for_a_receipt_that_never_comes(self):
-        self.listen({"type": "task", "op": "queue", "text": "later"}, {"type": "task", "op": "finish", "task_id": 9})
+        self.listen("request v1 later", "stop task9")
         self.event("input.text.append", event_id="e1", text="one")
         await asyncio.sleep(0.15)
         self.assertEqual(self.updates(), [])
         self.assertTrue(self.session.acked.is_set())
-        self.assertEqual(self.session.book.queued()[0].request, "later")
+        self.assertEqual(self.session.book.request(), "later")
         self.session.interrupt()
 
     async def test_the_next_queued_task_continues_and_the_model_is_told(self):
-        turns = self.listen({"type": "task", "op": "finish"})
+        turns = self.listen("stop task2")
         self.session.book.submit("first")
         self.session.book.submit("second")
-        self.session.submit("second", registered=True)
+        self.session.submit("second", task=self.session.book.active)
         await asyncio.sleep(0.15)
         self.assertEqual(self.updates(), [])
         self.assertGreaterEqual(len(turns), 2)
-        self.assertEqual(turns[0][0].task_summary, "#2 active: second\n#1 queued: first")
-        self.assertEqual(turns[1][0].task_summary, "#1 active: first")
-        self.assertEqual(turns[1][1], "first")
+        self.assertEqual(turns[0].task_summary, "task2 active: second\ntask1 queued: first")
+        self.assertEqual(turns[1].task_summary, "task1 active: first")
         self.session.interrupt()
 
     async def test_a_task_the_model_only_waited_on_comes_back_after_newer_input(self):
-        turns = self.listen({"type": "wait"}, {"type": "task", "op": "finish"})
+        turns = self.listen("", "stop task2")
         self.event("input.text.append", event_id="e1", text="load the report")
         await asyncio.sleep(0.1)
         self.event("input.text.append", event_id="e2", text="check the mail")
@@ -426,160 +339,58 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.session.book.tasks[1].state, "active")
         self.assertEqual(self.session.book.tasks[2].state, "done")
         self.assertEqual([update["command"]["type"] for update in self.updates()], [])
-        summaries = [turn.task_summary for turn, _ in turns]
-        self.assertIn("#2 active: check the mail\n#1 queued: load the report", summaries)
-        self.assertEqual(summaries[-1], "#1 active: load the report")
+        summaries = [turn.task_summary for turn in turns]
+        self.assertIn("task2 active: check the mail\ntask1 queued: load the report", summaries)
+        self.assertEqual(summaries[-1], "task1 active: load the report")
         self.session.interrupt()
 
     async def test_names_in_one_reply_work_before_the_model_knows_the_numbers(self):
         self.session.confirmed.set()
-        self.session.stream = Mock(close=AsyncMock(), prompt_mode="extended")
+        self.attach()
         self.session.book.submit("one")
         reply = Reply(self.session, self.session.latest)
-        reply.add({"type": "task", "op": "request", "text": "heard this"})
+        reply.add({"type": "task", "op": "request", "voice": "v1", "text": "heard this"})
         reply.add({"type": "task", "op": "queue", "task_alias": "v1"})
-        reply.add({"type": "task", "op": "finish", "task_alias": "v1"})
+        reply.add({"type": "task", "op": "stop", "task_alias": "v1"})
         self.assertEqual(reply.finished(), [])
         self.assertEqual({task.id: task.state for task in self.session.book.tasks.values()}, {1: "active", 2: "done"})
 
     async def test_only_the_last_task_ending_sends_a_client_command(self):
         self.session.confirmed.set()
-        self.session.stream = Mock(close=AsyncMock(), prompt_mode="extended")
+        self.attach()
         self.session.book.submit("one")
         self.session.book.submit("two")
-        self.assertEqual(self.session.dispatch({"type": "task", "op": "finish", "task_id": 2}, self.session.latest), [])
-        updates = self.session.dispatch({"type": "task", "op": "finish", "task_id": 1}, self.session.latest)
-        self.assertEqual([update["command"] for update in updates], [{"type": "computer.task.finish", "task_id": 1}])
-
-    async def test_compact_sessions_track_tasks_without_telling_the_model(self):
-        turns = self.listen({"type": "wait"}, prompt_mode="compact")
-        self.session.book.submit("first")
-        self.session.book.submit("second")
-        self.session.submit("second", registered=True)
-        await asyncio.sleep(0.1)
-        self.assertEqual(turns[0][0].task_summary, "")
-        self.assertEqual(turns[0][1], "second")
-        self.assertEqual(self.session.book.tasks[1].reason, "replaced")
-        self.session.interrupt()
-
-    async def test_a_stale_bare_stop_cannot_end_a_newer_task(self):
-        self.session.stream = Mock(close=AsyncMock(), prompt_mode="extended", turns=1)
-        self.session.confirmed.set()
-        self.session.book.submit("old")
-        reply = Reply(self.session, self.session.latest)
-        self.session.book.submit("new")
-        reply.add({"type": "task", "op": "finish"})
-        self.assertEqual(reply.finished(), [])
-        self.assertEqual(self.session.book.request(), "new")
-        self.assertEqual(self.session.book.tasks[1].state, "done")
+        self.assertEqual(self.session.dispatch({"type": "task", "op": "stop", "task_id": 2}, self.session.latest), [])
+        updates = self.session.dispatch({"type": "task", "op": "stop", "task_id": 1}, self.session.latest)
+        self.assertEqual([update["command"] for update in updates],
+                         [{"type": "computer.release"}, {"type": "computer.task.finish", "task_id": 1}])
 
     async def test_task_actions_run_even_when_the_screen_has_changed(self):
-        self.session.stream = Mock(close=AsyncMock(), prompt_mode="extended", turns=1)
+        self.attach()
         self.session.confirmed.set()
         self.session.book.submit("one")
         reply = Reply(self.session, self.session.latest)
         self.session.latest = Frame(VideoFrame.from_image(Image.new("RGB", (640, 480), "red")), time.monotonic(), 2)
-        reply.add({"type": "task", "op": "request", "text": "heard this"})
-        reply.add({"type": "click", "x": 1, "y": 1})
+        reply.add({"type": "task", "op": "request", "voice": "v1", "text": "heard this"})
+        reply.add(official("move1,1"))
         updates = reply.finished()
         self.assertEqual(updates, [])
         self.assertEqual(reply.verdict, "changed")
         self.assertEqual(self.session.book.request(), "heard this")
 
     async def test_task_actions_keep_the_receipt_summary_in_step_with_the_actions(self):
-        self.session.stream = Mock(close=AsyncMock(), prompt_mode="extended", turns=1)
+        self.attach()
         self.session.confirmed.set()
-        updates = self.session.dispatch({"type": "task", "op": "queue", "text": "later"}, self.session.latest)
+        updates = self.session.dispatch({"type": "task", "op": "request", "voice": "v1", "text": "later"}, self.session.latest)
         self.assertEqual(updates, [])
         self.assertEqual(self.session.unreported, [()])
         self.assertTrue(self.session.acked.is_set())
-        self.assertEqual(self.session.history, [])
 
-    async def test_finish_still_ends_the_session_and_every_task(self):
-        self.session.supports_hangup = True
-        self.session.stream = Mock(close=AsyncMock(), prompt_mode="extended")
+    async def test_hangup_ends_the_session_and_every_task(self):
+        self.attach()
         self.session.book.submit("one")
         self.session.book.submit("two")
-        updates = self.session.dispatch({"type": "finish"}, self.session.latest)
+        updates = self.session.dispatch(official("hangup"), self.session.latest)
         self.assertEqual([update["command"] for update in updates], [{"type": "computer.hangup"}])
         self.assertTrue(self.session.finished)
         self.assertEqual(self.session.book.open_tasks(), [])
-
-    async def test_finish_without_hangup_leaves_tasks_for_the_next_request(self):
-        self.session.stream = Mock(close=AsyncMock(), prompt_mode="compact")
-        self.session.book.submit("one")
-        updates = self.session.dispatch({"type": "finish"}, self.session.latest)
-        self.assertEqual([update["command"] for update in updates], [{"type": "computer.stop"}])
-        self.assertFalse(self.session.finished)
-        self.assertEqual(self.session.book.request(), "one")
-
-    async def test_speech_makes_one_task_per_utterance_and_typing_drops_the_draft(self):
-        self.listen()
-        self.session.transcript("open the", False)
-        self.session.transcript("open the mail", False)
-        self.assertEqual([task.request for task in self.session.book.open_tasks()], ["open the mail"])
-        self.session.transcript("open the mail", True)
-        self.assertIsNone(self.session.book.draft)
-        self.session.transcript("and then", False)
-        self.event("input.text.append", event_id="e1", text="type this")
-        self.assertEqual([task.request for task in self.session.book.open_tasks() if task.state == "active"], ["type this"])
-        self.assertNotIn("and then", [task.request for task in self.session.book.tasks.values()])
-        self.session.interrupt()
-
-    async def test_a_cleared_audio_buffer_drops_the_unfinished_utterance(self):
-        self.listen()
-        self.session.transcript("open the", False)
-        self.event("audio_clear")
-        self.assertEqual(self.session.book.open_tasks(), [])
-        self.session.interrupt()
-
-    @patch("terra.decide", new_callable=AsyncMock)
-    async def test_the_chat_backend_sees_the_open_tasks(self, decide):
-        decide.return_value = {"type": "wait"}
-        self.session.book.submit("first")
-        self.session.book.submit("second")
-        self.session.submit("second", registered=True)
-        await asyncio.sleep(0.1)
-        self.assertNotIn("tasks", decide.await_args.args[2])
-        self.assertEqual(decide.await_args.args[2]["task"], "second")
-        self.session.interrupt()
-
-
-class LegacyModelTests(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self):
-        switch = patch.dict("os.environ", {}, clear=True)
-        switch.start()
-        self.addCleanup(switch.stop)
-        self.session = Session(None, "macos")
-        self.addAsyncCleanup(self.session.close)
-        self.session.channel = Mock(readyState="open")
-        self.session.latest = screen(1)
-        self.session.stream = Mock(close=AsyncMock(), prompt_mode="extended", turns=1)
-
-    async def test_a_model_that_never_sends_task_actions_sees_and_keeps_the_old_behaviour(self):
-        self.session.book.submit("first")
-        self.session.book.submit("second")
-        self.assertEqual([(task.id, task.state) for task in self.session.book.tasks.values()],
-                         [(1, "done"), (2, "active")])
-        self.assertEqual(self.session.book.context(), "second")
-        self.assertEqual(self.session.book.notice(), "")
-        self.assertFalse(self.session.book.attention())
-
-    async def test_the_first_task_action_switches_queueing_on(self):
-        self.session.confirmed.set()
-        self.session.book.submit("first")
-        self.session.dispatch({"type": "task", "op": "queue", "text": "later"}, self.session.latest)
-        self.assertTrue(self.session.book.engaged)
-        self.session.book.submit("second")
-        self.assertEqual([(task.id, task.state) for task in self.session.book.open_tasks()],
-                         [(3, "active"), (2, "queued"), (1, "queued")])
-
-    async def test_other_prompt_modes_run_no_second_task_system(self):
-        self.session.confirmed.set()
-        for mode in ("compact",):
-            self.session.stream.prompt_mode = mode
-            self.session.book.submit("one")
-            self.assertEqual(self.session.dispatch({"type": "task", "op": "finish"}, self.session.latest), [])
-            self.assertEqual(self.session.book.request(), "one")
-            self.assertFalse(self.session.book.engaged)
-            self.assertEqual(self.session.book.notice(), "")

@@ -135,9 +135,9 @@ sealed partial class Realtime
         if (!Near(capsule.Width, Px(coach ? 172 : 240)) || !Near(capsule.Height, Px(coach ? 27 : 36)) ||
             !Near(window.prompt.Left, Px(coach ? 10 : 14)) || window.prompt.Parent != capsule)
             throw new InvalidDataException($"{state}: capsule {capsule.Size}, editor at {window.prompt.Left}");
-        foreach (var (control, (name, x)) in window.composerShown.Zip(expected))
+        foreach (var ((control, (name, x)), slot) in window.composerShown.Zip(expected).Zip(window.composerView!.Layout.Trailing))
         {
-            var (w, h) = window.TrailingSize(control);
+            var (w, h) = (slot.Frame.Width, slot.Frame.Height);
             if (control.Parent != capsule || !Near(control.Left, Px(x)) || !Near(control.Width, Px(w)) || !Near(control.Height, Px(h)) ||
                 !Near(control.Top + control.Height / 2, capsule.Height / 2) || control.Right > capsule.Width - Px(coach ? 5 : 6) ||
                 window.prompt.Right > control.Left)

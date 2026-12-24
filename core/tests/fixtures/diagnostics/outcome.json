@@ -265,7 +265,7 @@
    "handle": "server",
    "request": {
     "op": "record",
-    "line": "{\"kind\":\"stop\",\"elapsedMs\":1,\"data\":{\"source\":\"ServerFailure\",\"success\":false,\"interrupted\":false,\"serverCode\":\"rate_limit_exceeded\",\"serverType\":\"invalid_request_error\"}}"
+    "line": "{\"kind\":\"stop\",\"elapsedMs\":1,\"data\":{\"source\":\"ServerFailure\",\"success\":false,\"interrupted\":false,\"serverCode\":\"server_error\",\"serverType\":\"server_error\"}}"
    },
    "response": {
     "ok": null
@@ -283,6 +283,10 @@
      "notice": "会话异常结束：Skydive session error."
     }
    }
-  }
+  },
+  {"handle": "limited", "request": {"op": "record", "line": "{\"kind\":\"stop\",\"elapsedMs\":1,\"data\":{\"source\":\"ServerFailure\",\"success\":false,\"interrupted\":false,\"serverCode\":\"rate_limit_exceeded\",\"serverType\":null}}"}, "response": {"ok": null}},
+  {"handle": "limited", "request": {"op": "outcome", "message": "Usage limit reached. Try again later."}, "response": {"ok": {"abnormal": false, "notice": null}}},
+  {"handle": "denied", "request": {"op": "record", "line": "{\"kind\":\"stop\",\"elapsedMs\":1,\"data\":{\"source\":\"ServerFailure\",\"success\":false,\"interrupted\":false,\"serverCode\":\"forbidden\",\"serverType\":null}}"}, "response": {"ok": null}},
+  {"handle": "denied", "request": {"op": "outcome", "message": "This account doesn’t have Skydive access"}, "response": {"ok": {"abnormal": true, "notice": "会话异常结束：This account doesn’t have Skydive access"}}}
  ]
 }

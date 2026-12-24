@@ -182,7 +182,7 @@ internal sealed class RealtimeInspection
         return size.Width >= 2 ? size : throw new ArgumentOutOfRangeException(nameof(native));
     }
 
-    /// Detail picture size (original 78% of the logical points, at most 2048 blocks).
+    /// Detail picture size .
     public static Size DetailSize(Size native, double scale = 1) =>
         skydive_detail_size(Points(native, scale), native, default, default).Rounded;
 
@@ -342,7 +342,7 @@ internal sealed class RealtimeInspection
         {
             if (!Active) return Skip(paused ? "paused" : "inactive");
             long time = now();
-            if (frame.Ticks <= lastTicks || frame.Ticks > time || frame.Data.Length == 0) return Skip("invalidFrame");
+            if (frame.Ticks <= lastTicks || NativeVideo.BeyondDisplayTime(frame.Ticks, time) || frame.Data.Length == 0) return Skip("invalidFrame");
             lastSignal = time;
             if (request != null) return Skip("inspection");
             if (frame.Ticks < resumeAfter || (!inclusiveResume && frame.Ticks == resumeAfter)) return Skip("beforeBoundary");
@@ -496,7 +496,7 @@ internal sealed class RealtimeInspection
             lock (gate)
             {
                 linked.Token.ThrowIfCancellationRequested();
-                if (!Active || request != current || frame.Ticks <= Math.Max(started, lastTicks) || frame.Ticks > now() ||
+                if (!Active || request != current || frame.Ticks <= Math.Max(started, lastTicks) || NativeVideo.BeyondDisplayTime(frame.Ticks, now()) ||
                     !frame.Key || frame.Data.Length == 0) return Failed(current);
                 var ntp = CaptureTime(frame.Ticks).Milliseconds;
                 if (ntp <= lastStamp || Call(new() { ["op"] = "prepare", ["frame"] = Frame() })["ok"]?.GetValue<bool>() != true ||

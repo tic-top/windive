@@ -102,6 +102,7 @@ public sealed class RealtimeHistory
 
     internal bool HasStore => ledger != null;
     internal bool StoreFailed => ledgerIssue != null;
+    internal bool Holding => ledger?.Holding == true;
     public string? LastIssue => ledgerIssue ?? state["lastIssue"]?.GetValue<string>();
     public IReadOnlyList<TaskSummary> TaskSummaries => Tasks(state["tasks"]);
     public IReadOnlyList<TaskSummary> PreviousTaskSummaries => Tasks(state["previousTasks"]);
@@ -331,10 +332,10 @@ public sealed class RealtimeHistory
             LeaveStore(JsonNode.Parse(message.GetRawText()), forget: false);
             return [];
         }
-        catch (IOException)
+        catch (IOException error)
         {
             ledgerIssue = "unavailable";
-            return [];
+            return error is TaskLedger.Refused refused ? refused.Replies : [];
         }
     }
 

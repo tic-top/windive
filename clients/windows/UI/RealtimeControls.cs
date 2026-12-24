@@ -196,7 +196,7 @@ sealed partial class Realtime
         muteVoice.Click += (_, _) => perform(ComposerAction.ToggleMute);
         stop.Click += (_, _) => perform(ComposerAction.Stop);
         unmuteVoice.Click += (_, _) => perform(ComposerAction.ToggleMute);
-        // The submission fence tests composerFocused.
+        // The submission fence tests composerFocused .
         // Composer.swift binds this to the editor, not activation of its host window.
         void FocusChanged(object? sender, EventArgs e)
         {

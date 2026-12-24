@@ -10,7 +10,7 @@ extension SessionController {
     func isStored(_ id: String) -> Bool { outbox.sent.contains(id) || ledger?.outbox?.contains(id) == true }
 
     func keepsForNextSession(_ id: String) -> Bool {
-        guard let ledger, ledger.keepsPending, !ledger.isBlocked else { return false }
+        guard let ledger, ledger.keepsPending, !ledger.isBlocked, !ledger.isTemporary else { return false }
         return ledger.pendingText(id) != nil
     }
 
@@ -63,6 +63,14 @@ extension SessionController {
         if let text = refusal.text, view.task.isEmpty { view.task = text }
         view.notice = refusal.notice
         expand(focus: .keep)
+    }
+
+    func restoreQueued(_ ledger: TaskLedger) {
+        for event in ledger.takeUnsent().reversed() {
+            guard let id = event["submission_id"] as? String, let text = event["text"] as? String,
+                  startingPrompt == nil || id != startingSubmission else { continue }
+            view.restorePrompt(outbox.prompts[id] ?? text)
+        }
     }
 
     func releaseBlocked() {

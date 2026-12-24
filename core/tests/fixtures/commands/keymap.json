@@ -1,6 +1,6 @@
 {
  "name": "keymap",
- "source": "Synthetic desktop client fixtures",
+ "source": "Client behavior specification",
  "steps": [
   {
    "request": {

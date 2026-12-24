@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import scheduler
 import sglang_session
 from server import ServerState, Session
-from test_gateway import FakeResponse, screen
+from test_gateway import FakeResponse, acts, screen
 
 
 class SchedulerTests(unittest.IsolatedAsyncioTestCase):
@@ -22,11 +22,13 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         replies = iter(actions)
         turns = []
 
-        async def step(turn, task, reply):
+        async def step(turn, reply):
             turns.append(turn)
-            return next(replies, {"type": "wait"}), 0.0
+            for action in acts(next(replies, "")):
+                reply.add(action)
+            return 0.0
 
-        self.session.stream = Mock(close=AsyncMock(), step=step, profile_name="qwen3_omni")
+        self.session.stream = Mock(close=AsyncMock(), closing=set(), hears=True, turns=1, step=step, profile_name="qwen3_omni")
         return turns
 
     def event(self, kind, **values):
@@ -83,51 +85,18 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.session.quiet_wake_s = 0.15
         stamps = []
 
-        async def step(turn, task, reply):
+        async def step(turn, reply):
             stamps.append(asyncio.get_running_loop().time())
             await asyncio.sleep(0.2)
-            return {"type": "wait"}, 0.2
+            return 0.2
 
-        self.session.stream = Mock(close=AsyncMock(), step=step, profile_name="qwen3_omni")
+        self.session.stream = Mock(close=AsyncMock(), closing=set(), hears=True, turns=1, step=step, profile_name="qwen3_omni")
         self.session.submit("watch")
         await self.feed(40, gap=0.01)
         self.assertGreaterEqual(len(stamps), 2)
         gaps = [after - before for before, after in zip(stamps, stamps[1:])]
         self.assertTrue(all(gap >= 0.2 + 0.15 - 0.03 for gap in gaps), gaps)
         self.session.interrupt()
-
-    async def test_a_chat_backend_is_not_woken_by_quiet_frames(self):
-        self.session.stream = None
-        decide = AsyncMock(return_value={"type": "wait"})
-        with patch("terra.decide", decide):
-            self.session.submit("watch")
-            await self.feed(15)
-            self.assertEqual(decide.await_count, 1)
-            self.session.latest = screen("white", 99)
-            await asyncio.sleep(0.1)
-            self.assertEqual(decide.await_count, 2)
-            self.session.interrupt()
-
-    async def test_quiet_frames_do_not_use_up_the_step_budget(self):
-        self.session.max_steps = 3
-        turns = self.listen()
-        self.session.submit("watch")
-        await self.feed(12)
-        self.assertGreaterEqual(len(turns), 10)
-        self.assertFalse(self.session.finished)
-        self.assertEqual(self.session.state, ServerState.WATCHING)
-        self.session.interrupt()
-
-    async def test_changing_screens_still_use_up_the_step_budget(self):
-        self.session.max_steps = 3
-        turns = self.listen()
-        self.session.submit("watch")
-        for stamp, color in enumerate(["white", "green", "white", "green", "white", "green"], 2):
-            self.session.latest = screen(color, stamp)
-            await asyncio.sleep(0.03)
-        self.assertEqual(len(turns), 4)
-        self.assertEqual(self.session.state, ServerState.IDLE)
-        self.assertFalse(self.session.finished)
 
     async def test_a_long_quiet_stretch_ends_with_the_session_idle(self):
         self.session.quiet_idle_s = 0.15
@@ -149,19 +118,9 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(turns), 1)
         self.assertEqual(self.session.state, ServerState.IDLE)
 
-    async def test_quiet_time_does_not_end_a_session_with_no_step_limit(self):
-        self.session.max_steps = 0
-        self.session.quiet_idle_s = 0.05
-        turns = self.listen()
-        self.session.submit("watch")
-        await self.feed(10)
-        self.assertGreaterEqual(len(turns), 8)
-        self.assertEqual(self.session.state, ServerState.WATCHING)
-        self.session.interrupt()
-
     async def test_acting_starts_the_quiet_time_again(self):
         self.session.quiet_idle_s = 0.3
-        click = {"type": "click", "x": 5, "y": 6}
+        click = "move5,6\nclick"
         turns = self.listen(click)
         self.session.submit("watch")
         await asyncio.sleep(0.05)
@@ -202,25 +161,6 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(turns[-1].user_text, "now click")
         self.session.interrupt()
 
-    async def test_a_repeated_action_waits_for_a_change_not_for_frames(self):
-        click = {"type": "click", "x": 5, "y": 6}
-        turns = self.listen(click, click)
-        self.session.submit("watch")
-        await asyncio.sleep(0.05)
-        for update in self.events()[0]["updates"]:
-            self.event("computer.command.results", results=[{"command_id": update["command_id"], "status": "succeeded"}])
-        await asyncio.sleep(0.05)
-        self.session.latest = screen("green", 2)
-        await asyncio.sleep(0.1)
-        self.assertEqual(len(turns), 2)
-        await self.feed(10, first=3)
-        self.assertEqual(len(turns), 2)
-        self.assertEqual(self.session.state, ServerState.WATCHING)
-        self.session.latest = screen("white", 30)
-        await asyncio.sleep(0.1)
-        self.assertEqual(len(turns), 3)
-        self.session.interrupt()
-
     async def test_the_heartbeat_only_asks_for_a_keyframe_and_never_acts_on_an_old_frame(self):
         self.session.watch_heartbeat_s = 0.05
         self.session.request_video_refresh = AsyncMock()
@@ -238,8 +178,8 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
     async def test_an_old_frame_never_starts_a_new_action_without_a_heartbeat_frame(self):
         self.session.watch_heartbeat_s = 0.02
         self.session.request_video_refresh = AsyncMock()
-        click = {"type": "click", "x": 5, "y": 6}
-        turns = self.listen(click, {"type": "wait"}, click)
+        click = "move5,6\nclick"
+        turns = self.listen(click, "", click)
         self.session.submit("watch")
         await asyncio.sleep(0.05)
         for update in self.events()[0]["updates"]:
@@ -294,34 +234,34 @@ class StreamPictureTests(unittest.IsolatedAsyncioTestCase):
             if url.endswith("/open_session"):
                 return FakeResponse({"session_id": f"s{len(self.requests)}", "success": True})
             self.requests.append(json)
-            return FakeResponse({"text": "wait", "meta_info": {"id": f"r{len(self.requests)}"}})
+            return FakeResponse({"text": "", "meta_info": {"id": f"r{len(self.requests)}"}})
 
         return sglang_session.SglangStreamSession(Mock(post=post), "macos")
 
     def turn(self, stamp, **fields):
         return sglang_session.TurnInput(
-            monotonic_s=1.0, frame_time_s=1.0, rtt_s=0.0, held_modifiers=[], confirmed_commands=[],
+            monotonic_s=1.0, frame_time_s=1.0, held_modifiers=[], confirmed_commands=[],
             image=screen("green", stamp).video.to_image(), image_size=(640, 480), capture_ntp_ms=stamp, **fields)
 
     async def test_an_unchanged_screen_costs_no_picture_but_keeps_its_new_time(self):
         stream = self.stream()
-        await stream.step(self.turn(10), "task")
-        await stream.step(self.turn(20, unchanged=True), "task")
-        await stream.step(self.turn(30), "task")
+        await stream.step(self.turn(10))
+        await stream.step(self.turn(20, unchanged=True))
+        await stream.step(self.turn(30))
         self.assertEqual(["image_data" in request for request in self.requests], [True, False, True])
-        self.assertNotIn("[VISION]", self.requests[1]["text"])
+        self.assertNotIn("<image>", self.requests[1]["text"])
         self.assertEqual(stream.sent_stamp, 30)
 
     async def test_a_new_session_gets_the_picture_even_when_the_screen_is_unchanged(self):
         stream = self.stream()
-        await stream.step(self.turn(10), "task")
+        await stream.step(self.turn(10))
         stream.sent_stamp = 0
-        await stream.step(self.turn(20, unchanged=True), "task")
+        await stream.step(self.turn(20, unchanged=True))
         self.assertIn("image_data", self.requests[1])
 
     async def test_a_picture_is_kept_while_a_compaction_is_catching_up(self):
         stream = self.stream()
-        await stream.step(self.turn(10), "task")
+        await stream.step(self.turn(10))
         stream.compaction_task = Mock()
         self.assertFalse(stream.image_known(self.turn(20, unchanged=True)))
         self.assertTrue(stream.image_known(self.turn(10)))

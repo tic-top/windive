@@ -79,7 +79,7 @@ final class RealtimeTrace: @unchecked Sendable {
         let t = now
         if var event = try? JSONSerialization.jsonObject(with: data) {
             if let fields = event as? [String: Any], let type = fields["type"] as? String, type.hasPrefix("memory."), !keepsMemory {
-                event = ["type": type]
+                event = fields.filter { ["type", "outcome", "revision", "reason"].contains($0.key) }
             }
             write(["kind": direction, "t": t, "event": event, "bytes": data.count])
         } else {

@@ -68,7 +68,12 @@ sealed class RealtimeTrace
         catch (JsonException) { }
         var record = new JsonObject { ["kind"] = direction, ["t"] = t, ["bytes"] = System.Text.Encoding.UTF8.GetByteCount(data) };
         if (parsed?["type"] is JsonValue kind && kind.TryGetValue<string>(out var type) && type.StartsWith("memory.", StringComparison.Ordinal))
-            record["event"] = new JsonObject { ["type"] = type };
+        {
+            var kept = new JsonObject { ["type"] = type };
+            foreach (var key in new[] { "outcome", "revision", "reason" })
+                if (parsed[key] is { } value) kept[key] = value.DeepClone();
+            record["event"] = kept;
+        }
         else if (parsed is JsonObject) record["event"] = parsed;
         else record["raw"] = data.Length > 4096 ? data[..4096] : data;
         Write(record);

@@ -13,7 +13,6 @@ final class DockFlights {
     private let icon = DockIcon()
     private var flight: DockFlight?
     private var window: FlightWindow?
-    private var last = 0.0
     private let swipe = ComposerSwipe()
     private var pulls = false
     private var monitor: Any?
@@ -65,10 +64,11 @@ final class DockFlights {
         guard let flight = DockFlight(plan, thrown: thrown) else { return false }
         let window = FlightWindow(covering: screen.frame, content: snapshot(area), size: area.size, scale: screen.backingScaleFactor,
                                   dark: panel.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
-        (self.flight, self.window, last) = (flight, window, CACurrentMediaTime())
+        (self.flight, self.window) = (flight, window)
         panel.alphaValue = 0
-        if let frame = flight.begin(now: last, seconds: 0, shapesTile: true) { draw(frame) }
-        window.start { [weak self] in self?.step() }
+        let first = window.start { [weak self] in self?.step($0) }
+        if let frame = flight.begin(now: first.now, seconds: first.seconds, shapesTile: true) { draw(frame) }
+        window.show()
         return true
     }
 
@@ -82,11 +82,10 @@ final class DockFlights {
         return image.cgImage
     }
 
-    private func step() {
+    private func step(_ refresh: FlightWindow.Refresh) {
         guard let flight else { return }
-        let now = CACurrentMediaTime()
-        let frame = flight.advance(now: now, seconds: now - last, shapesTile: true, dock: flight.followsDock ? icon.anchor() : nil)
-        last = now
+        let frame = flight.advance(now: refresh.now, seconds: refresh.seconds, shapesTile: true,
+                                   dock: flight.followsDock ? icon.anchor() : nil)
         guard let frame else { return finish() }
         switch frame.outcome {
         case .flying: draw(frame)

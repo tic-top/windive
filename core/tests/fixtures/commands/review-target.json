@@ -1,6 +1,6 @@
 {
   "name": "Commands allowed at the approved target",
-  "source": "Synthetic desktop client fixtures",
+  "source": "Client behavior specification",
   "steps": [
     {
       "request": {"op":"reviewPermits", "targetX":480, "targetY":337, "atTarget":false,

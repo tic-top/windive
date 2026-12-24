@@ -106,7 +106,7 @@ enum RealtimeInputProbe {
         try check(events.count == beforeRejected + 1)
         try await run("move", ["x": ["absolute": 500], "y": ["absolute": 350]])
         try await run("click")
-        try check(events.last?.location == CGPoint(x: 1001, y: 701))
+        try check(events.last?.location == CGPoint(x: 1000, y: 700))
 
         input.reset()
         frame = secondary
@@ -116,14 +116,14 @@ enum RealtimeInputProbe {
         input.invalidatePointer()
         try await run("move", ["x": ["absolute": 0], "y": ["absolute": 20]])
         try check(input.pixelPosition(in: frame) == (0, 20))
-        try check(events.last?.location == CGPoint(x: -799, y: 61))
+        try check(events.last?.location == CGPoint(x: -800, y: 60))
         try await run("click", ["button": "right"])
         try await run("drag", ["button": "right"])
         try await run("move", ["x": ["relative": 399], "y": ["relative": 0]])
         try await run("release")
         try check(events.suffix(3).map(\.type) == [.rightMouseDown, .rightMouseDragged, .rightMouseUp])
         try check(events.suffix(3).allSatisfy { $0.getIntegerValueField(.mouseEventClickState) == 2 })
-        try check(events.last?.location == CGPoint(x: -1, y: 61))
+        try check(events.last?.location == CGPoint(x: -2, y: 60))
         try check(input.pixelPosition(in: frame) == (399, 20))
         try await run("click")
         try await run("hold", ["key": "shift"])
@@ -137,7 +137,7 @@ enum RealtimeInputProbe {
         try check(!input.holding && events.suffix(5).map(\.type) ==
             [.otherMouseDown, .otherMouseDragged, .otherMouseUp, .flagsChanged, .flagsChanged])
         let lifted = Array(events.suffix(3))
-        try check(lifted[0].location == CGPoint(x: -793, y: 71) && lifted[0].flags.contains([.maskCommand, .maskShift]))
+        try check(lifted[0].location == CGPoint(x: -794, y: 70) && lifted[0].flags.contains([.maskCommand, .maskShift]))
         try check(lifted[1].flags.contains(.maskShift) && !lifted[1].flags.contains(.maskCommand))
         try check(!lifted[2].flags.contains(.maskShift))
 
@@ -161,7 +161,7 @@ enum RealtimeInputProbe {
         try await run("drag", ["button": "wheel"])
         frame = primary
         try await reject("move", ["x": ["absolute": 0], "y": ["absolute": 0]])
-        try check(!input.holding && events.last?.type == .otherMouseUp && events.last?.location == CGPoint(x: -799, y: 21))
+        try check(!input.holding && events.last?.type == .otherMouseUp && events.last?.location == CGPoint(x: -800, y: 20))
         try await run("move", ["x": ["absolute": 1], "y": ["absolute": 2]])
         try check(input.pixelPosition(in: primary) == (1, 2))
 
@@ -278,11 +278,11 @@ enum RealtimeInputProbe {
         // Balanced (5200 pt/s): 600 points take 115.384616 ms, 14 steps of 8 ms plus the deadline.
         let balanced = recorder(1)
         try await perform(balanced, "move", ["x": ["absolute": 0], "y": ["absolute": 0]])
-        try check(events.count == 1 && events[0].location == CGPoint(x: 1, y: 1))
+        try check(events.count == 1 && events[0].location == CGPoint(x: 0, y: 0))
         var mark = events.count
         try await perform(balanced, "move", ["x": ["absolute": 300], "y": ["absolute": 0]])
         let straight = moved(since: mark)
-        let plan = expected(from: CGPoint(x: 1, y: 1), to: CGPoint(x: 601, y: 1), speed: 1)
+        let plan = expected(from: CGPoint(x: 0, y: 0), to: CGPoint(x: 600, y: 0), speed: 1)
         try check(straight.count == 15 && plan.count == 15 && straight.allSatisfy { $0.type == .mouseMoved })
         let began = straight[0].timestamp - plan[0].0
         for (event, step) in zip(straight, plan) {
@@ -291,11 +291,11 @@ enum RealtimeInputProbe {
                       event.getIntegerValueField(.mouseEventDeltaY) == step.3)
         }
         try check(plan[0].0 == 8_000_000 && plan[13].0 == 112_000_000 && plan[14].0 == 115_384_616)
-        try check(straight.last?.location == CGPoint(x: 601, y: 1) && balanced.pixelPosition(in: frame) == (300, 0))
+        try check(straight.last?.location == CGPoint(x: 600, y: 0) && balanced.pixelPosition(in: frame) == (300, 0))
         try check(straight.reduce(0) { $0 + $1.getIntegerValueField(.mouseEventDeltaX) } == 600)
         try check(zip(straight, straight.dropFirst()).allSatisfy { $0.location.x < $1.location.x })
         // Front-loaded easing: past half the distance by the fourth event (32 ms of 115 ms).
-        try check(straight[2].location.x < 301 && straight[3].location.x > 301)
+        try check(straight[2].location.x < 300 && straight[3].location.x > 300)
 
         // Drag: press, dragged events along the path, release at the target.
         mark = events.count
@@ -306,7 +306,7 @@ enum RealtimeInputProbe {
         let dragged = drag.dropFirst().dropLast()
         try check(drag.first?.type == .leftMouseDown && drag.last?.type == .leftMouseUp && dragged.count > 1)
         try check(dragged.allSatisfy { $0.type == .leftMouseDragged })
-        try check(drag.last?.location == CGPoint(x: 401, y: 101) && dragged.last?.location == CGPoint(x: 401, y: 101))
+        try check(drag.last?.location == CGPoint(x: 400, y: 100) && dragged.last?.location == CGPoint(x: 400, y: 100))
         let dragSteps = dragged.count
 
         // Deliberate (2600 pt/s) doubles the duration; fast and zero distance send one event.
@@ -324,7 +324,7 @@ enum RealtimeInputProbe {
         mark = events.count
         try await perform(fast, "move", ["x": ["absolute": 639], "y": ["absolute": 479]])
         let jump = moved(since: mark)
-        try check(jump.count == 1 && jump[0].location == CGPoint(x: 1279, y: 959))
+        try check(jump.count == 1 && jump[0].location == CGPoint(x: 1278, y: 958))
         try check(jump[0].getIntegerValueField(.mouseEventDeltaX) == 1278 && jump[0].getIntegerValueField(.mouseEventDeltaY) == 958)
 
         // Late wakeups sample the real elapsed time: fewer events, same landing.
@@ -333,7 +333,7 @@ enum RealtimeInputProbe {
         mark = events.count
         try await perform(late, "move", ["x": ["absolute": 300], "y": ["absolute": 0]])
         let sparse = moved(since: mark)
-        try check(sparse.count < 15 && sparse.last?.location == CGPoint(x: 601, y: 1))
+        try check(sparse.count < 15 && sparse.last?.location == CGPoint(x: 600, y: 0))
         try check(sparse.reduce(0) { $0 + $1.getIntegerValueField(.mouseEventDeltaX) } == 600)
 
         // Invalidation (display switch, takeover) mid-motion stops before the next event.
@@ -351,7 +351,7 @@ enum RealtimeInputProbe {
         afterEvent = nil
         let stopped = Array(events.dropFirst(mark))
         try check(stopped.map(\.type) == [.leftMouseDragged, .leftMouseDragged, .leftMouseDragged, .leftMouseUp])
-        try check(stopped[3].location == stopped[2].location && stopped[2].location.x < 601)
+        try check(stopped[3].location == stopped[2].location && stopped[2].location.x < 600)
         try check(!interrupted.holding && interrupted.pixelPosition(in: frame) == (-1, -1))
 
         // Task cancellation releases the held button where the pointer is.
@@ -719,7 +719,7 @@ enum RealtimeInputProbe {
                 queue.endActive()
             }
             try check(events.map(\.type) == [.mouseMoved, .mouseMoved, .leftMouseDown, .leftMouseUp])
-            try check(events.last?.location == CGPoint(x: 203, y: 17))
+            try check(events.last?.location == CGPoint(x: 202, y: 16))
         }
 
         var events: [CGEvent] = []

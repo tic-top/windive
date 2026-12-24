@@ -20,6 +20,7 @@ enum MacProbe {
             }),
             (name: "ink-close", run: { try await RealtimeAnnotations.probeClosing() }),
             (name: "reconnect", run: { try await ReconnectProbe.run() }),
+            (name: "helper-exit", run: { try await HelperExitProbe.run() }),
             (name: "cursor", run: {
                 try SkydiveCursorView.probe()
                 let effects = try PlainCursorView.replay(CoreFixtures.root.appendingPathComponent("cursor/effects.json"))

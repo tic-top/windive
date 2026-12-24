@@ -568,7 +568,8 @@ sealed partial class SessionController : IDisposable
         lostCause = null;
         var reconnect = state.Reconnect;
         string? notice = reconnect?.Notice ?? cause.Notice;
-        if (state.Ending?.KeepsPending == true && ledger != null) ledger.KeepsPending = true;
+        if (state.Ending?.KeepsPending == true && ledger is { IsTemporary: false }) ledger.KeepsPending = true;
+        if (state.Ending?.KeepsPending == true && ledger is { IsTemporary: true } temporary) RestoreQueued(temporary);
         keptForNextSession = KeepsForNextSession(submissionId);
         string? returned = reconnect is { Outcome: "handback", Replay: { Text: { } text, FromVoice: false, Placeholder: false } replay } &&
             !KeepsForNextSession(replay.SubmissionId) ? text : null;
@@ -752,7 +753,9 @@ sealed partial class SessionController : IDisposable
                 latency.Metrics.Incoming(message, received, RealtimeInspection.CaptureTime(received).Milliseconds);
             if (state.ServerFailure is { } failure && !state.Effects.Contains(ApplicationCore.Effect.Failure))
                 diagnostics.Record("serverError", new { serverCode = failure.LogCode, serverType = failure.LogType });
-            await effects.Apply(state, message);
+            var applied = effects.Apply(state, message);
+            ReleaseHeld();
+            await applied;
             ReleaseBlocked();
         }
         catch (Exception error)

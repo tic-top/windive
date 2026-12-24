@@ -2,6 +2,25 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+static class ThreadKeys
+{
+    static readonly int[] Modifiers = [0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5];
+
+    [DllImport("user32.dll")]
+    static extern bool GetKeyboardState(byte[] state);
+
+    [DllImport("user32.dll")]
+    static extern bool SetKeyboardState(byte[] state);
+
+    internal static void Set(bool down)
+    {
+        var state = new byte[256];
+        if (!GetKeyboardState(state)) throw new InvalidDataException("Cannot read the keyboard state");
+        foreach (int modifier in Modifiers) state[modifier] = down ? (byte)0x80 : (byte)0;
+        if (!SetKeyboardState(state)) throw new InvalidDataException("Cannot set the keyboard state");
+    }
+}
+
 sealed partial class Realtime
 {
     static void ProbeComposerControls()
@@ -26,7 +45,11 @@ sealed partial class Realtime
                         failures.Add($"{scene["scene"]}, step {index} {step["do"]} {step["to"]}: {failure}");
                 }
             }
-            finally { MotionClock.ProbeTime = null; }
+            finally
+            {
+                ThreadKeys.Set(down: false);
+                MotionClock.ProbeTime = null;
+            }
         }
         if (failures.Count > 0) throw new InvalidDataException("Composer controls:\n" + string.Join("\n", failures));
         ProbeKeyboardCue();
@@ -141,6 +164,7 @@ sealed partial class Realtime
 
         internal List<string> Run(JsonObject step)
         {
+            ThreadKeys.Set(down: true);
             actions.Clear();
             string gesture = step["do"]!.GetValue<string>();
             string? target = step["to"]?.GetValue<string>();
@@ -185,6 +209,7 @@ sealed partial class Realtime
 
         void Press(Keys key)
         {
+            ThreadKeys.Set(down: false);
             var message = Message.Create(window.prompt.Handle, KeyDown, (nint)key, 1);
             if (!window.prompt.PreProcessMessage(ref message) && key is Keys.Up or Keys.Down) Send(window.prompt.Handle, KeyDown, (nint)key, 1);
         }

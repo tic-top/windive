@@ -10,6 +10,147 @@
       "pid": 7,
       "process": "p-e1",
       "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": false
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s4",
+      "text": "go"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 5,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001,
+          "activated": 1000000000
+         },
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "queued",
+          "hidden": true,
+          "created": 999999002
+         },
+         {
+          "id": 3,
+          "title": "T3",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999003,
+          "reason": "success",
+          "changed": 1000000000
+         },
+         {
+          "id": 4,
+          "title": "T4",
+          "request": "r",
+          "source": "typed",
+          "state": "queued",
+          "hidden": false,
+          "created": 999999004,
+          "submission_id": "s4"
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "load"
+     }
+    },
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e2",
+      "pid": 7,
+      "process": "p-e2",
+      "otherWriterAlive": false,
+      "updateId": "prune-e2",
+      "outbox": false
+     },
+     "now": 1000000100,
+     "rows": {
+      "task/1": {
+       "state": "done",
+       "hidden": false,
+       "changed": 1000000100,
+       "deactivated": 1000000100,
+       "activated": 1000000000,
+       "reason": "unexpectedExit"
+      },
+      "task/2": {
+       "state": "done",
+       "hidden": false,
+       "changed": 1000000100,
+       "deactivated": null,
+       "reason": "unexpectedExit"
+      },
+      "task/3": {
+       "reason": "success",
+       "changed": 1000000000
+      },
+      "task/4": {
+       "state": "queued",
+       "reason": null
+      },
+      "state": {
+       "revision": 2,
+       "last_update_id": "prune-e2",
+       "receipt": {
+        "id": "u1"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "crash_with_the_outbox_on_withdraws_the_text_and_stops_its_task",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
       "updateId": "prune-e1"
      }
     },
@@ -125,8 +266,10 @@
        "changed": 1000000000
       },
       "task/4": {
-       "state": "queued",
-       "reason": null
+       "state": "done",
+       "reason": "unexpectedExit",
+       "changed": 1000000100,
+       "hidden": false
       },
       "state": {
        "revision": 2,
@@ -134,7 +277,8 @@
        "receipt": {
         "id": "u1"
        }
-      }
+      },
+      "pending/s4": null
      }
     }
    ]

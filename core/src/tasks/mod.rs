@@ -8,6 +8,8 @@ mod retention;
 mod rows;
 mod storage;
 
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 
 pub use archive::{Archive, Restore, deferrable, recency};
@@ -17,7 +19,7 @@ pub use rows::Persist;
 use crate::history::json::{self as j, Object};
 use crate::history::transfer::{self, Broken, Download, Updates};
 use delivery::Delivery;
-use model::{PendingKind, SessionRow, Writer};
+use model::{SessionRow, Writer};
 use mutation::{Check, Mutation};
 
 const RESUME_SECONDS: i64 = 28_800;
@@ -100,6 +102,22 @@ struct Staged {
     download: Download,
 }
 
+struct Receipt {
+    event_id: String,
+    update_id: String,
+    revision: i64,
+}
+
+fn updated(event_id: &str, update_id: &str, revision: i64) -> Value {
+    json!({"type": "memory.updated", "event_id": event_id, "update_id": update_id, "outcome": "committed",
+        "revision": revision})
+}
+
+fn rejected(event_id: &str, update_id: &str, revision: i64, reason: &str) -> Value {
+    json!({"type": "memory.updated", "event_id": event_id, "update_id": update_id, "outcome": "rejected",
+        "revision": revision, "reason": reason})
+}
+
 #[derive(Default)]
 pub struct Store {
     data: Data,
@@ -111,7 +129,10 @@ pub struct Store {
     retried: bool,
     updates: Updates,
     staged: Option<Staged>,
+    receipt: Option<Receipt>,
+    refusal: Option<Value>,
     failed: bool,
+    forgotten: bool,
     delivery: Delivery,
 }
 
@@ -153,11 +174,11 @@ impl Store {
     pub fn load(&mut self, rows: &Object) -> Result<(), Failure> {
         let data = rows::load(rows)?;
         let delivery = std::mem::take(&mut self.delivery);
-        *self = Self { data, stored: !rows.is_empty(), delivery, ..Self::default() };
+        *self = Self { data, stored: !rows.is_empty(), forgotten: self.forgotten, delivery, ..Self::default() };
         Ok(())
     }
 
-    pub fn settle(&mut self, committed: bool) {
+    pub fn settle(&mut self, committed: bool) -> Vec<Value> {
         if let Some((data, stored)) = self.prior.take()
             && !committed
         {
@@ -165,13 +186,35 @@ impl Store {
             self.stored = stored;
         }
         self.failed |= !committed;
+        let Some(receipt) = self.receipt.take() else { return Vec::new() };
+        if !committed {
+            let revision = self.data.head.revision;
+            return vec![rejected(&receipt.event_id, &receipt.update_id, revision, "storage_failure")];
+        }
+        let mut replies = vec![updated(&receipt.event_id, &receipt.update_id, receipt.revision)];
+        if self.is_open() {
+            replies.extend(self.delivery.next(&self.data));
+        }
+        replies
+    }
+
+    pub fn awaiting(&self) -> bool {
+        self.receipt.is_some()
+    }
+
+    pub fn take_refusal(&mut self) -> Vec<Value> {
+        self.refusal.take().into_iter().collect()
     }
 
     pub fn forget(&mut self) {
         let mut delivery = std::mem::take(&mut self.delivery);
         delivery.arrived();
         delivery.disconnect();
-        *self = Self { failed: true, delivery, ..Self::default() };
+        *self = Self { failed: true, forgotten: true, delivery, ..Self::default() };
+    }
+
+    pub fn kept(&self, fields: &Object) -> Object {
+        fields.iter().filter(|(key, _)| !self.forgotten || *key == "input").map(|(key, value)| (key.clone(), value.clone())).collect()
     }
 
     pub fn set_outbox(&mut self, enabled: bool) {
@@ -214,7 +257,7 @@ impl Store {
         let unsent: Vec<_> = self.delivery.unsent().map(|(id, text)| (id.to_owned(), text.to_owned())).collect();
         let dismissed = self.delivery.dismissed().clone();
         let (history, persist) = self.owned(|data| {
-            data.pending.retain(|id, row| row.value.kind != PendingKind::Submission || !dismissed.contains(id));
+            outbox::drop_given_up(data, &dismissed);
             for (id, text) in &unsent {
                 outbox::submit(data, id, text)?;
             }
@@ -231,6 +274,8 @@ impl Store {
         })?;
         self.session = Some(history.clone());
         self.retried = false;
+        self.staged = None;
+        self.updates = Updates::default();
         self.delivery.restart();
         Ok(Outcome { value: history, persist, ..Outcome::default() })
     }
@@ -295,10 +340,12 @@ impl Store {
 
     pub fn end(&mut self, forget_session: bool, keep_pending: bool) -> Result<Outcome, Failure> {
         let withdraws = self.delivery.enabled && !keep_pending;
+        let given_up = self.delivery.dismissed().clone();
         let ((), persist) = self.owned(|data| {
             if withdraws {
                 retention::withdraw_operations(data);
             }
+            outbox::drop_given_up(data, &given_up);
             if forget_session {
                 data.head.session.id = None;
                 data.head.session.confirmed = false;
@@ -323,22 +370,38 @@ impl Store {
         Ok(Outcome { persist, ..Outcome::default() })
     }
 
-    fn commit(&mut self, staged: Staged) -> Result<Outcome, Failure> {
+    fn refuse(&mut self, failure: Failure, event_id: &str, update_id: &str) -> Failure {
+        if failure == Failure::InvalidRevision {
+            self.refusal = Some(rejected(event_id, update_id, self.data.head.revision, "revision_conflict"));
+        }
+        failure
+    }
+
+    fn commit(&mut self, staged: Staged, transfer: &str) -> Result<Outcome, Failure> {
         if self.epoch.is_none() || self.epoch != self.data.head.epoch {
             return Err(Failure::NotOpen);
         }
         let Staged { mutation, digest, download } = staged;
-        let ((), persist) = self.write_blobs(download.received, |data| {
+        let written = self.write_blobs(download.received, |data| {
             mutation::apply(data, &mutation, &digest)?;
             if data.wire_bytes() > model::SNAPSHOT_BYTES {
                 return Err(Failure::SnapshotTooLarge);
             }
             Ok(())
-        })?;
-        Ok(Outcome { value: json!({"committed": mutation.update_id}), persist, ..Outcome::default() })
+        });
+        let ((), persist) = written.map_err(|failure| self.refuse(failure, transfer, &mutation.update_id))?;
+        let value = json!({"committed": mutation.update_id});
+        let revision = self.data.head.revision;
+        if persist.is_none() {
+            let replies = vec![updated(transfer, &mutation.update_id, revision)];
+            return Ok(Outcome { value, replies, ..Outcome::default() });
+        }
+        self.receipt = Some(Receipt { event_id: transfer.to_owned(), update_id: mutation.update_id, revision });
+        Ok(Outcome { value, persist, ..Outcome::default() })
     }
 
     pub fn receive(&mut self, event: &Object, transfer: &str, now: f64) -> Result<Outcome, Failure> {
+        self.refusal = None;
         let created = j::string(event.get("type")) == Some("session.created");
         if created {
             self.delivery.arrived();
@@ -361,7 +424,9 @@ impl Store {
             if created {
                 self.delivery.connect();
             }
-            outcome.replies.extend(self.delivery.next(&self.data));
+            if self.receipt.is_none() {
+                outcome.replies.extend(self.delivery.next(&self.data));
+            }
         }
         result
     }
@@ -379,14 +444,17 @@ impl Store {
                 }
             }
             Some("memory.update") => {
-                if self.staged.is_some() {
+                if self.staged.is_some() || self.receipt.is_some() {
                     return Err(Failure::OverlappingUpdate);
                 }
                 let update = self.updates.receive(event).map_err(|Broken| Failure::InvalidUpdate)?;
                 let Some(update) = update else { return Ok(Outcome::default()) };
                 let (mut mutation, digest) = mutation::parse(&update)?;
-                if mutation::check(&self.data, &mutation, &digest)? == Check::Duplicate {
-                    return Ok(Outcome { value: json!({"duplicate": mutation.update_id}), ..Outcome::default() });
+                let checked = mutation::check(&self.data, &mutation, &digest)
+                    .map_err(|failure| self.refuse(failure, transfer, &mutation.update_id))?;
+                if checked == Check::Duplicate {
+                    let replies = vec![updated(transfer, &mutation.update_id, self.data.head.revision)];
+                    return Ok(Outcome { value: json!({"duplicate": mutation.update_id}), replies, ..Outcome::default() });
                 }
                 mutation.shed(&self.data);
                 let required = mutation::required_attachments(&self.data, &mutation)?;
@@ -440,7 +508,7 @@ impl Store {
                 self.staged = Some(staged);
                 Ok(Outcome { replies: vec![request], ..Outcome::default() })
             }
-            None => self.commit(staged),
+            None => self.commit(staged, transfer),
         }
     }
 
@@ -468,7 +536,7 @@ impl Store {
     }
 
     pub fn submit(&mut self, id: &str, text: &str) -> Result<Outcome, Failure> {
-        if self.delivery.has_sent(id) {
+        if crate::ui::denial::is_approval(id) || self.delivery.has_sent(id) {
             return Ok(Outcome::default());
         }
         if self.delivery.enabled && !self.is_open() {
@@ -518,10 +586,14 @@ impl Store {
         if !self.delivery.has_sent(id) {
             return Ok(Outcome::default());
         }
-        let mut outcome = self.withdraw(Some(id))?;
+        let given_up = BTreeSet::from([id.to_owned()]);
+        let ((), persist) = self.write(|data| {
+            outbox::drop_given_up(data, &given_up);
+            Ok(())
+        })?;
+        self.delivery.dismiss(id);
         self.delivery.release(id);
-        outcome.replies = self.delivery.next(&self.data);
-        Ok(outcome)
+        Ok(Outcome { persist, replies: self.delivery.next(&self.data), ..Outcome::default() })
     }
 
     pub fn pending(&self, limit: usize) -> Value {
@@ -537,6 +609,7 @@ impl Store {
             "open": self.epoch.is_some() && !self.failed,
             "outbox": self.delivery.held(self.is_open().then_some(&self.data)),
             "tasks": tasks.iter().map(|task| json!({"id": task.id, "title": task.title, "state": task.status()})).collect::<Vec<_>>(),
+            "holding": self.staged.is_some() || self.updates.waiting() || self.receipt.is_some(),
             "items": self.data.items.len(),
             "files": self.data.files.len(),
             "writer": self.data.head.writer.as_ref().filter(|_| self.data.head.epoch.is_some())

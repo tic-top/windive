@@ -4,6 +4,11 @@ using Concentus;
 using SIPSorcery.Net;
 
 var part = args.FirstOrDefault();
+if (part == HelperExitChecks.Part)
+{
+    HelperExitChecks.Exit(args);
+    return;
+}
 if (part is not (null or "voice" or "signaling")) throw new ArgumentException($"Unknown NativePeer part {part}");
 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
 var token = deadline.Token;
@@ -13,6 +18,7 @@ if (part != "signaling")
 {
     await Steps.Run("latency", () => { LatencyChecks.Run(); return Task.CompletedTask; });
     await Steps.Run("RTC frames", RtcFrameChecks.Run);
+    await Steps.Run("exited helper", () => HelperExitChecks.Run(token));
     await Steps.Run("voice start", () => CheckVoiceStartAsync(token));
     await Steps.Run("duplex", () => CheckDuplexAsync(token));
     await Steps.Run("invalid answers", () => CheckInvalidAnswersAsync(token));
@@ -58,6 +64,7 @@ peer.VoiceTiming = stage => { if (stage == "offer") preparedText.TrySetResult();
 await Steps.Run("prepared text offer", async () =>
 {
     peer.PrepareOffer();
+    await peer.Offer.WaitAsync(token);
     await preparedText.Task.WaitAsync(token);
     Check(peer.CanReuse && !peer.MicrophoneEnabled, "Text offer must wait for signaling without audio input.");
 });
@@ -195,7 +202,11 @@ await Steps.Run("invalid SDP", async () =>
         await broken.StartAsync(_ => Task.FromResult("not SDP"), token);
         throw new Exception("Invalid SDP was accepted.");
     }
-    catch (EndOfStreamException) { }
+    catch (IOException error) when (error.InnerException is EndOfStreamException)
+    {
+        Check(error.Message.Contains("while waiting for the ready reply", StringComparison.Ordinal) &&
+            error.Message.Contains("stderr: Error: ", StringComparison.Ordinal), $"Invalid SDP lost the helper's reason: {error.Message}");
+    }
     Check(invalidFailures == 0, $"Invalid SDP reported twice: {invalidFailures} asynchronous failures.");
 });
 await Steps.Run("slow connection", () => CheckSlowConnectionAsync(token));
@@ -234,6 +245,7 @@ static async Task CheckVoiceStartAsync(CancellationToken token)
     {
         idle.VoiceTiming = stage => { if (stage == "offer") offered.TrySetResult(); };
         idle.PrepareOffer();
+        await idle.Offer.WaitAsync(token);
         await offered.Task.WaitAsync(token);
         Check(idle.CanReuse && !idle.MicrophoneEnabled && helper is { HasExited: false }, "Invalid idle voice preparation.");
         idle.Dispose();
@@ -250,6 +262,7 @@ static async Task CheckVoiceStartAsync(CancellationToken token)
         waiting.VoiceTiming = stage => { if (stage == "offer") offered.TrySetResult(); };
         Check(!waiting.Expired, "An unprepared connection cannot expire.");
         waiting.PrepareOffer();
+        await waiting.Offer.WaitAsync(token);
         await offered.Task.WaitAsync(token);
         Check(!waiting.Expired, "A fresh offer expired.");
         if (exits)
@@ -434,7 +447,11 @@ static async Task CheckInvalidAnswersAsync(CancellationToken token)
             }, token);
             throw new Exception($"Invalid duplex audio accepted: {change.Item2}");
         }
-        catch (EndOfStreamException) { }
+        catch (IOException error) when (error.InnerException is EndOfStreamException)
+        {
+            Check(error.Message.Contains("(exit 1) while waiting for the ready reply", StringComparison.Ordinal) &&
+                error.Message.Contains("stderr: Error: ", StringComparison.Ordinal), $"Rejected answer lost the helper's reason: {error.Message}");
+        }
     }
 }
 

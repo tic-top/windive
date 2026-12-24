@@ -1,0 +1,1033 @@
+{
+ "cases": [
+  {
+   "name": "a_committed_update_is_acknowledged_after_the_write",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "committed": "u1"
+     },
+     "replies": [],
+     "settled": [
+      {
+       "type": "memory.updated",
+       "event_id": "t1",
+       "update_id": "u1",
+       "outcome": "committed",
+       "revision": 1
+      }
+     ],
+     "state": {
+      "revision": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "each_update_is_acknowledged_with_its_own_revision",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "settled": [
+      {
+       "type": "memory.updated",
+       "event_id": "t1",
+       "update_id": "u1",
+       "outcome": "committed",
+       "revision": 1
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 1,
+        "next_task_id": 3,
+        "upsert_tasks": [
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999002
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t2"
+     },
+     "settled": [
+      {
+       "type": "memory.updated",
+       "event_id": "t2",
+       "update_id": "u2",
+       "outcome": "committed",
+       "revision": 2
+      }
+     ],
+     "state": {
+      "revision": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "an_update_without_changes_is_still_acknowledged",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "replies": [],
+     "settled": [
+      {
+       "type": "memory.updated",
+       "event_id": "t1",
+       "update_id": "u1",
+       "outcome": "committed",
+       "revision": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a_repeated_update_is_acknowledged_again",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "settled": [
+      {
+       "type": "memory.updated",
+       "event_id": "t1",
+       "update_id": "u1",
+       "outcome": "committed",
+       "revision": 1
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t2"
+     },
+     "ok": {
+      "duplicate": "u1"
+     },
+     "replies": [
+      {
+       "type": "memory.updated",
+       "event_id": "t2",
+       "update_id": "u1",
+       "outcome": "committed",
+       "revision": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a_revision_conflict_is_refused_with_the_stored_revision",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "settled": [
+      {
+       "type": "memory.updated",
+       "event_id": "t1",
+       "update_id": "u1",
+       "outcome": "committed",
+       "revision": 1
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 5,
+        "next_task_id": 3,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t2"
+     },
+     "error": "invalidRevision",
+     "replies": [
+      {
+       "type": "memory.updated",
+       "event_id": "t2",
+       "update_id": "u2",
+       "outcome": "rejected",
+       "revision": 1,
+       "reason": "revision_conflict"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a_failed_write_is_refused_with_the_revision_before_it",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "replies": [],
+     "commit": false,
+     "settled": [
+      {
+       "type": "memory.updated",
+       "event_id": "t1",
+       "update_id": "u1",
+       "outcome": "rejected",
+       "revision": 0,
+       "reason": "storage_failure"
+      }
+     ],
+     "state": {
+      "holding": true
+     }
+    },
+    {
+     "request": {
+      "op": "state"
+     },
+     "state": {
+      "revision": 0,
+      "holding": false,
+      "open": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a_chunked_update_is_acknowledged_once_after_the_last_chunk",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "chunk": {
+        "update_id": "u1",
+        "index": 0,
+        "count": 2,
+        "data": "eyJ1cGRhdGVfaWQiOiAidTEiLCAiYmFzZV9yZXZpc2lvbiI6IDAsIA=="
+       }
+      },
+      "transferId": "t1"
+     },
+     "ok": null,
+     "state": {
+      "revision": 0,
+      "holding": true
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "chunk": {
+        "update_id": "u1",
+        "index": 1,
+        "count": 2,
+        "data": "Im5leHRfdGFza19pZCI6IDMsICJ1cHNlcnRfdGFza3MiOiBbeyJpZCI6IDEsICJ0aXRsZSI6ICJUMSIsICJyZXF1ZXN0IjogInIiLCAic291cmNlIjogInR5cGVkIiwgInN0YXRlIjogImFjdGl2ZSIsICJoaWRkZW4iOiBmYWxzZSwgImNyZWF0ZWQiOiA5OTk5OTkwMDF9LCB7ImlkIjogMiwgInRpdGxlIjogIlQyIiwgInJlcXVlc3QiOiAiciIsICJzb3VyY2UiOiAidHlwZWQiLCAic3RhdGUiOiAiZG9uZSIsICJoaWRkZW4iOiBmYWxzZSwgImNyZWF0ZWQiOiA5OTk5OTkwMDJ9XSwgImRlbGV0ZV90YXNrX2lkcyI6IFtdLCAidXBzZXJ0X2ZpbGVzIjogW3siaWQiOiAiYSIsICJjaXBoZXJ0ZXh0IjogImMiLCAicmV2aXNpb24iOiAxLCAicmVmZXJlbmNlZF90YXNrX2lkcyI6IFtdLCAib3duZXJfdGFza19pZCI6IDF9LCB7ImlkIjogInNoYXJlZCIsICJjaXBoZXJ0ZXh0IjogImMiLCAicmV2aXNpb24iOiAxLCAicmVmZXJlbmNlZF90YXNrX2lkcyI6IFsyXX1dLCAiZGVsZXRlX2ZpbGVfaWRzIjogW10sICJ1cHNlcnRfaXRlbXMiOiBbXSwgImRlbGV0ZV9pdGVtX2lkcyI6IFtdfQ=="
+       }
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "committed": "u1"
+     },
+     "state": {
+      "revision": 1
+     },
+     "replies": [],
+     "settled": [
+      {
+       "type": "memory.updated",
+       "event_id": "t1",
+       "update_id": "u1",
+       "outcome": "committed",
+       "revision": 1
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "state"
+     },
+     "state": {
+      "revision": 1,
+      "holding": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "the_next_text_follows_the_acknowledgement",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "one"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t0",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s2",
+      "text": "two"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t0",
+      "event": {
+       "type": "input.accepted",
+       "delivery": "inference_transport",
+       "client_event_id": "s1",
+       "submission_id": "s1"
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001,
+          "submission_id": "s1"
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "replies": [],
+     "settled": [
+      {
+       "type": "memory.updated",
+       "event_id": "t1",
+       "update_id": "u1",
+       "outcome": "committed",
+       "revision": 1
+      },
+      {
+       "type": "input.text.append",
+       "event_id": "s2",
+       "source": "typed",
+       "text": "two",
+       "submission_id": "s2"
+      }
+     ],
+     "rows": {
+      "pending/s1": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "the_same_id_with_other_content_gets_no_acknowledgement",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "settled": [
+      {
+       "type": "memory.updated",
+       "event_id": "t1",
+       "update_id": "u1",
+       "outcome": "committed",
+       "revision": 1
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t2"
+     },
+     "error": "conflictingRetry",
+     "replies": []
+    }
+   ]
+  },
+  {
+   "name": "a_refusal_does_not_reach_the_next_call",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 5,
+        "next_task_id": 3,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "error": "invalidRevision",
+     "replies": [
+      {
+       "type": "memory.updated",
+       "event_id": "t1",
+       "update_id": "u2",
+       "outcome": "rejected",
+       "revision": 0,
+       "reason": "revision_conflict"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u3",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t2"
+     },
+     "error": "notOpen",
+     "replies": []
+    }
+   ]
+  },
+  {
+   "name": "a_new_connection_forgets_the_half_received_update",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "chunk": {
+        "update_id": "u1",
+        "index": 0,
+        "count": 2,
+        "data": "eyJ1cGRhdGVfaWQiOiAidTEiLCAiYmFzZV9yZXZpc2lvbiI6IDAsIA=="
+       }
+      },
+      "transferId": "t1"
+     },
+     "ok": null,
+     "state": {
+      "holding": true
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000002-0000-4000-8000-000000000000"
+     },
+     "state": {
+      "holding": false
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "chunk": {
+        "update_id": "u1",
+        "index": 0,
+        "count": 2,
+        "data": "eyJ1cGRhdGVfaWQiOiAidTEiLCAiYmFzZV9yZXZpc2lvbiI6IDAsIA=="
+       }
+      },
+      "transferId": "t1"
+     },
+     "ok": null,
+     "state": {
+      "holding": true
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "chunk": {
+        "update_id": "u1",
+        "index": 1,
+        "count": 2,
+        "data": "Im5leHRfdGFza19pZCI6IDMsICJ1cHNlcnRfdGFza3MiOiBbeyJpZCI6IDEsICJ0aXRsZSI6ICJUMSIsICJyZXF1ZXN0IjogInIiLCAic291cmNlIjogInR5cGVkIiwgInN0YXRlIjogImFjdGl2ZSIsICJoaWRkZW4iOiBmYWxzZSwgImNyZWF0ZWQiOiA5OTk5OTkwMDF9LCB7ImlkIjogMiwgInRpdGxlIjogIlQyIiwgInJlcXVlc3QiOiAiciIsICJzb3VyY2UiOiAidHlwZWQiLCAic3RhdGUiOiAiZG9uZSIsICJoaWRkZW4iOiBmYWxzZSwgImNyZWF0ZWQiOiA5OTk5OTkwMDJ9XSwgImRlbGV0ZV90YXNrX2lkcyI6IFtdLCAidXBzZXJ0X2ZpbGVzIjogW3siaWQiOiAiYSIsICJjaXBoZXJ0ZXh0IjogImMiLCAicmV2aXNpb24iOiAxLCAicmVmZXJlbmNlZF90YXNrX2lkcyI6IFtdLCAib3duZXJfdGFza19pZCI6IDF9LCB7ImlkIjogInNoYXJlZCIsICJjaXBoZXJ0ZXh0IjogImMiLCAicmV2aXNpb24iOiAxLCAicmVmZXJlbmNlZF90YXNrX2lkcyI6IFsyXX1dLCAiZGVsZXRlX2ZpbGVfaWRzIjogW10sICJ1cHNlcnRfaXRlbXMiOiBbXSwgImRlbGV0ZV9pdGVtX2lkcyI6IFtdfQ=="
+       }
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "committed": "u1"
+     },
+     "state": {
+      "revision": 1
+     },
+     "replies": [],
+     "settled": [
+      {
+       "type": "memory.updated",
+       "event_id": "t1",
+       "update_id": "u1",
+       "outcome": "committed",
+       "revision": 1
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

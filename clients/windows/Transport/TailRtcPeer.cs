@@ -17,7 +17,7 @@ readonly record struct TailRtcFrame(byte Type, byte[] Data, long Timestamp = 0, 
     public static async Task<TailRtcFrame> ReadAsync(Stream stream, CancellationToken token)
     {
         var header = new byte[5];
-        await stream.ReadExactlyAsync(header, token).ConfigureAwait(false);
+        await FillAsync(stream, header, "header", token).ConfigureAwait(false);
         int length = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(1));
         long timestamp = 0;
         switch (header[0])
@@ -26,14 +26,20 @@ readonly record struct TailRtcFrame(byte Type, byte[] Data, long Timestamp = 0, 
                 break;
             case 3 when length is > 4 and <= 4 + 1275:
                 length -= 4;
-                await stream.ReadExactlyAsync(header.AsMemory(1), token).ConfigureAwait(false);
+                await FillAsync(stream, header.AsMemory(1), "audio timestamp", token).ConfigureAwait(false);
                 timestamp = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(1));
                 break;
             default: throw new InvalidDataException("Invalid RTC response type or length.");
         }
         var data = GC.AllocateUninitializedArray<byte>(length);
-        await stream.ReadExactlyAsync(data, token).ConfigureAwait(false);
+        await FillAsync(stream, data, $"type {header[0]} body", token).ConfigureAwait(false);
         return new(header[0], data, timestamp);
+    }
+
+    static async Task FillAsync(Stream stream, Memory<byte> buffer, string part, CancellationToken token)
+    {
+        int read = await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, token).ConfigureAwait(false);
+        if (read < buffer.Length) throw new EndOfStreamException($"RTC frame {part} ended after {read} of {buffer.Length} bytes.");
     }
 
     public Task WriteAsync(Stream stream, CancellationToken token)
@@ -192,6 +198,8 @@ sealed class TailRtcPeer : IRealtimePeer
     readonly object videoLock = new();
     readonly TaskCompletionSource<Func<string, Task<string>>> signaling = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly TaskCompletionSource<string> offered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    const int HelperErrorLines = 4, HelperErrorChars = 300;
+    readonly Queue<string> helperErrors = new();
     Task worker = Task.CompletedTask;
     bool prepared, collectVideoStats;
     volatile bool helperExited;
@@ -288,6 +296,7 @@ sealed class TailRtcPeer : IRealtimePeer
 
     async Task RunAsync()
     {
+        string phase = "helper start";
         try
         {
             lifetime.Token.ThrowIfCancellationRequested();
@@ -306,33 +315,46 @@ sealed class TailRtcPeer : IRealtimePeer
                 process.ErrorDataReceived += (_, line) =>
                 {
                     const string prefix = "video-stats-v1 ";
-                    if (line.Data is { Length: <= 512 } text && text.StartsWith(prefix, StringComparison.Ordinal))
-                        VideoStats?.Invoke(text[prefix.Length..], Stopwatch.GetTimestamp());
+                    if (line.Data is not { Length: > 0 } text) return;
+                    if (text.StartsWith(prefix, StringComparison.Ordinal))
+                    {
+                        if (text.Length <= 512) VideoStats?.Invoke(text[prefix.Length..], Stopwatch.GetTimestamp());
+                        return;
+                    }
+                    lock (helperErrors)
+                    {
+                        helperErrors.Enqueue(text.Length > HelperErrorChars ? text[..HelperErrorChars] : text);
+                        if (helperErrors.Count > HelperErrorLines) helperErrors.Dequeue();
+                    }
                 };
                 process.BeginErrorReadLine();
                 timeout.CancelAfter(TimeSpan.FromSeconds(Limits.Candidates));
+                phase = "offer";
                 var stream = process.StandardOutput.BaseStream;
-                var offer = (await TailRtcFrame.ReadAsync(stream, timeout.Token).ConfigureAwait(false)).ParseControl();
+                var offer = (await ReadHelperAsync(process, stream, phase, timeout.Token).ConfigureAwait(false)).ParseControl();
                 if (offer.GetProperty("type").GetString() != "offer" || offer.GetProperty("sdp").GetString() is not string description ||
                     !description.StartsWith("v=0", StringComparison.Ordinal)) throw new IOException("Expected RTC offer.");
+                phase = "signaling";
                 timeout.CancelAfter(Reserving ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(30));
                 offered.TrySetResult(description);
                 VoiceTiming?.Invoke("offer");
                 var signal = await signaling.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
+                phase = "answer";
                 timeout.CancelAfter(TimeSpan.FromSeconds(30));
                 timeout.Token.ThrowIfCancellationRequested();
                 var sdp = await signal(description).WaitAsync(timeout.Token).ConfigureAwait(false);
                 VoiceTiming?.Invoke("answer");
                 await TailRtcFrame.Control(new { type = "answer", sdp }).WriteAsync(process.StandardInput.BaseStream, timeout.Token).ConfigureAwait(false);
+                phase = "ready reply";
                 timeout.CancelAfter(TimeSpan.FromSeconds(Limits.Channel));
-                var response = (await TailRtcFrame.ReadAsync(stream, timeout.Token).ConfigureAwait(false)).ParseControl();
+                var response = (await ReadHelperAsync(process, stream, phase, timeout.Token).ConfigureAwait(false)).ParseControl();
                 if (response.GetProperty("type").GetString() == "refused")
                     throw new IOException($"Reserved connection refused: STUN {response.GetProperty("code").GetInt32()}.");
                 if (response.GetProperty("type").GetString() != "ready") throw new IOException("Expected RTC ready.");
                 timeout.CancelAfter(Timeout.Infinite);
                 VoiceTiming?.Invoke("channel");
                 ready.TrySetResult();
-                var reader = ReceiveAsync(stream, timeout.Token);
+                var reader = ReceiveAsync(process, stream, timeout.Token);
                 var writer = WriteAsync(process, timeout.Token);
                 var completed = await Task.WhenAny(reader, writer).ConfigureAwait(false);
                 timeout.Cancel();
@@ -347,18 +369,40 @@ sealed class TailRtcPeer : IRealtimePeer
         }
         catch (Exception error)
         {
-            offered.TrySetCanceled();
-            if (Volatile.Read(ref stopped) != 0) return;
-            if (error is OperationCanceledException) error = new TimeoutException("windive-rtc timed out.");
+            if (Volatile.Read(ref stopped) != 0)
+            {
+                offered.TrySetCanceled();
+                return;
+            }
+            if (error is OperationCanceledException)
+                error = new TimeoutException($"windive-rtc timed out while waiting for the {phase}.{HelperErrors()}", error);
+            offered.TrySetException(error);
             if (!ready.TrySetException(error)) Fail(error);
         }
     }
 
-    async Task ReceiveAsync(Stream stream, CancellationToken token)
+    async Task<TailRtcFrame> ReadHelperAsync(Process process, Stream stream, string phase, CancellationToken token)
+    {
+        try { return await TailRtcFrame.ReadAsync(stream, token).ConfigureAwait(false); }
+        catch (EndOfStreamException error)
+        {
+            token.ThrowIfCancellationRequested();
+            await process.WaitForExitAsync(token).ConfigureAwait(false);
+            string status = process.ExitCode is >= 0 and <= 255 ? $"exit {process.ExitCode}" : $"exit 0x{process.ExitCode:X8}";
+            throw new IOException($"windive-rtc closed its output ({status}) while waiting for the {phase}: {error.Message}{HelperErrors()}", error);
+        }
+    }
+
+    string HelperErrors()
+    {
+        lock (helperErrors) return helperErrors.Count > 0 ? $" stderr: {string.Join(" | ", helperErrors)}" : " stderr: none";
+    }
+
+    async Task ReceiveAsync(Process process, Stream stream, CancellationToken token)
     {
         while (true)
         {
-            var frame = await TailRtcFrame.ReadAsync(stream, token).ConfigureAwait(false);
+            var frame = await ReadHelperAsync(process, stream, "events", token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (Volatile.Read(ref stopped) != 0) continue;
             if (frame.Type == 3)

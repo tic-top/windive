@@ -370,7 +370,7 @@ extension RealtimePointer {
         for degrees in [-360, 360, 0, 90, -12.5] {
             guard try overlay.perform(command(degrees), in: frame, pointer: (0, 0)),
                   let pose = rendered, pose.degrees == degrees,
-                  pose.windowFrame(mainHeight: 960) == CGRect(x: -835, y: 1523, width: 72, height: 72)
+                  pose.windowFrame(mainHeight: 960) == CGRect(x: -836, y: 1524, width: 72, height: 72)
             else { throw failure() }
         }
         let count = changes
@@ -380,7 +380,7 @@ extension RealtimePointer {
         guard (try? overlay.perform(command(0, stamp: -1), in: frame, pointer: (0, 0))) == nil,
               changes == count else { throw failure() }
         overlay.update(in: frame, pointer: (399, 299))
-        guard rendered == Pose(point: CGPoint(x: -1, y: -1), degrees: -12.5) else { throw failure() }
+        guard rendered == Pose(point: CGPoint(x: -2, y: -2), degrees: -12.5) else { throw failure() }
         overlay.update(in: other, pointer: (0, 0))
         overlay.update(in: frame, pointer: (0, 0))
         guard changes == count + 2, rendered == nil else { throw failure() }

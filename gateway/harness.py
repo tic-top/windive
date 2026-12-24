@@ -1,5 +1,5 @@
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import tasks as task_runtime
 
@@ -22,6 +22,11 @@ MOST_READ = 1000
 SNIPPET_CHARS = 120
 RESET_FACTS = 12
 RESET_FILES = 40
+FIRST_WINDOW = 0
+HISTORY_LIMIT = 4096
+OBSERVATION_KINDS = ("screen", "audio")
+KEPT_OBSERVATION_WINDOWS = 1
+CITATION = re.compile(r"session\d+/window\d+/item\d{6}")
 BEGIN_PATCH = "*** Begin Patch"
 END_PATCH = "*** End Patch"
 END_OF_FILE = "*** End of File"
@@ -121,7 +126,7 @@ def action_text(action):
         return f"request {action.get('voice', '')} {action['text']}".replace("  ", " ")
     if action["op"] == "title":
         return f"title {target} {action['text']}"
-    if action["op"] == "finish":
+    if action["op"] == "stop":
         return f"stop {target}{' success' if action.get('success') else ''}".strip()
     return f"{action['op']} {target}".strip()
 
@@ -147,14 +152,17 @@ class Item:
 
 
 class Harness:
-    def __init__(self, session=1, book=None):
+    def __init__(self, session=1, book=None, history_limit=HISTORY_LIMIT):
         self.session = session
-        self.window = 1
+        self.window = FIRST_WINDOW
         self.book = book or task_runtime.TaskBook()
         self.book.describe = task_line
+        self.book.window = FIRST_WINDOW
         self.files = {}
         self.items = []
-        self.window_starts = {1: 1}
+        self.next_item = 1
+        self.history_limit = history_limit
+        self.window_starts = {FIRST_WINDOW: 1}
         self.pending = []
 
     def current_task(self):
@@ -162,10 +170,33 @@ class Harness:
         return f"task{active}" if active else ""
 
     def record(self, role, kind, text, task=None):
-        item = Item(len(self.items) + 1, self.session, self.window, role, kind,
+        item = Item(self.next_item, self.session, self.window, role, kind,
                     self.current_task() if task is None else task, clip(text, ITEM_CHARS))
+        self.next_item += 1
         self.items.append(item)
+        if len(self.items) > self.history_limit:
+            self.trim()
         return item.ref
+
+    def pinned(self):
+        return {ref for text in self.files.values() for ref in CITATION.findall(text)}
+
+    def expire_observations(self):
+        pinned = self.pinned()
+        oldest = self.window - KEPT_OBSERVATION_WINDOWS
+        self.items = [item for item in self.items
+                      if item.kind not in OBSERVATION_KINDS or item.window >= oldest or item.ref in pinned]
+
+    def trim(self):
+        pinned = self.pinned()
+        excess = len(self.items) - self.history_limit
+        kept = []
+        for item in self.items:
+            if excess > 0 and item.ref not in pinned:
+                excess -= 1
+                continue
+            kept.append(item)
+        self.items = kept
 
     def window_used(self):
         return any(item.window == self.window and item.kind != "reset" for item in self.items)
@@ -173,7 +204,9 @@ class Harness:
     def new_window(self):
         self.window += 1
         self.book.new_window()
-        self.window_starts[self.window] = len(self.items) + 1
+        self.book.window = self.window
+        self.window_starts[self.window] = self.next_item
+        self.expire_observations()
         self.record("system", "reset", f"window{self.window} started")
 
     def execute(self, command):
@@ -213,7 +246,7 @@ class Harness:
 
     def task_of(self, word):
         name = (word or "").lower()
-        if match := task_runtime.HARNESS_ID.fullmatch(name):
+        if match := task_runtime.TASK_ID.fullmatch(name):
             task = self.book.tasks.get(int(match[1]))
             if task is None:
                 raise HarnessError(f"no task{match[1]}")
@@ -224,17 +257,19 @@ class Harness:
             return self.book.tasks[self.book.voices[name]]
         raise Usage(f"expected taskN or vN, got {word!r}")
 
-    def change(self, line, current=task_runtime.ACTIVE, aliases=None):
-        action = task_runtime.parse_line(line, harness=True)
+    def change(self, line):
+        action = task_runtime.parse_line(line)
         if action is None:
             result = f"error: usage: {CHANGE_USAGE[line.split()[0].lower()]}"
             self.pending.append(f"> {line.strip()}\n{result}")
             self.record("tool", "result", result)
             return None
-        return self.apply(action, current, aliases)
+        return self.apply(action)
 
-    def apply(self, action, current=task_runtime.ACTIVE, aliases=None):
-        outcome = self.book.apply(action, current, aliases)
+    def apply(self, action):
+        outcome = self.book.apply(action)
+        if any(command["type"] == "computer.task.finish" for command in outcome.commands):
+            outcome = replace(outcome, commands=[{"type": "computer.release"}, *outcome.commands])
         result = self.report(action, outcome)
         self.pending.append(f"> {action_text(action)}\n{result}")
         self.record("tool", "result", result)
@@ -590,11 +625,13 @@ class Harness:
     def item_of(self, word):
         match = re.fullmatch(r"(?:session(\d+)/)?(?:window(\d+)/)?item(\d+)", word.lower())
         if not match:
-            raise Usage(f"expected an item reference like session{self.session}/window1/item000001, got {word!r}")
+            raise Usage(f"expected an item reference like session{self.session}/window{FIRST_WINDOW}/item000001, got {word!r}")
         index = int(match[3])
-        if not 1 <= index <= len(self.items):
+        if not 1 <= index < self.next_item:
             raise HarnessError(f"no item {word}")
-        item = self.items[index - 1]
+        item = next((item for item in self.items if item.number == index), None)
+        if item is None:
+            raise HarnessError(f"item {word} expired and is no longer available")
         if (match[1] and int(match[1]) != item.session) or (match[2] and int(match[2]) != item.window):
             raise HarnessError(f"no item {word}; it is {item.ref}")
         return item
@@ -617,17 +654,16 @@ class Harness:
     def listing(self):
         return f"{self.open_tasks()}\n{self.file_list()}"
 
-    def window_reset_body(self, task, facts, window=None):
+    def window_reset_body(self, facts, window=None):
         window = self.window if window is None else window
         previous = [item for item in self.items if item.window < window]
         ended = f" Window{window - 1} ended at {previous[-1].ref}." if previous else ""
         recent = facts[-RESET_FACTS:]
         parts = [
-            f"[WINDOW_RESET]\nThis is session{self.session}/window{window}.{ended}\n{RESET_NOTICE}",
-            task and f"[TASK]\n{task}",
-            f"[TASKS]\n{self.open_tasks()}",
-            f"[NOTES]\n{self.file_list()}",
-            recent and "[RECENT]\nEverything listed here has already happened. Do not repeat it.\n" + "\n".join(recent),
+            f"This is session{self.session}/window{window}.{ended}\n{RESET_NOTICE}",
+            f"Open tasks:\n{self.open_tasks()}",
+            f"Files:\n{self.file_list()}",
+            recent and "Everything listed here has already happened. Do not repeat it.\n" + "\n".join(recent),
         ]
         return "\n\n".join(filter(None, parts))
 

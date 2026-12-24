@@ -196,16 +196,15 @@ fn valid_frame(width: i64, height: i64, bounds: Rect) -> bool {
     width > 0 && height > 0 && bounds.width > 0.0 && bounds.height > 0.0 && bounds.finite()
 }
 
-/// Screen position of the centre of frame pixel (x, y) (`Desktop.position`).
-/// Windows floors the result to a physical pixel.
+fn edge(pixel: i64, size: i64, origin: f64, extent: f64) -> f64 {
+    origin + pixel as f64 / size as f64 * extent
+}
+
 pub fn frame_to_screen(x: i64, y: i64, width: i64, height: i64, bounds: Rect) -> Option<(f64, f64)> {
     if !valid_frame(width, height, bounds) || !(0..width).contains(&x) || !(0..height).contains(&y) {
         return None;
     }
-    let point = (
-        bounds.x + (x as f64 + 0.5) / width as f64 * bounds.width,
-        bounds.y + (y as f64 + 0.5) / height as f64 * bounds.height,
-    );
+    let point = (edge(x, width, bounds.x, bounds.width), edge(y, height, bounds.y, bounds.height));
     bounds.contains(point.0, point.1).then_some(point)
 }
 
@@ -216,17 +215,24 @@ pub fn screen_to_frame(px: f64, py: f64, width: i64, height: i64, bounds: Rect, 
     {
         return None;
     }
-    let index = |fraction: f64, size: i64| -> Option<i64> {
+    let index = |at: f64, size: i64, origin: f64, extent: f64| -> i64 {
+        let fraction = (at - origin) / extent;
         if fraction <= 0.0 {
-            return Some(0);
+            return 0;
         }
         if fraction >= 1.0 {
-            return Some(size - 1);
+            return size - 1;
         }
-        let value = (fraction * size as f64).floor();
-        (value >= i64::MIN as f64 && value < i64::MAX as f64).then_some(value as i64)
+        let pixel = ((fraction * size as f64).floor() as i64).min(size - 1);
+        if pixel > 0 && edge(pixel, size, origin, extent) > at {
+            pixel - 1
+        } else if pixel + 1 < size && edge(pixel + 1, size, origin, extent) <= at {
+            pixel + 1
+        } else {
+            pixel
+        }
     };
-    Some((index((px - bounds.x) / bounds.width, width)?, index((py - bounds.y) / bounds.height, height)?))
+    Some((index(px, width, bounds.x, bounds.width), index(py, height, bounds.y, bounds.height)))
 }
 
 pub fn target_bitrate(pixels: i64, fps: f64, scale: f64) -> i64 {
@@ -275,7 +281,8 @@ mod tests {
     #[test]
     fn mapping() {
         let bounds = Rect { x: 100.0, y: 50.0, width: 200.0, height: 100.0 };
-        assert_eq!(frame_to_screen(0, 0, 100, 50, bounds), Some((101.0, 51.0)));
+        assert_eq!(frame_to_screen(0, 0, 100, 50, bounds), Some((100.0, 50.0)));
+        assert_eq!(frame_to_screen(256, 288, 1024, 576, Rect::new(0.0, 0.0, 1920.0, 1080.0)), Some((480.0, 540.0)));
         assert_eq!(frame_to_screen(100, 0, 100, 50, bounds), None);
         assert_eq!(screen_to_frame(299.0, 149.0, 100, 50, bounds, false), Some((99, 49)));
         assert_eq!(screen_to_frame(400.0, 0.0, 100, 50, bounds, false), None);

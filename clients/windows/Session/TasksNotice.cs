@@ -4,7 +4,9 @@ sealed class TasksNotice
     string? pending;
     bool toldFailure;
 
-    internal void Started(TaskLedger opened) => (ledger, pending, toldFailure) = (opened, null, false);
+    bool quiet;
+
+    internal void Started(TaskLedger opened) => (ledger, pending, toldFailure, quiet) = (opened, null, false, opened.IsTemporary);
 
     internal void Failed(TaskLedger? opened = null)
     {
@@ -18,6 +20,11 @@ sealed class TasksNotice
 
     internal IReadOnlyList<string> Take()
     {
+        if (quiet)
+        {
+            pending = null;
+            return [];
+        }
         List<string> keys = pending == null ? [] : [pending];
         pending = null;
         if (ledger is { HasReset: true })

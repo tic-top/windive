@@ -10,35 +10,58 @@ struct FocusHalo {
     }
 }
 
-struct ReturningFocus: ViewModifier {
-    @State private var panel = PanelPresence()
-    let focused: Bool
-    let compact: Bool
-    @Binding var travels: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .onChange(of: focused) { _, focused in if !focused { travels = !compact && panel.shown } }
-            .background { PanelReader(panel: panel) { travels = false } }
-    }
-}
-
-private final class PanelPresence {
-    weak var view: NSView?
+@MainActor
+final class ReturningFocus: ObservableObject {
+    @Published private(set) var travels = false
+    fileprivate weak var view: NSView?
     var shown: Bool { view?.window?.isVisible == true }
-}
 
-private struct PanelReader: NSViewRepresentable {
-    let panel: PanelPresence
-    let hidden: () -> Void
-
-    func makeNSView(context: Context) -> WindowVisibility.Reader {
-        let view = WindowVisibility.Reader { [panel] _ in if !panel.shown { hidden() } }
-        panel.view = view
-        return view
+    func focusChanged(_ focused: Bool, compact: Bool) {
+        if !focused { travels = !compact && shown }
     }
 
-    func updateNSView(_ view: WindowVisibility.Reader, context: Context) {}
+    fileprivate func hidden() {
+        if travels { travels = false }
+    }
+
+    struct Watch: NSViewRepresentable {
+        let focus: ReturningFocus
+
+        func makeNSView(context: Context) -> Reader {
+            let view = Reader(focus: focus)
+            focus.view = view
+            return view
+        }
+
+        func updateNSView(_ view: Reader, context: Context) {}
+    }
+
+    final class Reader: NSView {
+        private weak var focus: ReturningFocus?
+        private var visibility: NSKeyValueObservation?
+
+        init(focus: ReturningFocus) {
+            self.focus = focus
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { nil }
+
+        override func viewWillMove(toWindow next: NSWindow?) {
+            super.viewWillMove(toWindow: next)
+            let center = NotificationCenter.default
+            center.removeObserver(self)
+            visibility = nil
+            guard let next else { return }
+            center.addObserver(self, selector: #selector(read), name: NSWindow.didChangeOcclusionStateNotification, object: next)
+            visibility = next.observe(\.isVisible) { [weak self] _, _ in MainActor.assumeIsolated { self?.read() } }
+        }
+
+        @objc private func read() {
+            if window?.isVisible != true { focus?.hidden() }
+        }
+    }
 }
 
 private struct TravelingHalo: View {

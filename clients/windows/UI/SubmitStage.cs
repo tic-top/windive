@@ -147,7 +147,7 @@ sealed partial class Realtime
     {
         if (!MotionClock.Animated || compact || !prompt.IsHandleCreated || prompt.TextLength == 0) return null;
         double scale = DeviceDpi / 96.0;
-        int header = Px(this, voiceCoach ? CoachHeight : FieldHeight), width = capsule.Width;
+        int header = Px(this, ShownLayout.CapsuleSize?.Height ?? FieldHeight), width = capsule.Width;
         int line = prompt.Font.Height, first = (int)SendMessage(prompt.Handle, 0x00CE, 0, null);
         int last = Math.Min(first + Math.Max(1, prompt.ClientSize.Height / line), prompt.GetLineFromCharIndex(prompt.TextLength) + 1);
         const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;

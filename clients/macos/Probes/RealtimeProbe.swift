@@ -32,7 +32,7 @@ enum RealtimeProbe {
             .rightMouseDown, .rightMouseUp, .leftMouseDown, .leftMouseDragged, .leftMouseUp, .scrollWheel,
             .keyDown, .keyUp, .flagsChanged, .keyDown, .keyUp, .flagsChanged],
             events[3].getIntegerValueField(.mouseEventClickState) == 2,
-            events[8].location == CGPoint(x: -879, y: 321),
+            events[8].location == CGPoint(x: -880, y: 320),
             events[10].getIntegerValueField(.scrollWheelEventPointDeltaAxis1) < 0,
             events[14].flags.contains(.maskShift), !events[16].flags.contains(.maskShift),
             events[14].getIntegerValueField(.keyboardEventKeycode) == 48,

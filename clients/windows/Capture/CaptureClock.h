@@ -1,5 +1,4 @@
 #pragma once
-#include <algorithm>
 #include <cstdint>
 #include <limits>
 
@@ -33,9 +32,8 @@ struct CaptureClock {
         lead = counter - acquired;
         if (lead > frequency * timeoutMs / 1000) return Result::outOfRange;
         lastUnits = units;
-        const auto captured = std::min(counter, acquired);
-        if (captured <= latest) return Result::stale;
-        latest = captured;
+        if (counter <= latest) return Result::stale;
+        latest = counter;
         return Result::fresh;
     }
 };

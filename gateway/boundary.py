@@ -1,6 +1,4 @@
-CLICKS = ("click", "dclick")
-PASSING = ("sleep", "move")
-SUBMIT_KEYS = ("enter", "return")
+PASSING = ("sleep", "wait", "move")
 
 AFTER_CLICK = "after_click"
 BEFORE_SUBMIT = "before_submit"
@@ -8,43 +6,22 @@ BEFORE_SUBMIT = "before_submit"
 DESCRIPTIONS = {AFTER_CLICK: "after a click", BEFORE_SUBMIT: "to submit the text"}
 
 
-def enter_key(action):
-    if action.get("type") != "press":
-        return None
-    parts = [part.strip().lower() for part in str(action.get("key", "")).split("+")]
-    if parts[-1] not in SUBMIT_KEYS:
-        return None
-    return "newline" if "shift" in parts[:-1] else "submit"
+def is_enter(action):
+    return action["type"] == "press" and action["key"] == "enter"
 
 
-def preceding(done, skipped):
-    for action in reversed(done):
-        if action["type"] not in PASSING and enter_key(action) not in skipped:
-            return action
-    return None
-
-
-def next_after_enters(upcoming):
-    for action in upcoming[1:]:
-        if action["type"] not in PASSING and enter_key(action) is None:
-            return action
-    return None
-
-
-def submits(done, upcoming):
-    if enter_key(upcoming[0]) != "submit":
-        return False
-    previous = preceding(done, ("newline",))
-    return bool(previous and previous["type"] == "text")
+def visible(actions):
+    return [action for action in actions if action["type"] not in PASSING]
 
 
 def reobserve_reason(done, upcoming):
-    action = upcoming[0]
-    if action["type"] == "text":
-        previous = preceding(done, ())
-        return AFTER_CLICK if previous and previous["type"] in CLICKS else None
-    if submits(done, upcoming):
-        following = next_after_enters(upcoming)
+    before = visible(done)[-1:]
+    if not before:
+        return None
+    if upcoming[0]["type"] == "text":
+        return AFTER_CLICK if before[0]["type"] == "click" else None
+    if before[0]["type"] == "text" and is_enter(upcoming[0]):
+        following = next((action for action in visible(upcoming[1:]) if not is_enter(action)), None)
         if not following or following["type"] != "text":
             return BEFORE_SUBMIT
     return None

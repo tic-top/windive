@@ -25,7 +25,6 @@ enum ComposerAction {
 }
 
 struct Composer: View {
-    static let topInset = 12.0
     @ObservedObject private var state: ViewState
     @ObservedObject private var bar: BarState
     private let controller: SessionController
@@ -40,7 +39,7 @@ struct Composer: View {
     @State private var overCapsule: Bool
     @State private var compactVisible = false
     @State private var rowsVisible = false
-    @State private var haloTravels = false
+    @StateObject private var returningFocus = ReturningFocus()
     @Environment(\.composerClearGlass) private var clearGlass
     @State private var bloomed = Date.distantPast
     let perform: (ComposerAction) -> Void
@@ -65,22 +64,22 @@ struct Composer: View {
 
     var body: some View {
         let view = view
-        VStack(spacing: DropletOutline.spacing) {
+        VStack(spacing: view.layout.rowGap) {
             if state.compact {
                 compactControls(view).transition(.identity)
             } else {
                 expandedControls(view).transition(.identity)
             }
-            if let tip = view.voiceTip { voiceTip(tip) }
+            if let tip = view.voiceTip, let frame = view.layout.voiceTip { voiceTip(tip, frame: frame, radius: view.layout.voiceTipRadius) }
             ForEach(Array(shownRows.enumerated()), id: \.offset) { _, row in rowView(row, view) }
         }
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: Double.self) { $0.size.height } action: { state.measured(height: $0) }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .padding(.top, state.voiceCoach ? 0 : Self.topInset)
-        .onChange(of: state.compact) { _, compact in if compact { focused = false } }
+        .padding(.top, view.layout.capsuleTop)
+        .onChange(of: state.compact) { _, compact in if compact { focusChanged(false) } }
         .onChange(of: focused) { _, value in controller.composerFocusChanged(value) }
-        .modifier(ReturningFocus(focused: focused, compact: state.compact, travels: $haloTravels))
+        .background { ReturningFocus.Watch(focus: returningFocus) }
         .onChange(of: blooming) { bloomed, _ in if bloomed { self.bloomed = .now } }
         .task(id: state.voiceOn && state.microphoneEnabled) {
             if state.voiceOn && state.microphoneEnabled { await controller.watchVoiceMeter() }
@@ -147,6 +146,11 @@ struct Composer: View {
         return state.compact ? [shown.below, shown.bottom].compactMap { $0 } : shown.rows
     }
 
+    private func focusChanged(_ value: Bool) {
+        focused = value
+        returningFocus.focusChanged(value, compact: state.compact)
+    }
+
     @ViewBuilder private func rowView(_ row: ComposerBar.Row, _ view: UICore.ComposerView) -> some View {
         switch row {
         case .blossom(let title): blossomRow(title)
@@ -210,9 +214,12 @@ struct Composer: View {
         .background { GlassRegion(radius: 13, drags: false) }
     }
 
-    private var headerSize: CGSize { state.voiceCoach ? CGSize(width: 172, height: 27) : state.headerSize }
-    private var inkHeader: CGSize { state.voiceCoach ? headerSize : CGSize(width: headerSize.width, height: 36) }
-    private var editorLeading: CGFloat { state.voiceCoach ? 10 : 14 }
+    private func headerSize(_ layout: UICore.ComposerLayout) -> CGSize { layout.capsuleSize ?? state.headerSize }
+    private func inkHeader(_ header: CGSize) -> CGSize { state.voiceCoach ? header : CGSize(width: header.width, height: 36) }
+    private func editorLeading(_ layout: UICore.ComposerLayout, header: CGSize) -> CGFloat {
+        layout.anchorTrailing == nil ? InputGeometry.layout(width: header.width, buttons: 0, textHeight: 0, expansion: 0).text_x
+            : layout.editorLeading
+    }
 
     private var growth: Animation? {
         let response = InputGeometry.springResponse(submitting: blooming || state.submission.ink != nil)
@@ -247,7 +254,8 @@ struct Composer: View {
 
     private func expandedControls(_ view: UICore.ComposerView) -> some View {
         let placeholder = bar.presentation.placeholder ?? view.caption
-        return InputRow(coach: state.voiceCoach, expansion: state.inputExpanded ? 1 : 0, textHeight: bar.presentation.textHeight) {
+        let header = headerSize(view.layout)
+        return InputRow(layout: view.layout, expansion: state.inputExpanded ? 1 : 0, textHeight: bar.presentation.textHeight) {
             ZStack(alignment: .topLeading) {
                 if state.task.isEmpty {
                     Text(placeholder).fontWeight(.medium).foregroundStyle(composerInk).lineLimit(1)
@@ -256,57 +264,59 @@ struct Composer: View {
                 }
                 PromptEditor(text: $state.task, coach: state.voiceCoach, ink: NSColor(composerInk),
                              label: view.label("instructions"), hint: placeholder,
-                             erasures: state.erasures, inkHeader: inkHeader, inkLeading: editorLeading,
+                             erasures: state.erasures, inkHeader: inkHeader(header), inkLeading: editorLeading(view.layout, header: header),
                              offerInk: { state.submittedInk = $0 }, claimsFocus: answeredFocus != state.focusRequest,
                              focusClaimed: { answeredFocus = state.focusRequest },
-                             focusChanged: { focused = $0 },
+                             focusChanged: focusChanged,
                              recall: controller.recallPrompt(up:text:firstLine:), perform: perform,
                              chooseReasoning: { state.settings.choose(.reasoning, number: $0, repeated: $1) })
             }
             .font(.system(size: state.voiceCoach ? 9.5 : 13))
             .modifier(EditorReturn(ink: state.submission.ink))
-            HStack(spacing: 2) {
-                ForEach(view.trailing, id: \.self) { control in
-                    switch control {
-                    case .progress: ProgressView().controlSize(.mini).frame(width: 16)
-                    case .cancelVoice: iconButton("xmark", label: view.label("cancelVoice"), action: .endVoice)
-                    case .send: iconButton("arrow.up", label: view.label("send"), action: .submit)
-                    case .waveform: waveform(label: view.label("waveform"))
-                    case .unmute:
-                        iconButton("mic", label: view.label("unmute"), action: .toggleMute)
-                            .accessibilityValue(bar.presentation.microphoneValue)
-                    case .stop: stopButton(diameter: 24, view)
-                    case .speak: iconButton("mic", label: view.label("speak"), action: .speak, tip: bar.presentation.microphoneProblem)
-                            .accessibilityValue(bar.presentation.microphoneValue).background(MicrophoneAnchor())
-                    }
-                }
+            ForEach(view.layout.trailing, id: \.control) { slot in
+                if let control = UICore.Control(rawValue: slot.control) { trailingControl(control, size: slot.frame.size, view) }
             }
         }
         .foregroundStyle(composerInk)
         .modifier(FoldingHeader(
-            size: headerSize, orb: Self.orb, reduceMotion: reduceMotion,
-            halo: focused ? FocusHalo(travels: haloTravels && !reduceMotion, scale: state.voiceCoach ? 0.5 : 1, dark: colorScheme == .dark) : nil,
+            size: header, orb: view.layout.orb.width, reduceMotion: reduceMotion,
+            halo: focused ? FocusHalo(travels: returningFocus.travels && !reduceMotion, scale: state.voiceCoach ? 0.5 : 1, dark: colorScheme == .dark) : nil,
             recoils: blooming,
             glass: headerGlass,
             face: { orbFace($0, angle: .zero, look: BlossomLife.still(working: state.working, level: 0)) }))
         .animation(widthAnimation, value: state.voiceCoach)
         .overlay(alignment: .top) { FlowingInk(ink: state.submission.ink) }
         .overlay(alignment: .topLeading) {
-            if view.dismiss, overCapsule || hint != nil { dismissButton(view) }
+            if let frame = view.layout.dismiss, overCapsule || hint != nil { dismissButton(view, frame: frame) }
         }
-        .animation(growth, value: headerSize)
+        .animation(growth, value: header)
         .onChange(of: state.hovered) { _, over in overCapsule = over }
         .modifier(HeaderPress())
-        .offset(x: state.voiceCoach ? -73 : 0)
+        .offset(x: view.layout.capsuleShift)
+    }
+
+    @ViewBuilder private func trailingControl(_ control: UICore.Control, size: CGSize, _ view: UICore.ComposerView) -> some View {
+        switch control {
+        case .progress: ProgressView().controlSize(.mini).frame(width: size.width)
+        case .cancelVoice: iconButton("xmark", label: view.label("cancelVoice"), action: .endVoice, size: size)
+        case .send: iconButton("arrow.up", label: view.label("send"), action: .submit, size: size)
+        case .waveform: waveform(label: view.label("waveform"), size: size)
+        case .unmute:
+            iconButton("mic", label: view.label("unmute"), action: .toggleMute, size: size)
+                .accessibilityValue(bar.presentation.microphoneValue)
+        case .stop: stopButton(diameter: size.width, view)
+        case .speak: iconButton("mic", label: view.label("speak"), action: .speak, size: size, tip: bar.presentation.microphoneProblem)
+                .accessibilityValue(bar.presentation.microphoneValue).background(MicrophoneAnchor())
+        }
     }
 
     /// The original's hover × (`composer-dismiss`, 16 pt): on the capsule's top-left corner, its centre
     /// 6 pt right of and 7 pt below the capsule's corner, slightly outside the outline.
-    private func dismissButton(_ view: UICore.ComposerView) -> some View {
+    private func dismissButton(_ view: UICore.ComposerView, frame: CGRect) -> some View {
         Button { perform(.dismiss) } label: {
             Image(systemName: "xmark").font(.system(size: 7, weight: .bold))
                 .foregroundStyle(Color(white: 0.35))
-                .frame(width: 16, height: 16)
+                .frame(width: frame.width, height: frame.height)
                 .background(.regularMaterial, in: Circle())
                 .overlay { Circle().strokeBorder(.white.opacity(0.7), lineWidth: 0.5) }
                 .shadow(color: .black.opacity(0.18), radius: 1, y: 0.5)
@@ -315,18 +325,18 @@ struct Composer: View {
         .buttonStyle(.plain)
         .accessibilityLabel(view.label("dismiss")).help(view.label("dismiss"))
         .scaleEffect(reduceMotion ? 1 : hint?.scale ?? 1)
-        .offset(x: -2, y: -1)
+        .offset(x: frame.minX, y: frame.minY)
         .transition(.opacity)
     }
 
-    private func voiceTip(_ tip: (title: String, detail: String)) -> some View {
+    private func voiceTip(_ tip: (title: String, detail: String), frame: CGRect, radius: Double) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(tip.title).font(.system(size: 10, weight: .semibold))
             Text(tip.detail).font(.system(size: 8.5))
         }
-        .frame(width: 170, height: 44)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 15))
-        .background { GlassRegion(radius: 15, drags: false) }
+        .frame(width: frame.width, height: frame.height)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: radius))
+        .background { GlassRegion(radius: radius, drags: false) }
     }
 
     private var pointerInk: [Color] {
@@ -335,9 +345,10 @@ struct Composer: View {
     }
 
     private func compactControls(_ view: UICore.ComposerView) -> some View {
-        VStack(spacing: -3) {
+        let layout = view.layout
+        return VStack(spacing: layout.pill.minY - layout.orb.maxY) {
             Button { perform(.openLogo) } label: {
-                FoldedOrb(size: headerSize, orb: Self.orb, reduceMotion: reduceMotion) { header in
+                FoldedOrb(size: headerSize(layout), orb: layout.orb.width, reduceMotion: reduceMotion) { header in
                     glass(voice: state.voiceOn, compact: false, outline: ComposerOutline(radius: header.radius, petals: header.petals))
                 } face: { header in
                     OrbMotion(turning: view.compactActive, working: state.working, level: state.voiceLevel,
@@ -354,32 +365,34 @@ struct Composer: View {
             .modifier(HeaderPress())
             .zIndex(1)
 
-            HStack(spacing: 3) {
-                Button { perform(.openLogo) } label: {
-                    HStack(spacing: 4) {
-                        if state.voiceOn && !state.muted { voiceMeter }
-                        Text(bar.presentation.top?.title ?? "")
-                            .lineLimit(1)
-                            .font(.system(size: 11, weight: .medium))
-                            .modifier(TitleShimmer(active: view.compactActive && compactVisible && !reduceMotion))
-                    }
-                    .frame(maxWidth: .infinity, alignment: view.compactLeading ? .leading : .center)
-                    .contentShape(Rectangle())
+            Button { perform(.openLogo) } label: {
+                HStack(spacing: 4) {
+                    if state.voiceOn && !state.muted { voiceMeter }
+                    Text(bar.presentation.top?.title ?? "")
+                        .lineLimit(1)
+                        .font(.system(size: 11, weight: .medium))
+                        .modifier(TitleShimmer(active: view.compactActive && compactVisible && !reduceMotion))
                 }
-                .buttonStyle(.plain)
-                if view.compactStop { stopButton(diameter: 16, view) }
+                .frame(maxWidth: .infinity, alignment: view.compactLeading ? .leading : .center)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 9)
-            .frame(width: view.compactWide ? 170 : 88, height: 27)
+            .buttonStyle(.plain)
+            .padding(.leading, layout.labelLeading)
+            .padding(.trailing, layout.labelTrailing)
+            .frame(width: layout.pill.width, height: layout.pill.height)
+            .overlay(alignment: .trailing) {
+                ForEach(layout.compactSlots, id: \.control) { slot in
+                    stopButton(diameter: slot.frame.width, view).offset(x: slot.frame.maxX, y: slot.frame.midY)
+                }
+            }
             .foregroundStyle(composerInk)
             .background { pillGlass() }
-            .animation(widthAnimation, value: view.compactWide)
+            .animation(widthAnimation, value: layout.pill.width)
             .modifier(PillBounce())
         }
         .background { WindowVisibility(visible: $compactVisible) }
     }
 
-    private static let orb: CGFloat = 54
     private static let pillShadow = GlassMotion.Shadow(opacity: 0.16, blur: 3, drop: 1)
 
     private var widthAnimation: Animation? {
@@ -409,20 +422,20 @@ struct Composer: View {
         ComposerIconStyle(diameter: state.voiceCoach ? 16 : 24, reduceMotion: reduceMotion)
     }
 
-    private func iconButton(_ symbol: String, label: String, action: ComposerAction, tip: String? = nil) -> some View {
+    private func iconButton(_ symbol: String, label: String, action: ComposerAction, size: CGSize, tip: String? = nil) -> some View {
         Button { perform(action) } label: {
             Image(systemName: symbol).font(.system(size: state.voiceCoach ? 10 : 14, weight: .medium))
-                .frame(width: state.voiceCoach ? 18 : 24, height: state.voiceCoach ? 20 : 26)
+                .frame(width: size.width, height: size.height)
                 .contentShape(Circle())
         }
         .buttonStyle(iconStyle).accessibilityLabel(label).help(tip ?? label)
     }
 
-    private func waveform(label: String) -> some View {
+    private func waveform(label: String, size: CGSize) -> some View {
         Button { perform(.toggleMute) } label: {
             voiceMeter
                 .foregroundStyle(composerInk)
-                .frame(width: 28, height: 26)
+                .frame(width: size.width, height: size.height)
                 .contentShape(Circle())
         }
         .buttonStyle(iconStyle).accessibilityLabel(label).help(label)

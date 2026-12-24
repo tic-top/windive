@@ -252,7 +252,7 @@ final class MacDisplayProbe {
         try batch(2, target, stamp: 102)
         guard try await test.nextResult() != nil, try await test.nextResult() != nil,
               try await test.nextResult() == nil, test.step == .done,
-              test.events.first?.location == CGPoint(x: -367, y: 161) else { throw failure }
+              test.events.first?.location == CGPoint(x: -368, y: 160) else { throw failure }
         try await reject(click, stamp: 102)
         print("PASS offline \(portrait ? "portrait" : "landscape") displays, thumbnail routing, fresh frame and simulated target click")
     }

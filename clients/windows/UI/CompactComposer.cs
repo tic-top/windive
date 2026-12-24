@@ -5,15 +5,13 @@ sealed partial class Realtime
 {
     sealed class CompactComposer : TopmostForm
     {
-        const int OrbSize = 54, PillHeight = 27, Overlap = 3, NarrowWidth = 88, WideWidth = 170;
-        const int PillPadding = 9, Spacing = 3, StopSize = 16;
+        const int OrbSize = 54;
         /// The light compact glass (`glass(voice: false, compact: true)`) flattened to one colour.
         static readonly Color PillFill = Color.FromArgb(176, 176, 178);
         /// `composerInk`: near black, white while voice is on.
         static readonly Color PillInk = Color.FromArgb(15, 15, 15);
 
         const int HeaderRoom = 3, BounceRoom = 3;
-        const int FaceHeight = OrbSize + PillHeight - Overlap;
 
         readonly bool offscreen;
         readonly PillButton orb = new("orb"), label = new("label");
@@ -92,10 +90,12 @@ sealed partial class Realtime
             Tip(label, label.Text);
             Tip(Stop, view.StopTip);
 
-            var size = new Size(Px(FieldWidth + 2 * HeaderRoom), Px(FaceHeight + BounceRoom));
-            int orbSize = Px(OrbSize);
-            orb.SetBounds((size.Width - orbSize) / 2, 0, orbSize, orbSize);
-            widening.Change(view.CompactWide ? WideWidth : NarrowWidth, MotionClock.Now, Visible && MotionClock.Animated);
+            var layout = view.Layout;
+            var size = new Size(Px(FieldWidth + 2 * HeaderRoom), (int)Math.Round(Scaled(layout.Pill.Bottom + BounceRoom)));
+            var orbFrame = layout.Orb;
+            orb.SetBounds(size.Width / 2 + (int)Math.Round(Scaled(orbFrame.X)), (int)Math.Round(Scaled(orbFrame.Y)),
+                (int)Math.Round(Scaled(orbFrame.Width)), (int)Math.Round(Scaled(orbFrame.Height)));
+            widening.Change(layout.Pill.Width, MotionClock.Now, Visible && MotionClock.Animated);
             ArrangePill(size.Width);
 
             bool resized = Size != size;
@@ -109,21 +109,20 @@ sealed partial class Realtime
         void ArrangePill(int across)
         {
             if (shown is not { View: var view }) return;
-            int Px(int n) => LogicalToDeviceUnits(n);
-            int pillTop = Px(OrbSize - Overlap), pillWidth = (int)Math.Round(Scaled(widening.At(MotionClock.Now)));
-            capsule = new Rectangle((across - pillWidth) / 2, pillTop, pillWidth, Px(FaceHeight) - pillTop);
-            int right = capsule.Right - Px(PillPadding);
-            void Trailing(Button button, bool show, int width, int height)
+            int Px(double n) => (int)Math.Round(Scaled(n));
+            var pill = view.Layout.Pill;
+            int pillTop = Px(pill.Y), pillWidth = Px(widening.At(MotionClock.Now));
+            capsule = new Rectangle((across - pillWidth) / 2, pillTop, pillWidth, Px(pill.Bottom) - pillTop);
+            int middle = pillTop + drop + capsule.Height / 2;
+            Stop.Visible = false;
+            foreach (var slot in view.Layout.CompactSlots)
             {
-                button.Visible = show;
-                if (!show) return;
-                right -= Px(width);
-                button.SetBounds(right, pillTop + drop + (capsule.Height - Px(height)) / 2, Px(width), Px(height));
-                right -= Px(Spacing);
+                if (slot.Control != "stop") throw new InvalidDataException($"Unknown compact control {slot.Control}");
+                Stop.Visible = true;
+                Stop.SetBounds(capsule.Right + Px(slot.Frame.X), middle + Px(slot.Frame.Y), Px(slot.Frame.Width), Px(slot.Frame.Height));
             }
-            Trailing(Stop, view.CompactStop, StopSize, StopSize);
-            int left = capsule.Left + Px(PillPadding);
-            label.SetBounds(left, pillTop + drop, Math.Max(0, right - left), capsule.Height);
+            int left = capsule.Left + Px(view.Layout.LabelLeading);
+            label.SetBounds(left, pillTop + drop, Math.Max(0, capsule.Right - Px(view.Layout.LabelTrailing) - left), capsule.Height);
         }
 
         internal void RenderRepeat()
@@ -181,7 +180,8 @@ sealed partial class Realtime
         }
 
         GlassMotion.Header? Header() =>
-            fold >= 1 ? null : GlassMotion.HeaderAt(fold, FieldWidth, FieldHeight, OrbSize, reduceMotion: !MotionClock.Animated);
+            fold >= 1 || shown is not { View: var view } ? null
+                : GlassMotion.HeaderAt(fold, FieldWidth, FieldHeight, view.Layout.Orb.Width, reduceMotion: !MotionClock.Animated);
 
         GraphicsPath HeaderShape(GlassMotion.Header header, float inset)
         {

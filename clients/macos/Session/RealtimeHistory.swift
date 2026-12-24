@@ -151,6 +151,7 @@ final class RealtimeHistory {
 
     func reconnect(_ generation: UInt64) {
         self.generation = generation
+        heldActions = []
         if let scope { _ = makeContinuation(accountID: scope.accountID, target: scope.target) }
     }
 
@@ -183,10 +184,26 @@ final class RealtimeHistory {
             storeDeclined = !ledger.isForgotten
             try leaveStore(event, forget: false)
             return []
+        } catch let refusal as TaskLedger.Refusal {
+            lastIssue = .unavailable
+            return refusal.replies
         } catch {
             lastIssue = .unavailable
             return []
         }
+    }
+
+    private var heldActions: [[[String: Any]]] = []
+
+    func hold(_ updates: [[String: Any]]) -> [[[String: Any]]] {
+        heldActions.append(updates)
+        return released()
+    }
+
+    func released() -> [[[String: Any]]] {
+        guard ledger?.holding != true else { return [] }
+        defer { heldActions = [] }
+        return heldActions
     }
 
     func nextPages() throws -> (replies: [[String: Any]], more: Bool) {

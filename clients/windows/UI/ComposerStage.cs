@@ -26,7 +26,7 @@ static class MotionClock
 
 sealed partial class Realtime
 {
-    const int FieldWidth = 240, FieldHeight = 36, OrbDiameter = 54, CoachWidth = 172, CoachHeight = 27;
+    const int FieldWidth = 240, FieldHeight = 36;
     static readonly BlossomWall HeaderWall = new();
     readonly ComposerAnimation motion = new();
     readonly HaloAnimation halo = new();
@@ -105,7 +105,7 @@ sealed partial class Realtime
     }
 
     GlassMotion.Header FoldingHeader(double progress) =>
-        GlassMotion.HeaderAt(progress, capsule.Width * 96.0 / DeviceDpi, capsule.Height * 96.0 / DeviceDpi, OrbDiameter,
+        GlassMotion.HeaderAt(progress, capsule.Width * 96.0 / DeviceDpi, capsule.Height * 96.0 / DeviceDpi, ShownLayout.Orb.Width,
             reduceMotion: !MotionClock.Animated);
 
     static GraphicsPath HeaderShape(RectangleF bounds, float radius, double petals)

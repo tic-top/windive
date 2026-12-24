@@ -104,6 +104,8 @@ static class TaskLedgerProbe
                     if (step.AsObject().TryGetPropertyValue(key, out var expected))
                         Check(Covers(Expand(expected), response[key]), $"{name} {key}: {response[key]?.ToJsonString()}");
                 if (step["error"] == null) Check(response["error"] == null, $"{name}: {response["error"]}");
+                if (step.AsObject().TryGetPropertyValue("settled", out var settled))
+                    Check(Covers(Expand(settled), response["settled"]), $"{name} settled: {response["settled"]?.ToJsonString()}");
                 if (step["page"] is { } page)
                 {
                     var bytes = response["replies"]!.AsArray().SelectMany(reply => Convert.FromBase64String(reply!["data"]!.GetValue<string>())).ToArray();
@@ -136,10 +138,19 @@ static class TaskLedgerProbe
         }
     };
 
-    static void Refuses(string reason, Action work, [CallerLineNumber] int line = 0)
+    static void Receipt(IReadOnlyList<object> replies, string update, string outcome, int revision, string? reason = null, [CallerLineNumber] int line = 0)
+    {
+        var reply = JsonSerializer.SerializeToNode(replies.First())!.AsObject();
+        Check(reply["type"]?.GetValue<string>() == "memory.updated" && reply["update_id"]?.GetValue<string>() == update &&
+            reply["outcome"]?.GetValue<string>() == outcome && reply["revision"]?.GetValue<int>() == revision &&
+            reply["reason"]?.GetValue<string>() == reason && Guid.TryParse(reply["event_id"]?.GetValue<string>(), out _),
+            $"{line}: {reply.ToJsonString()}");
+    }
+
+    static TaskLedger.Refused Refuses(string reason, Action work, [CallerLineNumber] int line = 0)
     {
         try { work(); }
-        catch (TaskLedger.Refused error) when (error.Reason == reason) { return; }
+        catch (TaskLedger.Refused error) when (error.Reason == reason) { return error; }
         throw new Exception($"Expected {reason} at line {line}");
     }
 
@@ -175,7 +186,7 @@ static class TaskLedgerProbe
             ledger.Start();
             Refuses("otherWriter", () => Open(location, clock).Dispose());
             using (var other = Open(location, clock, "tasks-other")) Check(other.Tasks.Count == 0);
-            ledger.Receive(Update("one", 0, 1));
+            Receipt(ledger.Receive(Update("one", 0, 1)), "one", "committed", 1);
             ledger.FinishWrites();
             Check(TaskLedger.IsKept(location.Directory));
             foreach (var file in Directory.GetFiles(location.Directory).Where(name => !name.EndsWith(".lock", StringComparison.Ordinal)))
@@ -232,17 +243,22 @@ static class TaskLedgerProbe
         {
             var ledger = Open(location, clock);
             ledger.Start();
-            ledger.Receive(Update("one", 0, 1));
+            Receipt(ledger.Receive(Update("one", 0, 1)), "one", "committed", 1);
+            Check(!ledger.Holding, "nothing is held once the receipt is out");
             ledger.FinishWrites();
+            Receipt(ledger.Receive(Update("one", 0, 1)), "one", "committed", 1);
             string file = Store(location);
             Execute(file, "CREATE TRIGGER stop BEFORE INSERT ON rows BEGIN SELECT RAISE(ABORT, 'stop'); END");
-            ledger.Receive(Update("two", 1, 2));
+            Receipt(ledger.Receive(Update("two", 1, 2)), "two", "rejected", 1, "storage_failure");
             ledger.FinishWrites();
             Refuses("notOpen", () => ledger.Receive(Update("three", 2, 3)));
             Execute(file, "DROP TRIGGER stop");
             ledger.Start();
             Check(Revision(ledger) == 1 && ledger.Tasks.Single()!["state"]!.GetValue<string>() == "active", "a failed write is not a crash");
-            ledger.Receive(Update("two", 1, 2));
+            var conflict = Refuses("invalidRevision", () => ledger.Receive(Update("late", 0, 5)));
+            Receipt(conflict.Replies, "late", "rejected", 1, "revision_conflict");
+            ledger.Start();
+            Receipt(ledger.Receive(Update("two", 1, 2)), "two", "committed", 2);
             ledger.Dispose();
             ledger = Open(location, clock);
             Check(ledger.Tasks.Count == 2);

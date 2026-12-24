@@ -203,7 +203,7 @@ final class SkydiveRealtimePeer {
                  ink: Bool = true,
                  resume: [String: Any] = [:],
                  resumeAfter: ((String?, String?) throws -> [String: Any]?)? = nil,
-                 kept: @escaping @MainActor ([String: Any]) -> [String: Any] = { $0 },
+                 kept: @escaping @MainActor ([String: Any]) throws -> [String: Any] = { $0 },
                  screen: [String: Any]? = nil,
                  guidance: [String: Any],
                  reserved: ConnectionReservation.Claim? = nil,
@@ -236,7 +236,7 @@ final class SkydiveRealtimePeer {
             progress("已生成 \(sendVideo ? "H.264 / " : "")Opus / SCTP offer，正在 POST /realtime/sd…")
             let answer = try await signaling.exchange(resume: resume, resumeAfter: resumeAfter) {
                 try await signaling.exchange(sdp: sdp, credentials: credentials, reasoning: reasoning,
-                                             ink: ink, resume: kept($0), screen: screen, guidance: guidance)
+                                             ink: ink, resume: try kept($0), screen: screen, guidance: guidance)
             }
             try Task.checkCancellation()
             progress("已收到 SDP answer，正在建立 ICE / DTLS / SCTP…")

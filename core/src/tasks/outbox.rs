@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 
 use super::Failure;
@@ -53,6 +55,10 @@ pub fn withdraw(data: &mut Data, id: &str) -> bool {
         data.pending.remove(id);
     }
     withdrawn
+}
+
+pub fn drop_given_up(data: &mut Data, given_up: &BTreeSet<String>) {
+    data.pending.retain(|id, row| row.value.kind != PendingKind::Submission || !given_up.contains(id));
 }
 
 pub fn pending(data: &Data, limit: usize) -> Value {

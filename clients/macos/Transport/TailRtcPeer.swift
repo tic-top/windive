@@ -8,10 +8,14 @@ enum TailRtcWire {
         case playback(Data)
     }
 
+    struct EndOfStream: LocalizedError {
+        let errorDescription: String?
+    }
+
     static let invalid = OpenSkydiveError.message("无效的 Windive RTC 数据帧。")
     private static let controlLimit = 1 << 20
 
-    private static func read(_ handle: FileHandle, count: Int) throws -> Data {
+    private static func read(_ handle: FileHandle, count: Int, part: String) throws -> Data {
         var data = Data(count: count)
         try data.withUnsafeMutableBytes { buffer in
             guard let base = buffer.baseAddress else { throw invalid }
@@ -19,7 +23,10 @@ enum TailRtcWire {
             while offset < count {
                 let size = Darwin.read(handle.fileDescriptor, base.advanced(by: offset), count - offset)
                 if size < 0 && errno == EINTR { continue }
-                guard size > 0 else { throw invalid }
+                guard size >= 0 else { throw invalid }
+                guard size > 0 else {
+                    throw EndOfStream(errorDescription: "RTC frame \(part) ended after \(offset) of \(count) bytes.")
+                }
                 offset += size
             }
         }
@@ -27,13 +34,13 @@ enum TailRtcWire {
     }
 
     static func receive(_ handle: FileHandle) throws -> Packet {
-        let header = try read(handle, count: 5)
+        let header = try read(handle, count: 5, part: "header")
         let count = header.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 1, as: UInt32.self))) }
         switch header[0] {
         case 0 where (1...controlLimit).contains(count):
-            return .control(try read(handle, count: count))
+            return .control(try read(handle, count: count, part: "type 0 body"))
         case 2 where (8...23_044).contains(count) && count.isMultiple(of: 4):
-            return .playback(try read(handle, count: count).dropFirst(4))
+            return .playback(try read(handle, count: count, part: "type 2 body").dropFirst(4))
         default: throw invalid
         }
     }
@@ -57,6 +64,9 @@ enum TailRtcWire {
 @MainActor
 final class TailRtcPeer {
     private let process = Process()
+    private let executable: URL?
+    private nonisolated static let helperErrorLines = 4, helperErrorChars = 300
+    private let helperErrors = TailRtcHelperErrors(lines: helperErrorLines, characters: helperErrorChars)
     private var recorded = false
     private var reader: Task<Void, Never>?
     private var writer: TailRtcWriter?
@@ -84,9 +94,13 @@ final class TailRtcPeer {
     var onSlowConnection: ((Bool) -> Void)?
     var onRecordingFailed: ((String?) -> Void)?
 
+    init(executable: URL? = nil) {
+        self.executable = executable
+    }
+
     func start(endpoint: URL, video: Bool, microphone: Bool, synthetic: SyntheticAudioDevice?,
                reserving: Bool = false) throws {
-        guard let path = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("windive-rtc"),
+        guard let path = executable ?? Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("windive-rtc"),
               FileManager.default.isExecutableFile(atPath: path.path) else {
             throw OpenSkydiveError.message("未找到 windive-rtc，请将它与 OpenSkydive 放在同一目录。")
         }
@@ -108,21 +122,27 @@ final class TailRtcPeer {
         process.environment = [:]
         process.standardInput = input
         process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
+        let errors = Pipe()
+        process.standardError = errors
         guard fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else {
             throw OpenSkydiveError.message("无法配置 Windive RTC 管道。")
         }
+        helperErrors.watch(process)
         try process.run()
+        helperErrors.collect(errors.fileHandleForReading)
         writer = TailRtcWriter(input.fileHandleForWriting, voiceTiming: voiceTiming, overflow: { [weak self] in
             self?.fail("30 秒的麦克风音频没有发出，请重新连接。")
         }) { [weak self] in self?.fail("Windive RTC 发送失败。") }
         writer?.setMicrophoneVolume(microphoneVolume)
         let readQueue = DispatchQueue(label: "Windive.TailRtcReader", qos: .userInitiated)
-        reader = Task { [weak self, handle = output.fileHandleForReading] in
+        reader = Task { [weak self, handle = output.fileHandleForReading, helperErrors] in
             do {
                 while !Task.isCancelled {
+                    let phase = self?.phase ?? "events"
                     let packet: TailRtcWire.Packet = try await withCheckedThrowingContinuation { continuation in
-                        readQueue.async { continuation.resume(with: Result { try TailRtcWire.receive(handle) }) }
+                        readQueue.async {
+                            continuation.resume(with: Result { try Self.readHelper(handle, phase: phase, errors: helperErrors) })
+                        }
                     }
                     guard !Task.isCancelled, let self else { return }
                     try receive(packet)
@@ -130,6 +150,20 @@ final class TailRtcPeer {
             } catch {
                 if !Task.isCancelled { self?.fail("Windive RTC 接收失败：\(error.localizedDescription)") }
             }
+        }
+    }
+
+    private var phase: String { offer == nil ? "offer" : ready ? "events" : "ready reply" }
+
+    private nonisolated static func readHelper(_ handle: FileHandle, phase: String,
+                                               errors: TailRtcHelperErrors) throws -> TailRtcWire.Packet {
+        do { return try TailRtcWire.receive(handle) }
+        catch let error as TailRtcWire.EndOfStream {
+            let (status, lines) = errors.exited()
+            let detail = lines.joined(separator: " | ")
+            throw OpenSkydiveError.message(
+                "windive-rtc closed its output (\(status)) while waiting for the \(phase): \(error.errorDescription ?? "")" +
+                    (detail.isEmpty ? " stderr: none" : " stderr: \(detail)"))
         }
     }
 
@@ -311,6 +345,62 @@ final class TailRtcPeer {
         DispatchQueue.main.asyncAfter(deadline: .now() + (recorded ? 12 : 0.5)) { [process] in
             if process.isRunning { process.terminate() }
         }
+    }
+}
+
+private final class TailRtcHelperErrors: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "Windive.TailRtcErrors", qos: .utility)
+    private let lines: Int, characters: Int
+    private let state = OSAllocatedUnfairLock(initialState: (status: "exit unknown", lines: [String]()))
+    private let finished = DispatchGroup()
+
+    init(lines: Int, characters: Int) {
+        self.lines = lines
+        self.characters = characters
+    }
+
+    func watch(_ process: Process) {
+        finished.enter()
+        process.terminationHandler = { [state, finished] process in
+            let code = process.terminationStatus
+            state.withLock { $0.status = process.terminationReason == .uncaughtSignal ? "signal \(code)" : "exit \(code)" }
+            finished.leave()
+        }
+    }
+
+    func collect(_ handle: FileHandle) {
+        finished.enter()
+        queue.async { [self] in
+            var pending = Data()
+            while let chunk = try? handle.read(upToCount: 4096), !chunk.isEmpty {
+                pending.append(chunk)
+                while let newline = pending.firstIndex(of: 10) {
+                    remember(pending[pending.startIndex..<newline])
+                    pending.removeSubrange(pending.startIndex...newline)
+                }
+                if pending.count > 4096 {
+                    remember(pending)
+                    pending.removeAll()
+                }
+            }
+            remember(pending)
+            try? handle.close()
+            finished.leave()
+        }
+    }
+
+    private func remember(_ line: Data) {
+        let text = String(decoding: line, as: UTF8.self).trimmingCharacters(in: .newlines)
+        guard !text.isEmpty, !text.hasPrefix("video-stats-v1 ") else { return }
+        state.withLock { state in
+            state.lines.append(String(text.prefix(characters)))
+            if state.lines.count > lines { state.lines.removeFirst() }
+        }
+    }
+
+    func exited() -> (status: String, lines: [String]) {
+        finished.wait()
+        return state.withLock { ($0.status, $0.lines) }
     }
 }
 

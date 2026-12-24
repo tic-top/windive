@@ -115,6 +115,20 @@ enum GlassMotionProbe {
         return window
     }
 
+    private static func appeared(_ platter: Platter, after count: Int) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while platter.drawn.count == count, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        guard platter.drawn.count > count else { throw OpenSkydiveError.message("Glass motion: nothing was drawn") }
+    }
+
+    private static func rest(_ platter: Platter, _ message: String) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while ContinuousClock.now < deadline {
+            if try await frames(platter, during: 0.3) == 0 { return }
+        }
+        throw OpenSkydiveError.message("Glass motion: \(message)")
+    }
+
     private static func frames(_ platter: Platter, during seconds: Double) async throws -> Int {
         let before = platter.drawn.count
         try await Task.sleep(for: .seconds(seconds))
@@ -124,16 +138,19 @@ enum GlassMotionProbe {
     static func checkPlatter() async throws {
         let platter = Platter(), window = open(platter, landing: false, reduceMotion: false)
         defer { window.close() }
-        _ = try await frames(platter, during: 0.8)
-        try check(try await frames(platter, during: 0.5) == 0, "an unchanged platter keeps drawing")
+        try await appeared(platter, after: 0)
+        try await rest(platter, "an unchanged platter keeps drawing")
+        let before = platter.drawn.count
         platter.title = "Opening the calendar"
-        let moving = try await frames(platter, during: 0.7)
+        try await appeared(platter, after: before)
+        try await rest(platter, "a replaced platter keeps drawing")
+        let moving = platter.drawn.count - before
         try check(moving > 5 && platter.labels.last == "Opening the calendar", "a new title replaced the old one in \(moving) frames")
-        try check(try await frames(platter, during: 0.5) == 0, "a replaced platter keeps drawing")
 
         let landed = Platter(), landing = open(landed, landing: true, reduceMotion: false)
         defer { landing.close() }
-        _ = try await frames(landed, during: 0.8)
+        try await appeared(landed, after: 0)
+        try await rest(landed, "a landed platter keeps drawing")
         let petals = landed.drawn.map(\.petals)
         try check(petals.contains { $0 > 0.1 } && petals.last == 0, "the blossom did not open into the pill: \(petals)")
         var motion = PlatterMotion()
@@ -142,9 +159,15 @@ enum GlassMotionProbe {
 
         let still = Platter(), quiet = open(still, landing: true, reduceMotion: true)
         defer { quiet.close() }
-        _ = try await frames(still, during: 0.3)
+        try await appeared(still, after: 0)
+        try await rest(still, "a reduced platter keeps drawing")
+        let settled = still.drawn.count
         still.title = "Opening the calendar"
-        let count = try await frames(still, during: 0.7)
+        let deadline = ContinuousClock.now + .seconds(10)
+        while still.labels.last != "Opening the calendar", ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        try check(still.labels.last == "Opening the calendar", "a reduced platter never showed the new title")
+        try await rest(still, "a reduced platter keeps drawing after a new title")
+        let count = still.drawn.count - settled
         try check(count <= 3 && still.drawn.allSatisfy { $0.petals == 0 }, "reduced motion still animates: \(count) frames")
         print("PASS platter: \(moving) frames for a new title, then none; the blossom opens into the pill; reduced motion only swaps")
     }

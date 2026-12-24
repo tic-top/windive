@@ -111,8 +111,71 @@ enum UICore {
         let compactStop: Bool
         let stopTip: String
         let stopReconnecting: Bool
+        let layout: ComposerLayout
 
         func label(_ name: String) -> String { labels[name] ?? name }
+    }
+
+    struct ComposerSlot {
+        let control: String
+        let frame: CGRect
+    }
+
+    struct ComposerLayout {
+        let capsuleTop: Double
+        let capsuleShift: Double
+        let capsuleSize: CGSize?
+        let editorLeading: Double
+        let editorTrailing: Double
+        let editorHeight: Double
+        let anchorTrailing: Double?
+        let trailingWidth: Double
+        let trailing: [ComposerSlot]
+        let dismiss: CGRect?
+        let voiceTip: CGRect?
+        let voiceTipRadius: Double
+        let rowGap: Double
+        let orb: CGRect
+        let pill: CGRect
+        let labelLeading: Double
+        let labelTrailing: Double
+        let compactSlots: [ComposerSlot]
+
+        init(_ json: [String: Any]) {
+            func number(_ value: Any?) -> Double { (value as? NSNumber)?.doubleValue ?? 0 }
+            func rect(_ value: Any?) -> CGRect? {
+                guard let rect = value as? [String: Any] else { return nil }
+                return CGRect(x: number(rect["x"]), y: number(rect["y"]), width: number(rect["width"]), height: number(rect["height"]))
+            }
+            func slots(_ value: Any?) -> [ComposerSlot] {
+                (value as? [[String: Any]] ?? []).map { ComposerSlot(control: $0["id"] as? String ?? "", frame: rect($0) ?? .zero) }
+            }
+            let capsule = json["capsule"] as? [String: Any] ?? [:]
+            let size = capsule["size"] as? [String: Any]
+            let editor = json["editor"] as? [String: Any]
+            let trailing = json["trailing"] as? [String: Any] ?? [:]
+            let compact = json["compact"] as? [String: Any] ?? [:]
+            let label = compact["label"] as? [String: Any] ?? [:]
+            let tip = json["voiceTip"] as? [String: Any]
+            capsuleTop = number(capsule["top"])
+            capsuleShift = number(capsule["x"])
+            capsuleSize = size.map { CGSize(width: number($0["width"]), height: number($0["height"])) }
+            editorLeading = number(editor?["leading"])
+            editorTrailing = number(editor?["trailing"])
+            editorHeight = number(editor?["height"])
+            anchorTrailing = (trailing["anchor"] as? [String: Any]).map { number($0["trailing"]) }
+            trailingWidth = number(trailing["width"])
+            self.trailing = slots(trailing["slots"])
+            dismiss = rect(json["dismiss"])
+            voiceTip = rect(tip)
+            voiceTipRadius = number(tip?["radius"])
+            rowGap = number(json["rowGap"])
+            orb = rect(compact["orb"]) ?? .zero
+            pill = rect(compact["pill"]) ?? .zero
+            labelLeading = number(label["leading"])
+            labelTrailing = number(label["trailing"])
+            compactSlots = slots(compact["slots"])
+        }
     }
 
     static func composer(voiceCoach: Bool, voiceStarting: Bool, voiceOn: Bool, working: Bool, muted: Bool,
@@ -135,7 +198,8 @@ enum UICore {
                             compactActive: compact["active"] as? Bool ?? false,
                             compactWide: compact["wide"] as? Bool ?? false,
                             compactStop: compact["stop"] as? Bool ?? false,
-                            stopTip: stop["tip"] as? String ?? "", stopReconnecting: stop["reconnecting"] as? Bool ?? false)
+                            stopTip: stop["tip"] as? String ?? "", stopReconnecting: stop["reconnecting"] as? Bool ?? false,
+                            layout: ComposerLayout(view["layout"] as? [String: Any] ?? [:]))
     }
 
     // MARK: Composer menu
@@ -390,6 +454,16 @@ extension UICore {
                 guard let request = entry["request"] as? [String: Any], let expected = entry["response"] as? [String: Any],
                       NSDictionary(dictionary: call(handle, request)).isEqual(to: expected) else {
                     throw OpenSkydiveError.message("\(file.lastPathComponent) call \(index): Swift replay differs")
+                }
+                if request["op"] as? String == "composer", let view = expected["ok"] as? [String: Any] {
+                    let layout = ComposerLayout(view["layout"] as? [String: Any] ?? [:])
+                    let compact = view["compact"] as? [String: Any] ?? [:]
+                    guard layout.trailing.map(\.control) == view["trailing"] as? [String] ?? [],
+                          (layout.dismiss != nil) == (view["dismiss"] as? Bool ?? false),
+                          (layout.voiceTip != nil) == (view["voiceTip"] is [String: Any]),
+                          layout.compactSlots.map(\.control) == ((compact["stop"] as? Bool ?? false) ? ["stop"] : []) else {
+                        throw OpenSkydiveError.message("\(file.lastPathComponent) call \(index): Swift composer layout differs")
+                    }
                 }
             }
             calls += transcript.count

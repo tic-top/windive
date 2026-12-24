@@ -324,7 +324,7 @@ extension MultiDisplayLayout {
         }
         let first = try Desktop.position(x: 0, y: 0, frame: active)
         let last = try Desktop.position(x: 639, y: 399, frame: active)
-        guard first == CGPoint(x: -1438.875, y: -148.875), last == CGPoint(x: -1.125, y: 748.875),
+        guard first == CGPoint(x: -1440, y: -150), last == CGPoint(x: -2.25, y: 747.75),
               (try? Desktop.position(x: 640, y: 0, frame: active)) == nil,
               (try? Self(active: active, displays: [displays[0], displays[0]])) == nil,
               (try? layout.resized(active: active, strip: 0)) == nil,

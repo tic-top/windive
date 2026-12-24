@@ -76,6 +76,7 @@ final class ViewState: ObservableObject {
     @Published private(set) var focusRequest = 0
     @Published private(set) var submission = Submission()
     var submittedInk: (() -> SubmittedInk?)?
+    var pause: (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
     @Published private(set) var closeHints = 0
     @Published var hovered = false
     @Published private(set) var erasures = 0
@@ -205,12 +206,13 @@ final class ViewState: ObservableObject {
     }
 
     var panelLayout: ComposerMover.Layout {
-        let width: Double = switch (compact, activityLabel == nil && previewLabel == nil) {
-        case (false, _): headerSize.width
-        case (true, true): 88
-        case (true, false): 170
-        }
+        let width = compact ? composerLayout.pill.width : headerSize.width
         return .init(contentWidth: width, height: panelHeight, movable: !voiceCoach, compact: compact)
+    }
+
+    var composerLayout: UICore.ComposerLayout {
+        UICore.composer(voiceCoach: voiceCoach, voiceStarting: voiceStarting, voiceOn: voiceOn, working: working, muted: muted,
+                        hasInput: false, activityLabel: statusLabel, previewLabel: previewLabel).layout
     }
 
     var inputExpanded: Bool { bar.presentation.form == .expanded && !voiceCoach }
@@ -257,8 +259,8 @@ final class ViewState: ObservableObject {
 
     private func forgetInk(after seconds: Double) {
         let number = submission.number
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
+        Task { [weak self, pause] in
+            await pause(seconds)
             if let self, self.submission.number == number { self.submission.ink = nil }
         }
     }
