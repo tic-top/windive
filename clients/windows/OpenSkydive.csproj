@@ -8,6 +8,7 @@
     <ApplicationIcon>../../Brand/SkydiveAppIcon.ico</ApplicationIcon>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <WpfRuntimeFiles>;PresentationCore;PresentationFramework;PresentationFramework.Aero;PresentationFramework.Aero2;PresentationFramework.AeroLite;PresentationFramework.Classic;PresentationFramework.Luna;PresentationFramework.Royale;PresentationFramework-SystemCore;PresentationFramework-SystemData;PresentationFramework-SystemDrawing;PresentationFramework-SystemXml;PresentationFramework-SystemXmlLinq;PresentationUI;ReachFramework;System.Printing;System.Windows.Controls.Ribbon;System.Windows.Input.Manipulations;System.Windows.Presentation;System.Xaml;UIAutomationClient;UIAutomationClientSideProviders;UIAutomationProvider;UIAutomationTypes;WindowsBase;WindowsFormsIntegration;DirectWriteForwarder;wpfgfx_cor3;PresentationNative_cor3;PenImc_cor3;D3DCompiler_47_cor3;vcruntime140_cor3;</WpfRuntimeFiles>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Velopack" Version="[1.2.161]" />
@@ -23,13 +24,39 @@
     <None Include="../../NOTICE" Link="licenses/NOTICE.txt" CopyToPublishDirectory="PreserveNewest" />
     <None Update="third_party/tailremote/LICENSE" TargetPath="licenses/TailRemote-AGPL-3.0.txt" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="ExcludeWpfRuntime" AfterTargets="ResolveRuntimePackAssets">
+    <ItemGroup>
+      <WpfRuntimeAsset Include="@(RuntimePackAsset)"
+                       Condition="$([System.String]::Copy('%(RuntimePackAsset.NuGetPackageId)').StartsWith('Microsoft.WindowsDesktop.App.Runtime.')) and $(WpfRuntimeFiles.Contains(';$([System.String]::Copy('%(RuntimePackAsset.Filename)').Replace('.resources', ''));'))" />
+      <RuntimePackAsset Remove="@(WpfRuntimeAsset)" />
+      <ReferenceCopyLocalPaths Remove="@(WpfRuntimeAsset)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="RemoveStaleWpfFiles" AfterTargets="PrepareForPublish">
+    <ItemGroup>
+      <StalePublishedLibrary Include="$(PublishDir)**/*.dll" />
+      <StaleWpfFiles Include="@(StalePublishedLibrary)"
+                     Condition="$(WpfRuntimeFiles.Contains(';$([System.String]::Copy('%(Filename)').Replace('.resources', ''));'))" />
+    </ItemGroup>
+    <Delete Files="@(StaleWpfFiles)" />
+  </Target>
   <Target Name="CheckNativePublish" AfterTargets="Publish">
     <ItemGroup>
       <BrowserFiles Include="$(PublishDir)**/*WebView2*" />
       <OldTransport Include="$(PublishDir)**/*SIPSorcery*" />
+      <PublishedLibrary Include="$(PublishDir)**/*.dll" />
+      <WpfFiles Include="@(PublishedLibrary)"
+                Condition="$(WpfRuntimeFiles.Contains(';$([System.String]::Copy('%(Filename)').Replace('.resources', ''));'))" />
+      <WpfFiles Remove="$(PublishDir)WindowsBase.dll" />
     </ItemGroup>
+    <GetAssemblyIdentity AssemblyFiles="$(PublishDir)WindowsBase.dll" Condition="Exists('$(PublishDir)WindowsBase.dll')">
+      <Output TaskParameter="Assemblies" ItemName="PublishedWindowsBase" />
+    </GetAssemblyIdentity>
     <Error Condition="'@(BrowserFiles)' != ''" Text="Found stale WebView2 artifacts. Publish to a new empty directory." />
     <Error Condition="'@(OldTransport)' != ''" Text="Found test-only RTC dependencies. Publish to a new empty directory." />
+    <Error Condition="'@(WpfFiles)' != ''" Text="Found WPF runtime files: @(WpfFiles->'%(Filename)%(Extension)'). Check ExcludeWpfRuntime, then publish to a new empty directory." />
+    <Error Condition="'@(PublishedWindowsBase)' != '' and $([System.Version]::Parse('%(PublishedWindowsBase.Version)').Major) &gt; 4" Text="Found the WPF WindowsBase.dll instead of the .NET facade. Check ExcludeWpfRuntime." />
+    <Error Condition="$([System.IO.File]::ReadAllText('$(PublishDir)$(AssemblyName).deps.json').Contains('PresentationFramework'))" Text="$(AssemblyName).deps.json still lists WPF. Check ExcludeWpfRuntime." />
   </Target>
   <Target Name="VerifyPublishedJson" AfterTargets="Publish">
     <GetAssemblyIdentity AssemblyFiles="$(PublishDir)System.Text.Json.dll">

@@ -1,6 +1,6 @@
 {
  "name": "tool-calls-unbounded",
- "source": "Synthetic desktop client fixtures",
+ "source": "Client behavior specification",
  "steps": [
   {"handle":"s","request":{"op":"observe","event":{"type":"tool.call","call_id":"c0"}},"response":{"ok":{"type":"tool.result.submit","call_id":"c0","status":"failed","output":"Tool not declared by Skydive."},"state":{"label":null,"windowIndex":null}}},
   {"handle":"s","request":{"op":"observe","event":{"type":"tool.call","call_id":"c1"}},"response":{"ok":{"type":"tool.result.submit","call_id":"c1","status":"failed","output":"Tool not declared by Skydive."},"state":{"label":null,"windowIndex":null}}},

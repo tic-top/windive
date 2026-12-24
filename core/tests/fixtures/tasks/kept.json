@@ -1,0 +1,111 @@
+{
+ "cases": [
+  {
+   "name": "clearing_keeps_only_the_carried_text",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "kept",
+      "fields": {
+       "history": {"id": "h1", "resume": true},
+       "state_snapshot": {"revision": 3},
+       "state_checkpoint": {"revision": 3},
+       "input": [{"type": "message", "submission_id": "s1"}]
+      }
+     },
+     "ok": {
+      "history": {"id": "h1", "resume": true},
+      "state_snapshot": {"revision": 3},
+      "state_checkpoint": {"revision": 3},
+      "input": [{"type": "message", "submission_id": "s1"}]
+     }
+    },
+    {
+     "request": {
+      "op": "forget"
+     }
+    },
+    {
+     "request": {
+      "op": "kept",
+      "fields": {
+       "history": {"id": "h1", "resume": true},
+       "state_snapshot": {"revision": 3},
+       "state_checkpoint": {"revision": 3},
+       "input": [{"type": "message", "submission_id": "s1"}]
+      }
+     },
+     "ok": {
+      "history": null,
+      "state_snapshot": null,
+      "state_checkpoint": null,
+      "input": [{"type": "message", "submission_id": "s1"}]
+     }
+    },
+    {
+     "request": {
+      "op": "kept",
+      "fields": {
+       "history": {"id": "h1", "resume": true},
+       "state_checkpoint": {"revision": 3}
+      }
+     },
+     "ok": {
+      "history": null,
+      "state_checkpoint": null,
+      "input": null
+     }
+    },
+    {
+     "request": {
+      "op": "kept"
+     },
+     "error": "badRequest"
+    }
+   ]
+  },
+  {
+   "name": "kept_fields_pass_through_an_unopened_store",
+   "steps": [
+    {
+     "request": {
+      "op": "kept",
+      "fields": {}
+     },
+     "ok": {}
+    },
+    {
+     "request": {
+      "op": "kept",
+      "fields": {
+       "history": {"id": "h1"},
+       "state_snapshot": {"revision": 0}
+      }
+     },
+     "ok": {
+      "history": {"id": "h1"},
+      "state_snapshot": {"revision": 0}
+     }
+    }
+   ]
+  }
+ ]
+}

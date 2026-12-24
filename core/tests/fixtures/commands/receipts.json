@@ -1,6 +1,6 @@
 {
  "name": "receipts",
- "source": "Synthetic desktop client fixtures",
+ "source": "Client behavior specification",
  "steps": [
   {
    "on": "s",

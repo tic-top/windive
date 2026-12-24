@@ -5,8 +5,9 @@ use serde_json::{Value, json};
 use super::model::{Action, Data, Pending, PendingKind};
 use super::outbox::SUBMISSION_BYTES;
 
-pub const OUTBOX: bool = false;
+pub const OUTBOX: bool = true;
 pub const CARRIED_BYTES: usize = 2048;
+pub const CARRIED_ROWS: usize = 8;
 
 pub struct Delivery {
     pub enabled: bool,
@@ -90,9 +91,20 @@ impl Delivery {
         self.sent.insert(id.to_owned())
     }
 
+    fn waiting<'a>(&self, data: &'a Data) -> Vec<&'a Pending> {
+        queue(data, PendingKind::Submission).into_iter().filter(|row| !self.dismissed.contains(&row.id)).collect()
+    }
+
     pub fn carry(&mut self, data: &Data) -> Option<Value> {
         self.carried = None;
-        let row = self.first(data).filter(|row| self.enabled && row.payload.len() <= CARRIED_BYTES)?;
+        if !self.enabled {
+            return Some(json!([]));
+        }
+        let waiting = self.waiting(data);
+        if waiting.len() > CARRIED_ROWS || waiting.iter().map(|row| row.payload.len()).sum::<usize>() > CARRIED_BYTES {
+            return None;
+        }
+        let Some(row) = self.first(data) else { return Some(json!([])) };
         self.carried = Some(row.id.clone());
         Some(json!([{"type": "message", "role": "user", "submission_id": row.id,
             "content": [{"type": "input_text", "text": row.payload}]}]))
@@ -154,11 +166,7 @@ impl Delivery {
         if !self.enabled {
             return Value::Null;
         }
-        let waiting = data
-            .into_iter()
-            .flat_map(|data| queue(data, PendingKind::Submission))
-            .map(|row| row.id.clone())
-            .filter(|id| !self.dismissed.contains(id));
+        let waiting = data.into_iter().flat_map(|data| self.waiting(data)).map(|row| row.id.clone());
         json!(self.sent.iter().cloned().chain(waiting).collect::<BTreeSet<_>>())
     }
 }

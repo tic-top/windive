@@ -50,6 +50,11 @@ foreach (var file in files)
                     foreach (var control in ok["trailing"]!.AsArray())
                         Check(composerControls.Contains(control!.GetValue<string>()), $"{name}: composer control {control}");
                     Check(ok["dismiss"] is JsonValue shown && shown.TryGetValue(out bool _), $"{name}: composer dismiss {ok["dismiss"]}");
+                    var layout = UICore.ComposerLayout.From(ok["layout"]!);
+                    Check(layout.Trailing.Select(slot => slot.Control).SequenceEqual(ok["trailing"]!.AsArray().Select(control => control!.GetValue<string>())) &&
+                        layout.Dismiss.HasValue == ok["dismiss"]!.GetValue<bool>() && layout.VoiceTip.HasValue == ok["voiceTip"] is JsonObject &&
+                        layout.CompactSlots.Count == (ok["compact"]!["stop"]!.GetValue<bool>() ? 1 : 0) &&
+                        layout.CompactSlots.All(slot => slot.Control == "stop"), $"{name}: composer layout {ok["layout"]}");
                     break;
                 case "menu" when ok is JsonObject:
                     foreach (var item in ok["items"]!.AsArray())
@@ -202,7 +207,9 @@ using (var bar = new ComposerBar())
         $"A session the server closed is a task title: {closed}");
     Check(bar.NextAnimation == null, "A submission from an orb that reconnects moves nothing");
     var (muted, _) = bar.Update(ComposerBar.Event.Synchronize, lost with { Muted = true }, 1.4);
-    Check(muted is { Form: ComposerBar.Form.Collapsed, Placeholder: "Reconnecting…" }, $"The input says the connection is lost: {muted}");
+    Check(muted is { Form: ComposerBar.Form.Collapsed, Placeholder: null }, $"A muted voice leaves the input as it is: {muted}");
+    var (mutedInterrupted, _) = bar.Update(ComposerBar.Event.Synchronize, lost with { Muted = true, Interrupted = true }, 1.45);
+    Check(mutedInterrupted is { Form: ComposerBar.Form.Collapsed, Placeholder: "Reconnecting…" }, $"A muted voice does not hide a reconnecting task: {mutedInterrupted}");
     var typed = new ComposerBar.Facts { Working = true, Session = "2" };
     SubmitMotion.Animation? Submit(double at)
     {

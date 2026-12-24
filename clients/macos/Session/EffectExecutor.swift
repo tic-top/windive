@@ -15,6 +15,13 @@ enum EffectExecutor {
         }
     }
 
+    private static func run(_ batches: [[[String: Any]]], on session: SessionController) throws {
+        for updates in batches {
+            session.ledger?.finishWrites()
+            try session.runner.apply(updates)
+        }
+    }
+
     private static func execute(_ effect: ApplicationCore.Effect, state: ApplicationCore.Snapshot,
                                 event: [String: Any], session: SessionController) throws {
         let view = session.view
@@ -32,6 +39,7 @@ enum EffectExecutor {
             try session.refuseStored(event)
         case .history:
             for reply in try history.receive(event) { try session.peer?.sendHistory(reply) }
+            try run(history.released(), on: session)
         case .ready:
             session.setMicrophoneEnabled(session.application.control.microphone != 0)
             view.updateTasks(history.taskSummaries, previous: history.previousTaskSummaries)
@@ -39,11 +47,10 @@ enum EffectExecutor {
             session.showTasksNotice()
             try session.trackStored(state.reconnect)
         case .commands:
-            session.ledger?.finishWrites()
             guard let updates = event["updates"] as? [[String: Any]] else {
                 throw OpenSkydiveError.message(UICore.failure("invalidUpdates"))
             }
-            try runner.apply(updates)
+            try run(history.hold(updates), on: session)
         case .receipt: break
         case .inspect:
             runner.receiveInspection(event)

@@ -3,6 +3,10 @@ import QuartzCore
 
 @MainActor
 final class FlightWindow {
+    struct Refresh {
+        let now, seconds: Double
+    }
+
     static let pigment = CGColor(srgbRed: 0.69, green: 0.79, blue: 0.88, alpha: 1)
     static let pointerShare = 0.55866
     static let glassGain = 8.0
@@ -16,7 +20,7 @@ final class FlightWindow {
     private let pointer = CAShapeLayer()
     private let picture = CALayer()
     private var link: CADisplayLink?
-    private var tick: (() -> Void)?
+    private var tick: ((Refresh) -> Void)?
 
     init(covering frame: CGRect, content image: CGImage?, size: CGSize, scale: Double, dark: Bool) {
         panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -52,12 +56,20 @@ final class FlightWindow {
         (bar.opacity, content.opacity, blossom.opacity, picture.opacity)
     }
 
-    func start(_ tick: @escaping () -> Void) {
+    func start(_ tick: @escaping (Refresh) -> Void) -> Refresh {
         self.tick = tick
-        panel.orderFrontRegardless()
         let link = panel.contentView?.displayLink(target: self, selector: #selector(step))
         link?.add(to: .main, forMode: .common)
         self.link = link
+        let shown = refresh
+        return Refresh(now: max(CACurrentMediaTime(), shown.now), seconds: shown.seconds)
+    }
+
+    func show() { panel.orderFrontRegardless() }
+
+    private var refresh: Refresh {
+        guard let link else { return Refresh(now: 0, seconds: 0) }
+        return Refresh(now: link.targetTimestamp, seconds: link.targetTimestamp - link.timestamp)
     }
 
     func close() {
@@ -66,7 +78,7 @@ final class FlightWindow {
         panel.orderOut(nil)
     }
 
-    @objc private func step() { tick?() }
+    @objc private func step() { tick?(refresh) }
 
     func draw(_ frame: DockFlight.Frame) {
         let core = frame.core

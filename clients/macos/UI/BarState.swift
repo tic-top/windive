@@ -11,13 +11,14 @@ final class BarState: ObservableObject {
     var facts = ComposerBar.Facts() {
         didSet { if facts != oldValue { send(.synchronize) } }
     }
+    var clock = { ProcessInfo.processInfo.systemUptime }
     private let bar = ComposerBar()
     private var wake: Task<Void, Never>?
 
     init() { send(.synchronize) }
 
     func send(_ event: ComposerBar.Event) {
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = clock()
         let (next, closed) = bar.update(event, facts: facts, at: now)
         schedule(next.deadline.map { max(0, $0 - now) })
         if next != presentation {
@@ -53,7 +54,7 @@ final class BarState: ObservableObject {
     var nextAnimation: SubmitMotion.Animation? { bar.nextAnimation }
 
     func submitted(_ animation: SubmitMotion.Animation?) {
-        bar.submitted(animation, at: ProcessInfo.processInfo.systemUptime)
+        bar.submitted(animation, at: clock())
         send(.synchronize)
     }
 

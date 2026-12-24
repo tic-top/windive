@@ -30,6 +30,7 @@ sealed partial class Realtime
     bool floatingReady, passive;
     /// The last composer view (`UpdateComposer`) and the pending action's label it was built with.
     UICore.ComposerView? composerView;
+    UICore.ComposerLayout ShownLayout => (composerView ?? viewState.Composer(voiceCoach, prompt.Text, null)).Layout;
     string? composerPreview;
     Rectangle[] composerParts = [];
     protected override bool ShowWithoutActivation => passive;
@@ -189,50 +190,44 @@ sealed partial class Realtime
         capsule.Invalidate();
     }
 
-    (float Width, float Height) TrailingSize(Control control) =>
-        control == progress ? (16, 16) :
-        control == muteVoice ? (28, 26) :
-        control == stop ? (24, 24) :
-        voiceCoach ? (18, 20) : (24, 26);
-
     void LayoutComposer()
     {
         if (!floatingReady || Disposing || IsDisposed || composerView == null) return;
         UpdateBar();
         var view = composerView;
+        var layout = view.Layout;
         int Px(float n) => Realtime.Px(this, n);
         var screen = Screen.FromControl(this);
-        bool coach = voiceCoach;
+        bool coach = layout.AnchorTrailing is not null;
         SuspendLayout();
         try
         {
             prompt.Font = coach ? coachFont : editorFont;
             var limits = InputLimits;
-            var shape = coach ? new(CoachWidth, 0, 0) : GrowInput(limits);
-            float buttons = composerShown.Sum(control => TrailingSize(control).Width) + 2 * Math.Max(0, composerShown.Count - 1);
-            var place = InputGeometry.LayoutOf(shape.Width, buttons, shape.TextHeight, shape.Expansion);
-            var capsuleSize = new Size(Px((float)shape.Width), Px(coach ? CoachHeight : (float)place.Height));
+            var shape = layout.CapsuleSize is { } fixedSize ? new(fixedSize.Width, 0, 0) : GrowInput(limits);
+            var place = InputGeometry.LayoutOf(shape.Width, layout.TrailingWidth, shape.TextHeight, shape.Expansion);
+            var capsuleSize = new Size(Px((float)shape.Width), layout.CapsuleSize is { } coachSize ? Px(coachSize.Height) : Px((float)place.Height));
             capsule.Fill = viewState.VoiceOn ? VoiceFill : CapsuleFill;
             capsule.Size = capsuleSize;
             UpdateFocusRing();
-            int right = coach ? capsuleSize.Width - Px(5) : Px((float)place.ButtonsRight);
-            int middle = coach ? capsuleSize.Height / 2 : Px((float)place.ButtonsCenter);
-            foreach (Control c in composerShown.Reverse())
+            int right = layout.AnchorTrailing is { } anchor ? capsuleSize.Width - Px((float)anchor) : Px((float)place.ButtonsRight);
+            int middle = layout.AnchorTrailing is null ? Px((float)place.ButtonsCenter) : capsuleSize.Height / 2;
+            foreach (var (c, slot) in composerShown.Zip(layout.Trailing))
             {
-                var (w, h) = TrailingSize(c);
-                right -= Px(w);
-                c.SetBounds(right, middle - Px(h) / 2, Px(w), Px(h));
+                var frame = slot.Frame;
+                c.SetBounds(right + Px(frame.X), middle + Px(frame.Y), Px(frame.Width), Px(frame.Height));
                 c.BackColor = capsule.Fill;
                 c.ForeColor = Ink;
-                right -= Px(2);
                 if (c is not Button b) continue;
                 b.AccessibleName = b.Text;
                 string tipText = (b as ComposerButton)?.Tip ?? b.Text;
                 if (composerTips.GetToolTip(b) != tipText) composerTips.SetToolTip(b, tipText);
             }
             prompt.BackColor = capsule.Fill;
-            int line = prompt.Font.Height, leading = Px(coach ? 10 : (float)place.TextX);
-            if (coach) prompt.SetBounds(leading, (capsuleSize.Height - line - Px(2)) / 2, Math.Max(Px(20), right - leading), line + Px(2));
+            int line = prompt.Font.Height, leading = Px(coach ? (float)layout.EditorLeading : (float)place.TextX);
+            if (coach)
+                prompt.SetBounds(leading, (capsuleSize.Height - line - Px(2)) / 2,
+                    Math.Max(Px(20), capsuleSize.Width - Px((float)layout.EditorTrailing) - leading), line + Px(2));
             else
             {
                 int above = Math.Max(0, (Px(20) - line) / 2);
@@ -240,19 +235,17 @@ sealed partial class Realtime
                     Math.Max(line, Px((float)place.TextHeight) - above));
             }
 
-            // The hover ×: 16 across, its centre 6 right of and 7 below the capsule's top-left corner.
             dismiss.Text = dismiss.AccessibleName = view.Label("dismiss");
             if (composerTips.GetToolTip(dismiss) != dismiss.Text) composerTips.SetToolTip(dismiss, dismiss.Text);
-            bool showDismiss = (hovering || hinting) && view.Dismiss && !Folding;
+            bool showDismiss = (hovering || hinting) && layout.Dismiss is not null && !Folding;
 
-            // The voice tip: 170 × 44, title over detail.
-            bool tip = view.VoiceTip is not null;
-            if (view.VoiceTip is var (title, detail))
+            bool tip = view.VoiceTip is not null && layout.VoiceTip is not null;
+            if (view.VoiceTip is var (title, detail) && layout.VoiceTip is { } tipFrame)
             {
                 tipTitle.Text = title;
                 tipDetail.Text = detail;
-                tipBubble.Size = new Size(Px(170), Px(44));
-                tipBubble.Radius = Px(15);
+                tipBubble.Size = new Size(Px(tipFrame.Width), Px(tipFrame.Height));
+                tipBubble.Radius = Px((float)layout.VoiceTipRadius);
                 var titleSize = TextRenderer.MeasureText(title, tipTitle.Font, Size.Empty, TextFormatFlags.NoPadding);
                 var detailSize = TextRenderer.MeasureText(detail, tipDetail.Font, Size.Empty, TextFormatFlags.NoPadding);
                 int blockWidth = Math.Min(tipBubble.Width, Math.Max(titleSize.Width, detailSize.Width) + Px(2));
@@ -261,20 +254,19 @@ sealed partial class Realtime
                 tipDetail.SetBounds(x, tipTitle.Bottom + Px(2), blockWidth, detailSize.Height);
             }
 
-            // The window: every shape centred under the capsule's centre line (the capsule beside the setup is
-            // drawn 73 to the left of it, as on macOS), with room for the hover × around the capsule.
-            int offset = coach ? Px(-73) : 0, margin = Px(4);
+            int offset = Px((float)layout.CapsuleShift), margin = Px(4);
             int widest = shape.Expansion == 0 ? capsuleSize.Width : Math.Max(capsuleSize.Width, Px((float)limits.ExpandedWidth));
             int half = Math.Max(widest / 2 + Math.Abs(offset) + Px(2), tip ? tipBubble.Width / 2 : 0) + margin;
             int width = Math.Min(2 * half, screen.WorkingArea.Width), center = width / 2;
             capsule.Location = new Point(center - capsuleSize.Width / 2 + offset, Px(ComposerInset));
-            int side = Px(16 * (MotionClock.Animated ? (float)motion.HintAt(MotionClock.Now).Scale : 1));
-            dismiss.SetBounds(capsule.Left + Px(6) - side / 2, capsule.Top + Px(7) - side / 2, side, side);
+            var cross = layout.Dismiss ?? RectangleF.Empty;
+            int side = Px(cross.Width * (MotionClock.Animated ? (float)motion.HintAt(MotionClock.Now).Scale : 1));
+            dismiss.SetBounds(capsule.Left + Px(cross.X + cross.Width / 2) - side / 2, capsule.Top + Px(cross.Y + cross.Height / 2) - side / 2, side, side);
             dismiss.BackColor = capsule.Fill;
             int bottom = capsule.Bottom;
             if (tip)
             {
-                tipBubble.Location = new Point(center - tipBubble.Width / 2, bottom + Px(8));
+                tipBubble.Location = new Point(center + Px(layout.VoiceTip!.Value.X), bottom + Px(layout.VoiceTip.Value.Y));
                 bottom = tipBubble.Bottom;
             }
             dismiss.Visible = showDismiss;
@@ -289,10 +281,9 @@ sealed partial class Realtime
             if (!probing && WindowState == FormWindowState.Normal) PlaceComposer(this, screen);
         }
         finally { ResumeLayout(); }
-        // The notice row, 8 under the capsule (under the voice tip beside the setup), centred on it.
         var below = RectangleToScreen(capsule.Bounds);
         if (voiceCoach && tipBubble.Visible)
-            below = Rectangle.FromLTRB(below.Left - Px(-73), below.Top, below.Right - Px(-73), RectangleToScreen(tipBubble.Bounds).Bottom);
+            below = Rectangle.FromLTRB(below.Left - Px((float)layout.CapsuleShift), below.Top, below.Right - Px((float)layout.CapsuleShift), RectangleToScreen(tipBubble.Bounds).Bottom);
         if (Blooming) below.Height += Px(BlossomRoom);
         LayoutNotice(below);
         RenderSubmission(MotionClock.Now);

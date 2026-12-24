@@ -35,7 +35,7 @@ Linux 的隔离合成屏验收见 [Linux 合成屏验收](../linux/README.md)。
 
 ## 采集和语音约定
 
-原生宿主负责显示切换时丢弃旧代帧。Windows 主画面及缩略图共用按 TailRemote 改写的帧池，帧只在回调内借用。主画面读取 WGC 原始 SystemRelativeTime，用 QPC 限制超前，重复帧不能改写待发时间。R 必须重建会话和池，不给缓存画面换时间。Mac 保留 ScreenCaptureKit 原始 PTS 和窗口排除，VideoToolbox 在 Baseline、无重排和原有关键帧间隔下尝试零帧延迟，不启用会强制 High Profile 的低延迟码控。用 `--latency-metrics` 查看实际硬编与延迟配置。Rust cadence 控制准入，原生编码回执和 IDR 请求仍归宿主；STIME/SVIEW 只插一次，不用 RTP 时间替代采集时间。
+原生宿主负责显示切换时丢弃旧代帧。Windows 主画面及缩略图共用按 TailRemote 改写的帧池，帧只在回调内借用。主画面使用 WGC 原始 SystemRelativeTime（预定上屏时刻，与 Mac SCK PTS 同义），只拒绝超前两秒以上的异常值，重复帧不能改写待发时间。R 必须重建会话和池，不给缓存画面换时间。Mac 保留 ScreenCaptureKit 原始 PTS 和窗口排除，VideoToolbox 在 Baseline、无重排和原有关键帧间隔下尝试零帧延迟，不启用会强制 High Profile 的低延迟码控。用 `--latency-metrics` 查看实际硬编与延迟配置。Rust cadence 控制准入，原生编码回执和 IDR 请求仍归宿主；STIME/SVIEW 只插一次，不用 RTP 时间替代采集时间。
 
 上行 20 ms 语音首包和暂停后恢复包设置 RTP marker。Mac 和 Linux 的 PCM 下行按 SSRC、序号、时间戳和 marker 判断单包丢失，最多补偿 20 ms，不补长暂停；Windows 维持原生 Opus 播放路径。
 

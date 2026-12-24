@@ -66,8 +66,8 @@ Neutral names:
 
 ## Symbolic hotkeys
 
-`hotkey name` takes the original's 34 names and looks each up
-under its system shortcut number. The table is
+`hotkey name` takes the original's 34 names  and looks each up
+under its system shortcut number . The table is
 `src/commands/hotkeys.rs`. A shortcut the user turned off or removed is refused.
 Windows presses the closest system shortcut and refuses names that have none.
 

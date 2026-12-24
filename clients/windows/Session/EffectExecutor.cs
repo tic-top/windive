@@ -39,10 +39,13 @@ sealed class EffectExecutor(SessionController session, ISessionHost host)
                     session.Ready();
                     break;
                 case Effect.Commands:
-                    session.History.FinishWrites();
-                    if (session.Inspection != null)
-                        foreach (var update in message.GetProperty("updates").EnumerateArray()) session.Inspection.ReceiveUpdate(update);
-                    pending = session.Commands!.AcceptAsync(message, state);
+                    pending = session.Hold(() =>
+                    {
+                        session.History.FinishWrites();
+                        if (session.Inspection != null)
+                            foreach (var update in message.GetProperty("updates").EnumerateArray()) session.Inspection.ReceiveUpdate(update);
+                        return session.Commands!.AcceptAsync(message, state);
+                    });
                     break;
                 case Effect.Safety:
                     if (state.SafetyNotice is { } refusal)

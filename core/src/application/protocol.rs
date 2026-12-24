@@ -10,6 +10,7 @@ const OFFICIAL: &str = "https://chatgpt.com/realtime/sd";
 const ANSWER_BYTES: usize = 1024 * 1024;
 const EVENT_BYTES: u64 = 65_536;
 const GATEWAY_FAILED: &str = "gateway_error";
+pub(super) const USAGE_LIMITED: &str = "rate_limit_exceeded";
 
 #[derive(Clone, Copy)]
 pub(super) enum Event<'a> {
@@ -66,7 +67,7 @@ pub(super) fn handshake(request: &Value) -> super::Reply {
         Event::Mismatch => json!({"kind": "mismatch"}),
         Event::Closed => json!({"kind": "closed"}),
         Event::Failure => {
-            json!({"kind": "failure", "failure": server_failure(&event["error"], Verdict::Startup, false)})
+            json!({"kind": "failure", "failure": server_failure(&event["error"], Verdict::Startup, false, false)})
         }
         _ => json!({"kind": "other"}),
     })
@@ -89,7 +90,7 @@ pub(super) fn running_error(error: &Value, official: bool, pending: bool, stored
     match error["code"].as_str() {
         Some("input_too_large") if (pending || stored) && decodes => Verdict::Refused,
         Some("input_too_large") => Verdict::Plain,
-        Some("rate_limit_exceeded") if official => Verdict::Startup,
+        Some(USAGE_LIMITED) if official => Verdict::Startup,
         _ if super::reconnect::model_stuck(error) => Verdict::Startup,
         Some(
             "forbidden"
@@ -158,7 +159,7 @@ pub(super) fn answer(request: &Value) -> super::Reply {
     if code.is_none() {
         return Ok(rejected("notice.connectionFailed", format!("http_{status}"), false));
     }
-    let failure = server_failure(error, Verdict::Startup, false);
+    let failure = server_failure(error, Verdict::Startup, false, official);
     let event = json!({"type": "error", "error": error});
     Ok(json!({"sessionId": null, "sdp": null, "failure": failure, "event": event, "channelAuth": false}))
 }
@@ -168,56 +169,20 @@ fn rejected(notice: &str, code: String, channel_auth: bool) -> Value {
     json!({"sessionId": null, "sdp": null, "failure": failure, "event": null, "channelAuth": channel_auth})
 }
 
-pub(super) fn server_failure(error: &Value, verdict: Verdict, ready: bool) -> Value {
+pub(super) fn server_failure(error: &Value, verdict: Verdict, ready: bool, official: bool) -> Value {
     fn field(value: &Value) -> Option<&str> {
         (!value.is_null()).then(|| value.as_str().unwrap_or("other"))
     }
     let code = field(&error["code"]);
     let category = field(&error["type"]);
     let diagnostic = |field: Option<&str>| match field {
-        Some(
-            known @ ("server_error"
-            | "internal_error"
-            | "internal_server_error"
-            | "service_unavailable"
-            | "temporarily_unavailable"
-            | "service_temporarily_unavailable"
-            | "overloaded"
-            | "timeout"
-            | "rate_limit_exceeded"
-            | "rate_limit_error"
-            | "insufficient_quota"
-            | "usage_limit_reached"
-            | "invalid_request_error"
-            | "invalid_request"
-            | "invalid_api_key"
-            | "unauthorized"
-            | "forbidden"
-            | "authentication_error"
-            | "permission_denied"
-            | "permission_error"
-            | "session_expired"
-            | "service_unavailable_error"
-            | "model_busy"
-            | "model_not_found"
-            | "main_dot_unavailable"
-            | "main_dot_recap_unavailable"
-            | "state_resync_required"
-            | "task_state_conflict"
-            | "history_unavailable"
-            | "history_already_started"
-            | "history_writer_fenced"
-            | "history_checkpoint_failed"
-            | "history_store_unavailable"
-            | "invalid_session"
-            | "gateway_error"
-            | "model_stuck"),
-        ) => json!(known),
+        Some(word) if crate::diagnostics::server_name(word) => json!(word),
         Some(_) => json!("other"),
         None => Value::Null,
     };
     let notice = match error["code"].as_str().filter(|_| verdict != Verdict::Plain) {
         _ if super::reconnect::model_stuck(error) => copy::lookup("notice.modelStuck"),
+        Some(USAGE_LIMITED) if official => copy::lookup("notice.usageLimit"),
         Some(code) => server_issue(code, category).and_then(issues::title),
         None if ready => copy::lookup("notice.connectionLost"),
         None => copy::lookup("notice.connectionFailed"),

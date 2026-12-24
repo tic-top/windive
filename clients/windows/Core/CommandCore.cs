@@ -103,15 +103,12 @@ public sealed class CommandCore : IDisposable
     static extern bool skydive_screen_to_frame(double x, double y, long width, long height, double[] bounds,
         [MarshalAs(UnmanagedType.U1)] bool clamped, long[] output);
 
-    /// Screen pixel offset (from the display origin) of video pixel `pixel` on an axis of `pixels` video
-    /// pixels and `extent` screen pixels: the core's `frameToScreen` point (Desktop.position on macOS),
-    /// floored to the pixel it falls in.
     public static int ScreenPixel(long pixel, int pixels, int extent)
     {
         var output = new double[2];
         if (!skydive_frame_to_screen(pixel, 0, pixels, 1, [0, 0, extent, 1], output))
             throw new InvalidDataException("Outside screen");
-        return (int)Math.Floor(output[0]);
+        return Math.Min(extent - 1, (int)Math.Ceiling(output[0] - 0.5));
     }
 
     /// The video pixel (frame of `frame` pixels) the centre of screen pixel `pixel` (screen of

@@ -4,7 +4,8 @@ extension SessionController {
     func openLedger() throws -> TaskLedger? {
         outbox = Outbox()
         tasksNotice = TasksNotice()
-        guard view.rememberTasks, let promptAccount, let taskLocation else { return nil }
+        guard let promptAccount, let taskLocation else { return nil }
+        guard view.rememberTasks else { return openSessionLedger(accountID: promptAccount, outbox: taskLocation.outbox) }
         var opened: TaskLedger?
         do {
             let ledger = try TaskLedger(location: taskLocation, accountID: promptAccount, target: target)
@@ -18,6 +19,21 @@ extension SessionController {
             tasksNotice.failed(opened)
             return nil
         }
+    }
+
+    private func openSessionLedger(accountID: String, outbox: Bool?) -> TaskLedger? {
+        var location = TaskLedger.Location.session()
+        location.outbox = outbox
+        guard let ledger = try? TaskLedger(location: location, accountID: accountID, target: target) else {
+            try? FileManager.default.removeItem(at: location.directory)
+            return nil
+        }
+        do { try ledger.start() } catch {
+            ledger.end()
+            return nil
+        }
+        tasksNotice.started(ledger)
+        return ledger
     }
 
     func sendPages(via peer: SkydiveRealtimePeer) throws {

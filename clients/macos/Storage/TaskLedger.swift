@@ -9,6 +9,14 @@ final class TaskLedger {
         var outbox: Bool?
         let key: (String) throws -> Data
         var forgetKey: (String) throws -> Void = { _ in }
+        var temporary = false
+
+        static func session() -> Location {
+            let key = Data((0..<32).map { _ in UInt8.random(in: .min ... .max) })
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("OpenSkydive-Session-Tasks-\(UUID().uuidString)", isDirectory: true)
+            return Location(directory: directory, key: { _ in key }, temporary: true)
+        }
 
         static let user = Location(
             directory: URL.applicationSupportDirectory.appendingPathComponent("OpenSkydive/Tasks", isDirectory: true),
@@ -25,10 +33,17 @@ final class TaskLedger {
         case refused(String)
     }
 
+    struct Refusal: Error {
+        let name: String
+        let replies: [[String: Any]]
+    }
+
     private static let process = UUID().uuidString
     private let epoch = UUID().uuidString
     private let storage: TaskStorage
     private let usesOutbox: Bool?
+    let temporaryDirectory: URL?
+    var isTemporary: Bool { temporaryDirectory != nil }
     private let handle: OpaquePointer
     private let clock: () -> Double
     private var active = false
@@ -39,6 +54,8 @@ final class TaskLedger {
     var isBlocked: Bool { !isOpen || storage.hasFailed }
     private(set) var isForgotten = false
     private(set) var revision = 0
+    private var awaitingParts = false
+    var holding: Bool { awaitingParts && !isBlocked }
     private(set) var tasks: [[String: Any]] = []
     private(set) var outbox: [String]?
 
@@ -49,6 +66,7 @@ final class TaskLedger {
         let contract = try JSONDecoder().decode(TaskStorage.Contract.self, from: JSONSerialization.data(withJSONObject: fields))
         storage = try TaskStorage(contract, rule: Self.rule(), location: location)
         usesOutbox = location.outbox
+        temporaryDirectory = location.temporary ? location.directory : nil
         guard let handle = skydive_tasks_new() else { throw LedgerStorageError.invalidRequest }
         self.handle = handle
         self.clock = clock
@@ -57,7 +75,12 @@ final class TaskLedger {
 
     deinit {
         storage.close()
+        removeTemporary()
         skydive_tasks_free(handle)
+    }
+
+    private nonisolated func removeTemporary() {
+        if let temporaryDirectory { try? FileManager.default.removeItem(at: temporaryDirectory) }
     }
 
     private static func rule() throws -> TaskStorage.Rule {
@@ -104,8 +127,9 @@ final class TaskLedger {
         return try offer(next)
     }
 
-    func kept(_ fields: [String: Any]) -> [String: Any] {
-        isForgotten ? fields.filter { !["state_snapshot", "history"].contains($0.key) } : fields
+    func kept(_ fields: [String: Any]) throws -> [String: Any] {
+        guard let kept = try call("kept", ["fields": fields])["ok"] as? [String: Any] else { throw LedgerStorageError.invalidRequest }
+        return kept
     }
 
     func receive(_ event: [String: Any]) throws -> [[String: Any]] {
@@ -113,6 +137,7 @@ final class TaskLedger {
         let response = try call("receive", ["event": event, "transferId": UUID().uuidString])
         if (response["ok"] as? [String: Any])?["declined"] != nil { throw Failure.declined }
         var replies = response["replies"] as? [[String: Any]] ?? []
+        replies += response["settled"] as? [[String: Any]] ?? []
         if let read = (response["ok"] as? [String: Any])?["read"] as? [String: String],
            let transfer = read["transferId"], let id = read["attachmentId"] {
             let bytes: Any = try storage.blob(id)?.base64EncodedString() ?? NSNull()
@@ -168,6 +193,7 @@ final class TaskLedger {
             if outbox != nil, !keepsPending { withdrawStored(ended) }
         }
         storage.close()
+        removeTemporary()
     }
 
     private func withdrawStored(_ ended: Bool) {
@@ -195,6 +221,9 @@ final class TaskLedger {
     private func call(_ op: String, _ fields: [String: Any] = [:]) throws -> [String: Any] {
         let response = try respond(op, fields)
         if let failure = response["error"] as? String {
+            if let replies = response["replies"] as? [[String: Any]], !replies.isEmpty {
+                throw Refusal(name: failure, replies: replies)
+            }
             throw failure == "otherWriter" ? Failure.otherSession : Failure.refused(failure)
         }
         return response
@@ -205,12 +234,17 @@ final class TaskLedger {
         try checkWrites()
         var request = fields
         request["op"] = op
-        let response = try Self.ask(handle, request, now: clock())
+        var response = try Self.ask(handle, request, now: clock())
+        show(response)
         if let change = response["persist"] as? [String: Any] {
             storage.save(change)
-            try settle(true)
+            if response["settles"] as? Bool == true {
+                storage.finishWrites()
+                response["settled"] = try settle(!storage.hasFailed)["replies"] as? [[String: Any]] ?? []
+            } else {
+                try settle(true)
+            }
         }
-        show(response)
         return response
     }
 
@@ -218,8 +252,11 @@ final class TaskLedger {
         if isOpen, storage.hasFailed { try settle(false) }
     }
 
-    private func settle(_ committed: Bool) throws {
-        show(try Self.ask(handle, ["op": "settle", "committed": committed], now: clock()))
+    @discardableResult
+    private func settle(_ committed: Bool) throws -> [String: Any] {
+        let response = try Self.ask(handle, ["op": "settle", "committed": committed], now: clock())
+        show(response)
+        return response
     }
 
     private func show(_ response: [String: Any]) {
@@ -227,6 +264,7 @@ final class TaskLedger {
         isOpen = state?["open"] as? Bool ?? isOpen
         revision = state?["revision"] as? Int ?? revision
         tasks = state?["tasks"] as? [[String: Any]] ?? tasks
+        awaitingParts = state?["holding"] as? Bool ?? awaitingParts
         if let state { outbox = state["outbox"] as? [String] }
     }
 

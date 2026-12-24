@@ -18,6 +18,8 @@ const FIELD_CHARS: usize = 120;
 const GPUS: usize = 8;
 const DISPLAYS: usize = 16;
 const MAP_KEYS: usize = 40;
+const SERVER_NAME_BYTES: usize = 64;
+const STATUS_DIGITS: usize = 3;
 
 const ACTIONS: &[&str] = &["stop", "hangup", "task", "release", "review", "cancelReview", "inspect", "input"];
 const SOURCES: &[&str] = &[
@@ -64,6 +66,7 @@ const EXPECTED: &[&str] = &[
     "notice.loginHelperMissing",
     "notice.apiKey",
     "notice.signedOut",
+    "notice.usageLimit",
     "notice.targetChanged",
     "notice.confirmationInterrupted",
     "notice.cancelledAfterConfirmation",
@@ -146,8 +149,17 @@ fn type_name(value: &Value) -> Option<Value> {
     value.as_str().filter(|text| word(text, 80, "_.")).map(Value::from)
 }
 
+pub(crate) fn server_name(text: &str) -> bool {
+    text.len() <= SERVER_NAME_BYTES
+        && text.starts_with(|c: char| c.is_ascii_lowercase())
+        && text.split(['_', '.']).all(|part| {
+            !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_lowercase())
+                || !part.is_empty() && part.len() <= STATUS_DIGITS && part.bytes().all(|byte| byte.is_ascii_digit())
+        })
+}
+
 fn server_word(value: &Value) -> Option<Value> {
-    value.as_str().filter(|text| word(text, 64, "_.-")).map(Value::from)
+    value.as_str().filter(|text| server_name(text)).map(Value::from)
 }
 
 fn site(value: &Value) -> Option<Value> {

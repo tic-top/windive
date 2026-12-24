@@ -118,6 +118,10 @@ impl Bar {
         }
     }
 
+    fn held(&self, facts: &Facts) -> bool {
+        facts.menu_open || self.composing
+    }
+
     fn blooms(&self, visible: bool) -> bool {
         matches!(self.pill, Pill::Blossom { .. }) || visible && self.shown.shows_only_blossom()
     }
@@ -137,11 +141,13 @@ impl Bar {
             }
             facts.task.clone().or(pill)
         };
+        let voice_paused = voice.status == Microphone::Listening && self.held(facts);
         match title {
             Some(title) => Some(Row::Task { title, shimmers: !paused }),
             None if orb => Some(Row::Voice {
                 title: match () {
                     _ if voice.reconnecting => RECONNECTING,
+                    _ if voice_paused => "Voice paused",
                     _ if voice.joining() => "Connecting…",
                     _ => "Listening",
                 }
@@ -179,7 +185,7 @@ impl Bar {
         let activity = self.activity(facts);
         self.pill = std::mem::take(&mut self.pill).next(&activity, now);
         let shows_input = self.form != Form::Orb && facts.text.is_empty();
-        let placeholder = (shows_input && (facts.reconnecting || facts.voice.reconnecting)).then_some(RECONNECTING);
+        let placeholder = (shows_input && (facts.reconnecting || facts.voice.reconnecting && facts.voice.status != Microphone::Muted)).then_some(RECONNECTING);
         let contraction = self.contraction.filter(|deadline| self.form == Form::Expanded && now < *deadline);
         self.text_height = match (self.form, contraction) {
             (Form::Expanded, Some(_)) => facts.text_height.max(self.text_height),
@@ -194,7 +200,7 @@ impl Bar {
             "form": self.form.name(),
             "textHeight": self.text_height,
             "rows": self.shown.json(),
-            "microphone": microphone_value(facts.voice.status, facts.menu_open || self.composing, problem.is_some()),
+            "microphone": microphone_value(facts.voice.status, self.held(facts), problem.is_some()),
             "microphoneProblem": problem.map(|problem| &problem.title),
             "composing": self.composing,
             "placeholder": placeholder,

@@ -6,7 +6,7 @@ using Microsoft.Win32.SafeHandles;
 
 internal sealed class TaskLedger : IDisposable
 {
-    internal sealed record Location(string Directory, Func<string, byte[]> Key, bool? Outbox = null)
+    internal sealed record Location(string Directory, Func<string, byte[]> Key, bool? Outbox = null, bool Temporary = false)
     {
         internal static Location User()
         {
@@ -14,11 +14,19 @@ internal sealed class TaskLedger : IDisposable
             var keys = new LedgerKeyStore(directory);
             return new(directory, keys.LoadOrCreate);
         }
+
+        internal static Location Session()
+        {
+            byte[] key = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+            string directory = Path.Combine(Path.GetTempPath(), $"OpenSkydive-Session-Tasks-{Guid.NewGuid():D}");
+            return new(directory, _ => (byte[])key.Clone(), Temporary: true);
+        }
     }
 
-    internal sealed class Refused(string reason) : IOException(reason)
+    internal sealed class Refused(string reason, IReadOnlyList<object>? replies = null) : IOException(reason)
     {
         internal string Reason { get; } = reason;
+        internal IReadOnlyList<object> Replies { get; } = replies ?? [];
     }
 
     sealed class Handle : SafeHandleZeroOrMinusOneIsInvalid
@@ -40,20 +48,24 @@ internal sealed class TaskLedger : IDisposable
     readonly TimeProvider clock;
     readonly bool? usesOutbox;
     System.Threading.Timer? activity;
-    bool active, open, disposed;
+    bool active, open, disposed, awaitingParts;
 
     internal JsonArray Tasks { get; private set; } = [];
     internal long Revision { get; private set; }
     internal IReadOnlyList<string>? Outbox { get; private set; }
     internal bool HasReset => storage?.HasReset == true;
+    internal bool Holding => awaitingParts && !IsBlocked;
     internal bool IsBlocked => !open || storage?.HasFailed == true;
     internal bool IsForgotten { get; private set; }
     internal bool KeepsPending { get; set; }
+    internal string? TemporaryDirectory { get; }
+    internal bool IsTemporary => TemporaryDirectory != null;
 
     internal TaskLedger(Location location, string account, string target, TimeProvider? clock = null)
     {
         this.clock = clock ?? TimeProvider.System;
         usesOutbox = location.Outbox;
+        TemporaryDirectory = location.Temporary ? location.Directory : null;
         var contract = Ask(null, new() { ["op"] = "storage", ["account"] = account, ["target"] = target }, 0)["ok"]
             ?.Deserialize<TaskStorage.Contract>(Codec) ?? throw new LedgerStorageException("invalidRequest");
         try
@@ -106,6 +118,9 @@ internal sealed class TaskLedger : IDisposable
     internal JsonObject Offer(string restore = "pagedTasks") =>
         Call("offer", new() { ["restore"] = restore })["ok"]!.DeepClone().AsObject();
 
+    internal JsonObject Kept(JsonObject fields) =>
+        Call("kept", new() { ["fields"] = fields.DeepClone() })["ok"]!.DeepClone().AsObject();
+
     internal JsonObject? OfferAfter(string? code, string? message) =>
         Call("reject", new() { ["code"] = code ?? "", ["message"] = message ?? "" })["ok"] is JsonValue next
             ? Offer(next.GetValue<string>()) : null;
@@ -116,7 +131,7 @@ internal sealed class TaskLedger : IDisposable
         {
             if (IsForgotten) throw new Refused("declined");
             var response = Call("receive", new() { ["event"] = message.DeepClone(), ["transferId"] = Guid.NewGuid().ToString("D") });
-            var replies = Replies(response);
+            var replies = Replies(response["replies"], response["settled"]);
             if (response["ok"] is not JsonObject { } ok) return replies;
             if (ok.ContainsKey("declined")) throw new Refused("declined");
             if (ok["read"] is not JsonObject read) return replies;
@@ -203,7 +218,15 @@ internal sealed class TaskLedger : IDisposable
                 if (Outbox != null && !KeepsPending) WithdrawStored(ended);
             }
             storage?.Close();
+            RemoveTemporary();
         }
+    }
+
+    void RemoveTemporary()
+    {
+        if (TemporaryDirectory == null || !Directory.Exists(TemporaryDirectory)) return;
+        try { Directory.Delete(TemporaryDirectory, true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
     void WithdrawStored(bool ended)
@@ -240,6 +263,7 @@ internal sealed class TaskLedger : IDisposable
             disposed = true;
             activity?.Dispose();
             storage?.Dispose();
+            RemoveTemporary();
             handle.Dispose();
         }
     }
@@ -252,13 +276,18 @@ internal sealed class TaskLedger : IDisposable
             var request = fields ?? new();
             request["op"] = op;
             var response = Ask(handle, request, Now);
+            Show(response);
             if (response["persist"] is JsonObject change)
             {
                 response.Remove("persist");
                 storage?.Save(change);
-                Settle(true);
+                if (response["settles"]?.GetValue<bool>() == true)
+                {
+                    FinishWrites();
+                    response["settled"] = Settle(storage?.HasFailed != true)["replies"]?.DeepClone() ?? new JsonArray();
+                }
+                else Settle(true);
             }
-            Show(response);
             return response;
         }
     }
@@ -279,7 +308,7 @@ internal sealed class TaskLedger : IDisposable
     {
         var response = Respond(op, fields);
         if (response["error"]?.GetValue<string>() is not { } reason) return response;
-        throw new Refused(reason);
+        throw new Refused(reason, Replies(response));
     }
 
     void CheckWrites()
@@ -287,18 +316,26 @@ internal sealed class TaskLedger : IDisposable
         if (open && storage?.HasFailed == true) Settle(false);
     }
 
-    void Settle(bool committed) => Show(Ask(handle, new() { ["op"] = "settle", ["committed"] = committed }, Now));
+    JsonObject Settle(bool committed)
+    {
+        var settled = Ask(handle, new() { ["op"] = "settle", ["committed"] = committed }, Now);
+        Show(settled);
+        return settled;
+    }
 
     void Show(JsonObject response)
     {
         open = response["state"]?["open"]?.GetValue<bool>() ?? open;
         Revision = response["state"]?["revision"]?.GetValue<long>() ?? Revision;
         if (response["state"]?["tasks"] is JsonArray tasks) Tasks = tasks.DeepClone().AsArray();
+        awaitingParts = response["state"]?["holding"]?.GetValue<bool>() ?? awaitingParts;
         if (response["state"] is JsonObject state) Outbox = state["outbox"]?.AsArray().Select(id => id!.GetValue<string>()).ToArray();
     }
 
-    static object[] Replies(JsonObject response) =>
-        response["replies"]?.AsArray().Select(reply => (object)reply!.DeepClone()).ToArray() ?? [];
+    static object[] Replies(params JsonNode?[] lists) =>
+        lists.SelectMany(list => list?.AsArray() ?? []).Select(reply => (object)reply!.DeepClone()).ToArray();
+
+    static object[] Replies(JsonObject response) => Replies(response["replies"]);
 
     static JsonObject Ask(Handle? handle, JsonObject request, double now)
     {

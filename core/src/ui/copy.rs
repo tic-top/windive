@@ -441,6 +441,7 @@ pub const COPY: &[(&str, &str)] = &[
     ("notice.modelStuck", "The model got stuck"),
     ("notice.connectionFailed", "Couldn’t connect to Skydive"),
     ("notice.connectionUnverified", "Couldn’t verify the connection"),
+    ("notice.usageLimit", "Usage limit reached. Try again later."),
     ("reconnect.title", "Reconnecting…"),
     ("reconnect.countdown", "Reconnecting in {seconds} s…"),
     ("reconnect.launcher", "Reconnect waiting for the launcher"),

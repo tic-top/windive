@@ -15,9 +15,9 @@ BATCH_LIMIT = 128
 OUTPUT_LIMIT = 2048
 OUTPUT_SHOWN = 120
 OFFSET_WINDOW = 16
-ROUND_TRIP_WINDOW = 32
 CAPTURE_WINDOW_S = 60.0
 SHOWN = 6
+APPROVED_REVIEW = "continued"
 STARTED_COMMANDS = {("macos", "computer.inspect")}
 
 
@@ -62,14 +62,6 @@ class Receipt:
     @property
     def name(self):
         return self.command_type.removeprefix("computer.")
-
-    @property
-    def completed_at(self):
-        return self.client_time_at if self.timestamp_is == "completed" else None
-
-    @property
-    def started_at(self):
-        return self.client_time_at if self.timestamp_is == "started" else None
 
 
 @dataclass(frozen=True)
@@ -130,7 +122,6 @@ class ReceiptLedger:
         self.entries = OrderedDict()
         self.batches = deque(maxlen=BATCH_LIMIT)
         self.clock = ClientClock()
-        self.round_trips = deque(maxlen=ROUND_TRIP_WINDOW)
         self.rejected = {UNKNOWN: 0, DUPLICATE: 0, INVALID: 0}
         self.evicted = 0
 
@@ -175,7 +166,6 @@ class ReceiptLedger:
             status, code = "failed", code or f"status:{result['status']}"
         entry.status = status
         entry.received_at = self.session_time(now)
-        self.round_trips.append(entry.received_at - entry.sent_at)
         if status == SUCCEEDED:
             self.confirm(entry, result)
         else:
@@ -187,7 +177,10 @@ class ReceiptLedger:
         return verdict, entry
 
     def confirm(self, entry, result):
-        entry.output, entry.output_characters = bounded_output(result.get("output"))
+        output = result.get("output")
+        if output is None and entry.command_type == "computer.confirm":
+            output = APPROVED_REVIEW
+        entry.output, entry.output_characters = bounded_output(output)
         timestamp = client_seconds(result.get("timestamp"))
         if timestamp is None:
             return
@@ -214,14 +207,21 @@ class ReceiptLedger:
         done = [batch.action for batch in self.batches if self.succeeded([batch.ids])[0]]
         return done[-limit:]
 
-    def round_trip_bound(self):
-        return min(self.round_trips) if self.round_trips else None
+    def confirmed_times(self, limit=SHOWN):
+        shown = []
+        for batch in self.batches:
+            entries = [self.entries.get(item) for item in batch.ids]
+            if not entries or not all(entry is not None and entry.confirmed for entry in entries):
+                continue
+            times = [entry.client_time_at for entry in entries if entry.client_time_at is not None]
+            shown.append(f"{batch.action} {min(times):.6f}" if times else batch.action)
+        return shown[-limit:]
 
     def recent(self, limit=SHOWN):
         return list(self.entries.values())[-limit:]
 
     def describe(self, limit=SHOWN):
-        return "; ".join(describe(entry) for entry in self.recent(limit))
+        return "; ".join(describe(entry) for entry in self.recent(limit) if entry.status != SUCCEEDED or entry.output is not None)
 
 
 def describe(entry):

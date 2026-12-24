@@ -43,13 +43,13 @@ static class OutboxScenarios
             }
         }.ToJsonString());
         rig.Pump();
-        return session["input"]?[0];
+        return session["input"]?.AsArray().FirstOrDefault();
     }
 
     static string[] Texts(FakePeer peer) =>
         peer.Messages("input.text.append").Select(text => text.GetProperty("text").GetString()!).ToArray();
 
-    static void Accept(Rig rig, string id)
+    internal static void Accept(Rig rig, string id)
     {
         rig.Peers[^1].Receive(JsonSerializer.Serialize(new
             { type = "input.accepted", delivery = "inference_transport", client_event_id = id, submission_id = id }));
@@ -339,6 +339,17 @@ static class OutboxScenarios
         Check(input["submission_id"]!.GetValue<string>() == id && input["content"]![0]!["text"]!.GetValue<string>() == "two", input.ToJsonString());
     });
 
+    internal static void QueuedTextComesBackFromASessionStore() => With(location =>
+    {
+        using var rig = new Rig(tasks: location, remember: false);
+        string first = Connect(rig, "s1")!["submission_id"]!.GetValue<string>();
+        rig.Frame();
+        Check(rig.Controller.Submit("two") && Texts(rig.Peers[0]).Length == 0, "the second text waits for the first");
+        Refuse(rig, first, "invalid_request_error", "forbidden");
+        rig.Pump(() => !rig.Controller.Running);
+        Check(!rig.Controller.Running && rig.Host.Prompt.Contains("two"), "the waiting text comes back: " + rig.Host.Prompt);
+    });
+
     internal static void LimitedText()
     {
         foreach (bool stored in new[] { true, false })
@@ -353,6 +364,7 @@ static class OutboxScenarios
                         Refuse(rig, "", "rate_limit_error", "rate_limit_exceeded");
                         rig.Pump(() => !rig.Controller.Running);
                         Check(!rig.Controller.Running && rig.Host.Prompt == (draft.Length == 0 ? Rig.Task : draft), rig.Host.Prompt);
+                        Check(rig.Host.Status == UICore.Text("notice.usageLimit"), rig.Host.Status);
                     }
                     using var ledger = Next(location);
                     Check(ledger.Respond("pending")["ok"]!.AsArray().Count == 0, "a usage limit withdraws the text");
@@ -535,7 +547,17 @@ static class OutboxScenarios
         Check(rig.Peers[1].Messages("task.dismiss").Single().GetProperty("event_id").GetString() == "i1", "the same ID goes out again");
     });
 
-    internal static void OffByDefault() => With(location =>
+    internal static void OnByDefault() => With(location =>
+    {
+        using var rig = new Rig(tasks: location);
+        var carried = Connect(rig, "s1");
+        Check(carried?["content"]![0]!["text"]!.GetValue<string>() == Rig.Task && Texts(rig.Peers[0]).Length == 0 && Pending(rig).Count == 1,
+            "the text is stored and rides in the first request");
+        rig.Frame();
+        Check(Texts(rig.Peers[0]).Length == 0, "not sent a second time");
+    }, outbox: null);
+
+    internal static void CanBeTurnedOff() => With(location =>
     {
         using var rig = new Rig(tasks: location);
         Check(Pending(rig).Count == 0 && Connect(rig, "s1") == null && Texts(rig.Peers[0]).Length == 0, "waits for the first frame");
@@ -546,5 +568,5 @@ static class OutboxScenarios
         Check(Connect(rig, "s2") == null);
         rig.Frame();
         Check(Texts(rig.Peers[1]).Length == 0, "not resent");
-    }, outbox: null);
+    }, outbox: false);
 }

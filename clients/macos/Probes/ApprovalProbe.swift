@@ -4,8 +4,8 @@ import Foundation
 extension ReconnectProbe {
     private static let approval = "I approve “Delete the report”."
 
-    private static func resumable(tasks: TaskLedger.Location? = nil) async throws -> ReconnectProbe {
-        let probe = ReconnectProbe(tasks: tasks)
+    private static func resumable() async throws -> ReconnectProbe {
+        let probe = ReconnectProbe()
         probe.resumable = true
         probe.session.view.rememberPrompts = true
         try await probe.startTyped()
@@ -43,21 +43,13 @@ extension ReconnectProbe {
 
     static func approvalNeedsThisSession() async throws {
         try await inFolder { location in
-            let probe = try await resumable(tasks: location)
-            let session = probe.session!
-            session.stop()
-            let saved = try require(session.view.savedSession, "第一个会话没有存下")
-            try check(saved.canResumeRemotely, "第一个会话应能继续")
-            session.view.rememberTasks = true
-            defer { session.view.rememberTasks = false }
-            probe.resumable = false
-            session.beginRealtime(prompt: session.drafts.capture("Next"), voice: false)
-            try await probe.settle("第二个会话就绪") { probe.sentTexts(1).count == 1 }
-            try check(session.ledger != nil, "第二个会话应使用任务库")
+            let probe = ReconnectProbe(tasks: location)
+            probe.session.view.rememberPrompts = true
+            try await probe.startTyped()
+            try check(probe.session.ledger != nil, "会话应使用任务库")
+            try probe.receipt(0)
             let card = try probe.block()
-            try check(session.view.canResume && session.view.savedSession?.canResumeRemotely == true, "旧会话仍应能继续")
-            try await probe.refusesApproval(card, "旧会话")
-            session.forgetTasks()
+            try await probe.refusesApproval(card, "任务库会话")
         }
         let probe = try await resumable()
         try probe.replays[0].emit(["type": "memory.update", "event_id": "e",

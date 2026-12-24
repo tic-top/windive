@@ -21,12 +21,13 @@ enum TaskLedgerProbe {
         try knownAnswer()
         try storage()
         try damage()
+        try acknowledgements()
         try keys()
         try timing()
         try session()
         try settings()
         try trace()
-        print("PASS \(count) task store fixtures through the encrypted Swift ledger; stored format, reopen, writer lock, fencing, forgetting, damaged files, failed writes, settings, trace and session wiring")
+        print("PASS \(count) task store fixtures through the encrypted Swift ledger; stored format, reopen, writer lock, fencing, forgetting, damaged files, failed writes, update receipts, settings, trace and session wiring")
     }
 
     private static func expand(_ value: Any) -> Any {
@@ -90,7 +91,7 @@ enum TaskLedgerProbe {
             } else {
                 response = try ledger?.respond(op, request) ?? [:]
             }
-            for key in ["ok", "error", "replies", "state"] where step[key] != nil {
+            for key in ["ok", "error", "replies", "settled", "state"] where step[key] != nil {
                 try check(covers(expand(step[key]!), response[key]), "\(name) \(key): \(response[key] ?? "nil")")
             }
             if step["error"] == nil { try check(response["error"] == nil, "\(name): \(response["error"] ?? "")") }
@@ -261,6 +262,62 @@ enum TaskLedgerProbe {
             try check(controller.view.tasks.map(\.title) == [secret], "a session that ignores the store still shows tasks")
             controller.disconnect()
             try check(stored().isEmpty, "nothing is stored for it")
+        }
+    }
+
+    static func receipt(_ reply: [String: Any]?, _ id: String, _ outcome: String, revision: Int, reason: String? = nil) -> Bool {
+        guard let reply else { return false }
+        var expected: [String: Any] = ["type": "memory.updated", "update_id": id, "outcome": outcome, "revision": revision]
+        if let reason { expected["reason"] = reason }
+        return covers(expected, reply) && (reply["event_id"] as? String)?.isEmpty == false && reply["reason"] as? String == reason
+    }
+
+    static func chunks(_ event: [String: Any], count: Int) throws -> [[String: Any]] {
+        let data = try JSONSerialization.data(withJSONObject: event["update"] ?? [:])
+        let size = (data.count + count - 1) / count
+        let id = (event["update"] as? [String: Any])?["update_id"] ?? ""
+        return (0..<count).map { index in
+            ["type": "memory.update", "event_id": "e", "chunk": [
+                "update_id": id, "index": index, "count": count,
+                "data": data.dropFirst(index * size).prefix(size).base64EncodedString()] as [String: Any]]
+        }
+    }
+
+    private static func acknowledgements() throws {
+        try inFolder { location in
+            let ledger = try open(location)
+            try ledger.start()
+            let first = try ledger.receive(update("one", base: 0, task: 1))
+            try check(first.count == 1 && receipt(first.first, "one", "committed", revision: 1), "a stored update is acknowledged: \(first)")
+            let repeated = try ledger.receive(update("one", base: 0, task: 1))
+            try check(repeated.count == 1 && receipt(repeated.first, "one", "committed", revision: 1), "a repeated update is acknowledged again: \(repeated)")
+            let pieces = try chunks(update("two", base: 1, task: 2), count: 3)
+            for piece in pieces.dropLast() {
+                try check(try ledger.receive(piece).isEmpty && ledger.holding, "a chunk waits for the rest")
+            }
+            let last = try ledger.receive(pieces[2])
+            try check(!ledger.holding, "the last chunk ends the wait")
+            try check(last.count == 1 && receipt(last.first, "two", "committed", revision: 2), "a chunked update is acknowledged once: \(last)")
+            try execute(location, "CREATE TRIGGER stop BEFORE INSERT ON rows BEGIN SELECT RAISE(ABORT, 'stop'); END")
+            let failed = try ledger.receive(update("three", base: 2, task: 3))
+            try check(failed.count == 1 && receipt(failed.first, "three", "rejected", revision: 2, reason: "storage_failure"),
+                      "a failed write is refused with the revision before it: \(failed)")
+            try check(ledger.isBlocked, "a failed write closes the store")
+        }
+        try inFolder { location in
+            let ledger = try open(location)
+            try ledger.start()
+            _ = try ledger.receive(update("one", base: 0, task: 1))
+            _ = try ledger.receive(update("two", base: 1, task: 2))
+            do {
+                _ = try ledger.receive(update("late", base: 9, task: 9))
+                throw OpenSkydiveError.message("Task ledger probe: a conflicting update was accepted")
+            } catch let refusal as TaskLedger.Refusal {
+                try check(refusal.name == "invalidRevision" && refusal.replies.count == 1
+                          && receipt(refusal.replies.first, "late", "rejected", revision: 2, reason: "revision_conflict"),
+                          "a conflicting update is refused with the stored revision: \(refusal.replies)")
+            }
+            try check(ledger.isBlocked, "a conflicting update closes the store")
         }
     }
 
@@ -482,9 +539,12 @@ enum TaskLedgerProbe {
             guard let endpoint = URL(string: "https://trace.invalid") else { throw CoreJSON.Invalid() }
             try trace.offer(JSONSerialization.data(withJSONObject: body), endpoint: endpoint)
             try trace.control("in", JSONSerialization.data(withJSONObject: update("one", base: 0, task: 1)))
+            try trace.control("out", JSONSerialization.data(withJSONObject: ["type": "memory.updated", "event_id": "e", "update_id": "one",
+                                                                           "outcome": "committed", "revision": 7]))
             trace.flush()
             let text = try String(contentsOf: location.directory.appendingPathComponent("events.jsonl"), encoding: .utf8)
             try check(!text.contains(secret) && text.contains("kept") && text.contains("memory.update"), text)
+            try check(text.contains("\"outcome\":\"committed\"") && text.contains("\"revision\":7"), "a receipt keeps its outcome and revision: \(text)")
         }
     }
 

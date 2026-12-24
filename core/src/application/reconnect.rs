@@ -251,7 +251,7 @@ impl super::Application {
         };
         let limited = official
             && cause.kind != "local"
-            && self.saved_error.as_ref().is_some_and(|error| error["code"] == "rate_limit_exceeded");
+            && self.saved_error.as_ref().is_some_and(|error| error["code"] == super::protocol::USAGE_LIMITED);
         let cancelled = cause.kind == "local" && cause.fields["category"] == "cancelled";
         let returned = self
             .submission
@@ -394,7 +394,7 @@ pub(super) fn server_error(error: &Value, context: &Context) -> Outcome {
     match error["code"].as_str() {
         Some("forbidden") => Outcome::Handback,
         _ if service_busy(error) || model_stuck(error) => Outcome::Handback,
-        Some("rate_limit_exceeded") if context.official || context.close_reason.is_some() => Outcome::Terminal,
+        Some(super::protocol::USAGE_LIMITED) if context.official || context.close_reason.is_some() => Outcome::Terminal,
         Some("invalid_session" | "main_dot_unavailable") if context.close_reason == Some("expired") => {
             Outcome::Terminal
         }

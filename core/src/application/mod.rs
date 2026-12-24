@@ -254,7 +254,7 @@ impl Application {
                         self.saved_error = Some(error.clone());
                     }
                     transition.server_failure =
-                        Some(protocol::server_failure(error, verdict, ready));
+                        Some(protocol::server_failure(error, verdict, ready, self.reconnect.policy.official == Some(true)));
                     if verdict == protocol::Verdict::Refused {
                         transition.effects.extend([Observe, Refused]);
                         transition.refusal = error["client_event_id"].as_str().map(|id| self.refuse(id, stored));

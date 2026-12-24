@@ -70,11 +70,33 @@ impl Outline {
         rows.fold((f64::INFINITY, f64::NEG_INFINITY), |(top, bottom), y| (top.min(y), bottom.max(y)))
     }
 
+    fn sides(&self) -> Sides {
+        let mut sides = Sides { edges: [Side::default(); CORNERS], count: self.count };
+        for (index, side) in sides.edges[..self.count].iter_mut().enumerate() {
+            let (from, to) = (self.points[(index + self.count - 1) % self.count], self.points[index]);
+            *side = Side { from, to, top: from.1.min(to.1), bottom: from.1.max(to.1) };
+        }
+        sides
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Side {
+    from: Point,
+    to: Point,
+    top: f64,
+    bottom: f64,
+}
+
+struct Sides {
+    edges: [Side; CORNERS],
+    count: usize,
+}
+
+impl Sides {
     fn spans(&self, row: i64, limit: i64) -> [(i64, i64); 4] {
         let mut spans = [(limit, 0); 4];
-        for index in 0..self.count {
-            let (from, to) = (self.points[(index + self.count - 1) % self.count], self.points[index]);
-            let (top, bottom) = (from.1.min(to.1), from.1.max(to.1));
+        for &Side { from, to, top, bottom } in &self.edges[..self.count] {
             if bottom <= row as f64 || top >= (row + 1) as f64 {
                 continue;
             }
@@ -104,6 +126,7 @@ pub fn cover(
     mut put: impl FnMut(Range<usize>, usize, u16),
 ) {
     let (top, bottom) = outline.rows();
+    let (outline, before) = (outline.sides(), before.sides());
     for row in (top.floor().max(0.0) as i64)..(bottom.ceil().min(height as f64) as i64) {
         let (filled, taken) = (outline.spans(row, width * DETAIL), before.spans(row, width * DETAIL));
         let reach = |spans: &[(i64, i64); 4]| {

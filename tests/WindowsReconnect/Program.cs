@@ -52,9 +52,17 @@ var tests = new (string Name, Action Run)[]
     ("slow connection reported by the peer", SlowConnection),
     ("account changed while reconnecting", AccountChanged),
     ("stored tasks survive a drop and a new session", StoredTasksSurvive),
+    ("tasks not remembered still resume the history from a session store", SessionTasksWhenNotRemembered),
     ("every compressed page of the stored tasks is sent", StreamScenarios.SendsEveryPage),
     ("clearing tasks stops the compressed pages", StreamScenarios.StopsWhenCleared),
     ("a lost connection stops the compressed pages", StreamScenarios.StopsWhenLost),
+    ("a stored update is answered once it is on disk", ReceiptScenarios.Committed),
+    ("a chunked update is answered after its last chunk", ReceiptScenarios.Chunked),
+    ("an action waits for the receipt of a half update", ReceiptScenarios.ActionsWaitForTheReceipt),
+    ("an action held behind a half update is dropped by a reconnect", ReceiptScenarios.HeldActionDoesNotCrossAReconnect),
+    ("an action runs at once when nothing is held", ReceiptScenarios.ActionsRunAtOnceOtherwise),
+    ("an update on the wrong revision is refused with a receipt", ReceiptScenarios.Conflict),
+    ("an update that cannot be written is refused with a receipt", ReceiptScenarios.Unsaved),
     ("the first request carries a stored text, once per connection", OutboxScenarios.CarriedText),
     ("a long stored text follows the connection", OutboxScenarios.LongText),
     ("a later stored text waits its turn", OutboxScenarios.LaterTextWaits),
@@ -69,6 +77,7 @@ var tests = new (string Name, Action Run)[]
     ("a text refused before the first frame stays in the field", OutboxScenarios.RefusedBeforeTheFirstFrame),
     ("a text left by a failed session goes out first in the next", OutboxScenarios.FailedText),
     ("a later text left by a failed session goes out first in the next", OutboxScenarios.LaterFailedText),
+    ("a text waiting in a session store comes back when the session fails", OutboxScenarios.QueuedTextComesBackFromASessionStore),
     ("a usage limit puts the unsettled text back", OutboxScenarios.LimitedText),
     ("a size refusal for an unknown text reconnects", OutboxScenarios.UnexpectedRefusal),
     ("a stopped text stays withdrawn after a failed write", OutboxScenarios.WithdrawnAfterAFailedWrite),
@@ -80,7 +89,8 @@ var tests = new (string Name, Action Run)[]
     ("a store lost on a reconnect still sends the first text", OutboxScenarios.LostStoreSendsTheText),
     ("a rebuilt store keeps a waiting text", OutboxScenarios.RebuiltStoreKeepsTheText),
     ("task intents survive a drop", OutboxScenarios.Intents),
-    ("the outbox stays off by default", OutboxScenarios.OffByDefault),
+    ("the outbox is on unless the host turns it off", OutboxScenarios.OnByDefault),
+    ("the outbox can be turned off", OutboxScenarios.CanBeTurnedOff),
     ("resetting memory keeps unfinished tasks and other accounts", MemoryScenarios.Reset),
     ("resetting memory follows the signed-in account, not the last session's", MemoryScenarios.ResetAfterSwitch),
     ("an account that changes during the confirmation stops the reset", MemoryScenarios.SwitchDuringConfirmation),
@@ -147,6 +157,46 @@ Console.WriteLine($"PASS Windows reconnect {passed} scenarios");
 static void Check(bool valid, string what = "", [CallerLineNumber] int line = 0)
 {
     if (!valid) throw new Exception($"Reconnect assertion failed at line {line} {what}");
+}
+
+static void SessionTasksWhenNotRemembered()
+{
+    Rig.UseSystemSqlite();
+    var location = new TaskLedger.Location(Path.Combine(Path.GetTempPath(), "openskydive-tasks-" + Guid.NewGuid().ToString("N")),
+        _ => Enumerable.Repeat((byte)43, 32).ToArray());
+    using var rig = new Rig(tasks: location, remember: false);
+    var ledger = rig.Controller.Ledger;
+    string? directory = ledger?.TemporaryDirectory;
+    Check(directory != null && Directory.Exists(directory), "tasks not remembered still use a session store");
+    var offered = rig.Controller.HistoryFields;
+    string? history = offered["history"]?["id"]?.GetValue<string>();
+    Check(offered["history"]?["resume"]?.GetValue<bool>() == false && offered["state_snapshot"] != null, offered.ToJsonString());
+    rig.Controller.Bind("s1");
+    rig.Peers[0].Started.TrySetResult();
+    rig.Pump();
+    rig.Peers[0].Receive(JsonSerializer.Serialize(new { type = "session.created",
+        session = new { id = "s1", state_revision = 0, window_index = 0, history = offered["history"] } }));
+    rig.Pump();
+    rig.Frame();
+    rig.Peers[0].Receive(JsonSerializer.Serialize(new { type = "memory.update", event_id = "e", update = new {
+        update_id = "u1", base_revision = 0, next_task_id = 2,
+        upsert_tasks = new[] { new { id = 1, title = "Task 1", request = "r", source = "typed", state = "active",
+            hidden = false, created = DateTimeOffset.UtcNow.ToUnixTimeSeconds() } },
+        delete_task_ids = Array.Empty<int>(), upsert_files = Array.Empty<int>(), delete_file_ids = Array.Empty<int>(),
+        upsert_items = Array.Empty<int>(), delete_item_ids = Array.Empty<int>() } }));
+    rig.Pump();
+    rig.Peers[0].Fail("channel closed");
+    rig.Pump();
+    rig.Advance(1000);
+    Check(rig.Peers.Count == 2, rig.State.Connection);
+    var resumed = rig.Controller.HistoryFields;
+    Check(resumed["history"]?["resume"]?.GetValue<bool>() == true && resumed["history"]?["id"]?.GetValue<string>() == history &&
+        resumed["state_snapshot"]?["revision"]?.GetValue<int>() == 1 && rig.Controller.Ledger == ledger, resumed.ToJsonString());
+    Check(!Directory.Exists(location.Directory), "nothing goes to the remembered store");
+    rig.Controller.Interrupt(StopCause.StopButton);
+    rig.Pump(() => rig.Host.Endings == 1);
+    Check(!Directory.Exists(directory), "the session store is removed at the end");
+    Check(rig.Host.Statuses.All(item => !item.Error || item.Text == ""), string.Join(",", rig.Host.Statuses.Select(item => item.Text)));
 }
 
 static void StoredTasksSurvive()
@@ -319,12 +369,16 @@ static void StoredTasksSurvive()
             int Rows() => reader.Integer("SELECT count(*) FROM rows");
             int before = Rows();
             holder.Execute("BEGIN IMMEDIATE");
-            rig.Peers[0].Receive(UpdateEvent(0, 1));
-            rig.Pump(() => Titles(rig) == "Task 1");
-            Check(Titles(rig) == "Task 1" && Rows() == before, "the write is held back");
             var release = Task.Delay(300).ContinueWith(_ => holder.Execute("ROLLBACK"));
+            int onDisk = -1;
+            rig.Peers[0].Sending = () =>
+            {
+                if (rig.Peers[0].Sent[^1].Contains("memory.updated", StringComparison.Ordinal)) onDisk = Rows();
+            };
+            rig.Peers[0].Receive(UpdateEvent(0, 1));
             rig.Peers[0].Receive("""{"type":"computer.commands","batch_seq":1,"updates":[{"op":"ready","command_id":"after-save","command":{"type":"computer.click"}}]}""");
             rig.Pump(() => true);
+            Check(Titles(rig) == "Task 1" && onDisk > before, $"the receipt goes out only after the task update is on disk: {before} rows, {onDisk} at the receipt");
             Check(Rows() > before, "a command runs only after the task update is on disk");
             release.Wait();
         }
@@ -387,6 +441,24 @@ static void StoredTasksSurvive()
             rig.Controller.ForgetTasks();
             var offered = Offered(rig);
             Check(!offered.ContainsKey("state_snapshot") && !offered.ContainsKey("history"), "cleared tasks are not sent by the retry");
+        }
+        TaskLedger.Forget(location.Directory);
+        using (var rig = new Rig(tasks: location))
+        {
+            Created(rig, rig.Peers[0], "f1", false, 0);
+            rig.Frame();
+            Update(rig, rig.Peers[0], 0, 1);
+            Lose(rig, 1000);
+            var posts = new List<System.Text.Json.Nodes.JsonObject>();
+            var exchange = rig.Controller.Exchange(resume =>
+            {
+                posts.Add(resume);
+                rig.Controller.ForgetTasks();
+                var body = JsonSerializer.Serialize(new { error = new { code = "invalid_session", message = noHistory } });
+                throw new SkydiveRealtimeSignal.Rejected(ApplicationCore.Answer(400, true, body));
+            });
+            Check(exchange.IsFaulted && posts.Count == 1 && posts[0]["history"] != null,
+                "tasks cleared while the request was out are not sent again after its refusal");
         }
         TaskLedger.Forget(location.Directory);
         using (var rig = new Rig(tasks: location))
@@ -1954,7 +2026,8 @@ sealed class Rig : IDisposable
         Action<FakeTime>? prepare = null, Func<string>? renewed = null, bool real = false,
         TaskLedger.Location? tasks = null, RealtimeHistory.Continuation? previous = null, string? approval = null, string account = "acct-1", string task = Task,
         RunSettings? settings = null, bool menu = false, Action<SessionController, FakeHost>? idle = null,
-        Func<SessionController, FakeTime, IRealtimePeer, Task<ConnectionReservation.Prepared>>? reservation = null, bool begin = true)
+        Func<SessionController, FakeTime, IRealtimePeer, Task<ConnectionReservation.Prepared>>? reservation = null, bool begin = true,
+        bool remember = true)
     {
         Account = account;
         prepare?.Invoke(Time);
@@ -1965,7 +2038,7 @@ sealed class Rig : IDisposable
             ReadCredentials = _ => System.Threading.Tasks.Task.FromResult(Login("acct", renewed?.Invoke() ?? usage.Token))
         };
         settings ??= new RunSettings([]);
-        if (tasks != null) settings.Set("rememberTasks", true);
+        if (tasks != null) settings.Set("rememberTasks", remember);
         SynchronizationContext.SetSynchronizationContext(Loop);
         Host = new FakeHost(Loop);
         Host.Sharing = () => Controller!.Stopping ? null : Controller.ReconnectStatus ?? Sharing;

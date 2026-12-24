@@ -5,6 +5,10 @@ using System.Globalization;
 
 internal static partial class NativeVideo
 {
+    internal static readonly long DisplayTimeLeadLimit = Stopwatch.Frequency * 2;
+
+    internal static bool BeyondDisplayTime(long stamp, long now) => stamp - now > DisplayTimeLeadLimit;
+
     internal sealed record Failure(string Site, string? Hresult, int? ExitCode, int Width, int Height,
         int Frames, bool Single, bool CompositeCursor, int Displays, Dictionary<string, long> Values)
     {
@@ -68,6 +72,40 @@ internal static partial class NativeVideo
 
     static long estimate;
     public static void SetEstimate(long bitrate) => Interlocked.Exchange(ref estimate, bitrate);
+
+    static readonly Lazy<bool> softwareEncoderOnly = new(() => OperatingSystem.IsWindows() && HardwareEncoders() == 0);
+    internal static bool SoftwareEncoderOnly => softwareEncoderOnly.Value;
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    readonly record struct EncoderType(Guid Major, Guid Subtype);
+
+    [System.Runtime.InteropServices.DllImport("mfplat.dll")]
+    static extern int MFStartup(uint version, uint flags);
+
+    [System.Runtime.InteropServices.DllImport("mfplat.dll")]
+    static extern int MFShutdown();
+
+    [System.Runtime.InteropServices.DllImport("mfplat.dll")]
+    static extern int MFTEnumEx(Guid category, uint flags, IntPtr input, in EncoderType output, out IntPtr activates, out uint count);
+
+    static long HardwareEncoders()
+    {
+        if (!System.Runtime.InteropServices.NativeLibrary.TryLoad("mfplat.dll", out var library)) return -1;
+        System.Runtime.InteropServices.NativeLibrary.Free(library);
+        const uint version = 0x00020070, lite = 1, hardware = 0x4, sortAndFilter = 0x40;
+        var videoEncoder = new Guid("f79eac7d-e545-4387-bdee-d647d7bde42a");
+        var output = new EncoderType(new Guid("73646976-0000-0010-8000-00aa00389b71"), new Guid("34363248-0000-0010-8000-00aa00389b71"));
+        if (MFStartup(version, lite) < 0) return -1;
+        try
+        {
+            if (MFTEnumEx(videoEncoder, hardware | sortAndFilter, IntPtr.Zero, output, out var activates, out uint count) < 0) return -1;
+            for (int index = 0; index < count; index++)
+                System.Runtime.InteropServices.Marshal.Release(System.Runtime.InteropServices.Marshal.ReadIntPtr(activates, index * IntPtr.Size));
+            System.Runtime.InteropServices.Marshal.FreeCoTaskMem(activates);
+            return count;
+        }
+        finally { MFShutdown(); }
+    }
 
     static volatile bool agentPointer;
     /// <summary>
@@ -242,7 +280,7 @@ internal static partial class NativeVideo
                     double ms = BinaryPrimitives.ReadDoubleLittleEndian(duration);
                     if (double.IsFinite(ms) && ms >= 0) encoded(ms);
                 }
-                if (length is <= 0 or > 33554432 || stamp <= previous || stamp > Stopwatch.GetTimestamp())
+                if (length is <= 0 or > 33554432 || stamp <= previous || BeyondDisplayTime(stamp, Stopwatch.GetTimestamp()))
                     throw new InvalidDataException("Invalid H264 length or capture time");
                 byte[] data = GC.AllocateUninitializedArray<byte>(length);
                 exchangingFrame = true;

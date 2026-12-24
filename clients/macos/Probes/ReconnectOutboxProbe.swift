@@ -11,6 +11,10 @@ extension ReconnectProbe {
         }
     }
 
+    func hasNoText(_ offer: SessionLink.Offer?) -> Bool {
+        (offer?.resume["input"] as? [Any])?.isEmpty ?? true
+    }
+
     private func begin(_ text: String) {
         session.beginRealtime(prompt: session.drafts.capture(text), voice: false)
     }
@@ -66,7 +70,7 @@ extension ReconnectProbe {
             try probe.loseTransport()
             try await probe.reconnect(3)
             try await probe.ready(3)
-            try check(probe.offers.last?.resume["input"] == nil && probe.sentTexts(2).isEmpty, "已确认的文字不再发送")
+            try check(probe.hasNoText(probe.offers.last) && probe.sentTexts(2).isEmpty, "已确认的文字不再发送")
             try check(session.view.recentPrompts.filter { $0 == "Open Notes" }.count <= 1 && probe.notices.isEmpty, "\(probe.notices)")
         }
         print("PASS a stored text rides in the first request, once per connection, until a task update settles it")
@@ -78,7 +82,7 @@ extension ReconnectProbe {
             probe.begin(text)
             try await probe.ready(1)
             let sent = probe.sentTexts(0)
-            try check(probe.offers[0].resume["input"] == nil && sent.count == 1 && sent[0]["text"] as? String == text, "\(sent.count)")
+            try check(probe.hasNoText(probe.offers[0]) && sent.count == 1 && sent[0]["text"] as? String == text, "\(sent.count)")
             try check(sent[0]["event_id"] as? String == sent[0]["submission_id"] as? String, "event_id 应等于 submission_id")
         }
         print("PASS a stored text over 2048 bytes is sent once after session.created")
@@ -194,7 +198,7 @@ extension ReconnectProbe {
     static func tooLongTextComesBack() async throws {
         for stored in [true, false] {
             for draft in ["", "draft"] {
-                try await outbox(stored ? true : nil) { probe, _ in
+                try await outbox(stored) { probe, _ in
                     let session = probe.session!
                     probe.begin("one")
                     try await probe.ready(1)
@@ -255,6 +259,22 @@ extension ReconnectProbe {
         print("PASS a text left by a failed session goes out first in the next one and is never in both places")
     }
 
+    static func queuedTextComesBackFromASessionStore() async throws {
+        try await outbox { probe, _ in
+            let session = probe.session!
+            session.view.rememberTasks = false
+            probe.begin("one")
+            try await probe.ready(1)
+            let first = try require(probe.carried.id, "首个请求没有带文字")
+            try session.sendPrompt("two", via: require(session.peer, "没有连接"))
+            try check(probe.sentTexts(0).isEmpty, "第二条等第一条确认")
+            try probe.refuse(first, type: "invalid_request_error", code: "forbidden")
+            try await probe.settle("出错结束") { !session.hasLiveSession }
+            try check(session.view.task.contains("two"), "会话库里排队的文字要放回输入框：\(session.view.task)")
+        }
+        print("PASS a text waiting in a session store comes back when the session fails")
+    }
+
     static func laterFailedTextWaitsForTheNextSession() async throws {
         try await outbox { probe, _ in
             let session = probe.session!
@@ -278,7 +298,7 @@ extension ReconnectProbe {
     static func limitedTextComesBack() async throws {
         for stored in [true, false] {
             for draft in ["", "draft"] {
-                try await outbox(stored ? true : nil) { probe, location in
+                try await outbox(stored) { probe, location in
                     let session = probe.session!
                     probe.begin("one")
                     try await probe.ready(1)
@@ -288,6 +308,7 @@ extension ReconnectProbe {
                     try await probe.settle("用量上限结束会话") { !session.hasLiveSession }
                     try check(session.view.task == (draft.isEmpty ? "one" : draft), "输入框空着才放回：\(session.view.task)")
                     try check(pending(location, session).count == 0, "用量上限时撤回")
+                    try check(!session.view.canSendDiagnostics, "用量上限是可预期的结束，不出诊断按钮")
                 }
             }
         }
@@ -295,14 +316,16 @@ extension ReconnectProbe {
     }
 
     static func unexpectedRefusalReconnects() async throws {
-        try await outbox(nil) { probe, _ in
-            let session = probe.session!
-            probe.begin("one")
-            try await probe.ready(1)
-            try await probe.settle("首帧后发出文字") { probe.sentTexts(0).count == 1 }
-            try probe.refuse("other", type: "invalid_request_error", code: "input_too_large")
-            try await probe.settle("对不上的拒绝按断线处理") { session.waiting }
-            try check(session.view.task.isEmpty, "\(session.view.task)")
+        for stored in [true, false] {
+            try await outbox(stored) { probe, _ in
+                let session = probe.session!
+                probe.begin("one")
+                try await probe.ready(1)
+                if !stored { try await probe.settle("首帧后发出文字") { probe.sentTexts(0).count == 1 } }
+                try probe.refuse("other", type: "invalid_request_error", code: "input_too_large")
+                try await probe.settle("对不上的拒绝按断线处理") { session.waiting }
+                try check(session.view.task.isEmpty, "\(session.view.task)")
+            }
         }
         print("PASS a size refusal for an unknown text ends the connection and reconnects")
     }
@@ -352,7 +375,7 @@ extension ReconnectProbe {
             try damage(location, blocksNewRows)
             probe.begin("one")
             try await probe.ready(1)
-            try check(probe.offers[0].resume["input"] == nil && probe.texts(0) == ["one"], "没存下的文字直接发出：\(probe.texts(0))")
+            try check(probe.hasNoText(probe.offers[0]) && probe.texts(0) == ["one"], "没存下的文字直接发出：\(probe.texts(0))")
             probe.session.forgetTasks()
             try check(probe.texts(0) == ["one"], "清除后不能再发一次：\(probe.texts(0))")
         }
@@ -460,7 +483,7 @@ extension ReconnectProbe {
             probe.resumable = true
             try await probe.reconnect(2)
             try await probe.ready(2)
-            try check(probe.offers.last?.resume["input"] == nil && probe.sentTexts(1).map { $0["text"] as? String } == ["one"],
+            try check(probe.hasNoText(probe.offers.last) && probe.sentTexts(1).map { $0["text"] as? String } == ["one"],
                       "没有任务库时首段文字照常发出：\(probe.sentTexts(1))")
         }
         print("PASS a store lost on a reconnect still sends the first text")
@@ -500,19 +523,49 @@ extension ReconnectProbe {
         print("PASS a task intent keeps its ID across a reconnect")
     }
 
-    static func outboxStaysOffByDefault() async throws {
+    static func outboxApprovalGoesStraightOut() async throws {
+        try await outbox { probe, _ in
+            let session = probe.session!
+            probe.begin("one")
+            try await probe.ready(1)
+            let first = try require(probe.carried.id, "首个请求没有带文字")
+            try probe.accept(first)
+            let approval = ApplicationCore.startup.approvalId + UUID().uuidString
+            try session.sendPrompt("I approve “Delete the report”.", via: try require(session.peer, "没有连接"), submissionID: approval)
+            let sent = probe.sentTexts(0).filter { $0["submission_id"] as? String == approval }
+            try check(sent.count == 1 && sent[0]["text"] as? String == "I approve “Delete the report”.", "批准类操作应直接发出：\(probe.sentTexts(0))")
+            try check(try probe.unsettled().map { $0["id"] as? String } == [first], "批准类操作不能留在待发表里：\(try probe.unsettled())")
+            try probe.loseTransport()
+            try await probe.reconnect(2)
+            try await probe.ready(2)
+            try check(probe.carried.id == first && probe.sentTexts(1).isEmpty, "重连只重发待发的文字，不重发批准：\(probe.carried)")
+        }
+        print("PASS an approval skips the outbox and is never sent again")
+    }
+
+    static func outboxIsOnByDefault() async throws {
         try await outbox(nil) { probe, _ in
+            probe.begin("one")
+            try await probe.ready(1)
+            _ = try require(probe.carried.id, "默认就该带文字：\(probe.offers.last?.resume ?? [:])")
+            try check(probe.carried.text == "one" && probe.sentTexts(0).isEmpty && probe.unsettled().count == 1, "默认先存下再随首个请求发出")
+        }
+        print("PASS the outbox is on unless the host turns it off")
+    }
+
+    static func outboxCanBeTurnedOff() async throws {
+        try await outbox(false) { probe, _ in
             var early = false
             probe.beforeFirstFrame = { early = !probe.sentTexts(0).isEmpty }
             probe.begin("one")
             try await probe.settle("首帧后发出文字") { probe.sentTexts(0).count == 1 }
-            try check(!early && probe.offers[0].resume["input"] == nil && probe.unsettled().isEmpty, "默认仍等首帧，不存文字")
+            try check(!early && probe.hasNoText(probe.offers[0]) && probe.unsettled().isEmpty, "关闭时等首帧，不存文字")
             try probe.receipt(0)
             try probe.loseTransport()
             try await probe.reconnect(2)
             try await probe.ready(2)
-            try check(probe.offers[1].resume["input"] == nil && probe.sentTexts(1).isEmpty, "默认重连不重发")
+            try check(probe.hasNoText(probe.offers[1]) && probe.sentTexts(1).isEmpty, "关闭时重连不重发")
         }
-        print("PASS the outbox is off unless asked for")
+        print("PASS the outbox can be turned off")
     }
 }

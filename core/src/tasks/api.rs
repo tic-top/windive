@@ -31,8 +31,8 @@ fn run(store: &mut Store, request: &Value, now: f64) -> Reply {
     match text(request, "op")? {
         "load" => store.load(object(request, "rows")?).map(|()| Outcome::default()),
         "settle" => {
-            store.settle(flag(request, "committed")?);
-            Ok(Outcome::default())
+            let replies = store.settle(flag(request, "committed")?);
+            Ok(Outcome { replies, ..Outcome::default() })
         }
         "begin" => {
             let writer = Writer {
@@ -67,6 +67,7 @@ fn run(store: &mut Store, request: &Value, now: f64) -> Reply {
             store.forget();
             Ok(Outcome::default())
         }
+        "kept" => value(store.kept(object(request, "fields")?).into()),
         "submit" => store.submit(text(request, "id")?, text(request, "text")?),
         "unsent" => value(store.take_unsent()),
         "intend" => {
@@ -107,8 +108,8 @@ pub fn call(store: Option<&mut Store>, request: &Value, now: f64) -> Value {
     };
     let mut response = match run(store, request, now) {
         Ok(outcome) => json!({"ok": outcome.value, "replies": outcome.replies,
-            "persist": outcome.persist.map(|persist| persist.encode())}),
-        Err(failure) => json!({"error": failure.name()}),
+            "persist": outcome.persist.map(|persist| persist.encode()), "settles": store.awaiting()}),
+        Err(failure) => json!({"error": failure.name(), "replies": store.take_refusal()}),
     };
     response["state"] = store.state();
     response

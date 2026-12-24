@@ -38,7 +38,7 @@ NMAKE 分别缓存视频程序和探针的 C++ 主体，各编译一次，再链
 - 打开桌面版 `OpenSkydive.exe`，或按 Ctrl+Alt+Space 唤出顶部浮条。输入任务按 Enter 发送。左侧省略号打开菜单。多显示器时可在共享前选屏。
 - 拖动空输入框、浮条空白处、状态提示或收起条左端的圆点可移动窗口。展开和收起共用拖动位置，退出应用后恢复默认位置。工作或语音期间点左上角 × 收起，空闲时点 × 隐藏窗口并保留输入草稿。点击收起条的小图标展开编辑器；工作期间点通知区图标则停止并隐藏。
 - 报错时点击提示右侧的复制图标，可复制完整错误（包括被省略的文字），再按 Ctrl+V 粘贴。粘贴给他人前请确认内容适合分享。
-- 语音监听期间断线会自动重连，规则在 `core/src/application/reconnect.rs`。延迟监测的 `stop` 行仅记录白名单内的服务错误码和类型（`serverCode`、`serverType`），未知值记为 `other`，缺失值为 `null`，不记录错误正文。
+- 语音监听期间断线会自动重连，规则在 `core/src/application/reconnect.rs`。延迟监测的 `stop` 行记录服务错误码和类型（`serverCode`、`serverType`），只保留形如 `rate_limit_exceeded`、`http_403` 的原值，其他值记为 `other`，缺失值为 `null`，不记录错误正文。
 - 发送后状态条不抢焦点，点击文字展开。文字任务中点 Stop 结束会话，语音监听中点 Stop 暂停，点 ▶ 恢复。物理接管不需要手动恢复。模型指针在状态条覆盖区域操作时，状态条暂时隐藏。无法应用窗口采集策略时回退到最小化。通知区菜单 Quit 退出。
 - 浮条默认位于顶部中央。Windows 展开时为共享提示和选屏保留空间，收起态参照 Swift 的 `compactControls`。正常启动不显示测速窗。
 
@@ -74,7 +74,7 @@ NMAKE 分别缓存视频程序和探针的 C++ 主体，各编译一次，再链
 
 ### 焦点、恢复和接管的证据范围
 
-- 帧提交检查停止状态和 `composerFocused`，接受 `capturedAt >= resumeTime`。Windows 对恢复后的第一帧沿用关键帧、单调时间戳、动作刷新与高清检查限制。聚焦对象参照 [Composer.swift](../macos/UI/Composer.swift#L174) 的文本编辑器绑定。窗口激活不代表编辑器获得焦点。
+- Windows 对恢复后的第一帧沿用关键帧、单调时间戳、动作刷新与高清检查限制。聚焦对象参照 [Composer.swift](../macos/UI/Composer.swift#L174) 的文本编辑器绑定。窗口激活不代表编辑器获得焦点。
 - 指针交还与输入仲裁 区分用户与模型位置、指针输入与点击。Windows 在模型持有指针时核对预期位置，没有模型指针时核对相邻的系统位置。位移检查不能识别设备来源或没有位移的触控手势。物理接管由 core 中的统一效果中断当前批次、释放模型输入并清除旧指针目标；视频不中断。Windows 特有的原始输入/HID 映射仍由原生层提供。
 - 监测日志新增 `gate`（语音暂停、输入框焦点）、`pointerInterruption`（指针中断）和 `framesSkipped`（采样间隔内未提交的普通帧按原因计数），都不记录坐标或输入内容。
 
@@ -82,7 +82,7 @@ NMAKE 分别缓存视频程序和探针的 C++ 主体，各编译一次，再链
 
 Windows 通过 WGC、D3D11 和 Media Foundation 采集并编码，WebRTC 只由 `windive-rtc.exe` 建连，不支持切回旧后端。主进程通过匿名管道接收 Annex B H.264 和 QPC 时间戳，给 RTC 进程发送带时间戳的原始二进制帧和 PCM，接收 Opus。macOS 和 Windows 共用 Rust core（`core/`）的帧节拍、批号及动作时效校验、STIME 和 SVIEW 编码。麦克风默认关闭。
 
-在 VS 2022 x64 Native Tools 命令提示符中进入 `clients/windows`，使用 .NET 8 SDK、Windows SDK 和 C++/WinRT 构建。选择新的输出目录。测试机 上的 .NET SDK 不在系统 PATH，而在检出目录的 `.tools\dotnet`：先按 `tools/release-windows.ps1` 设好 `DOTNET_ROOT`、`DOTNET_CLI_HOME`、`NUGET_PACKAGES` 和 PATH 再构建。`.tools` 已被 git 忽略，是发布流程的工具目录，不要删除。
+在 VS 2022 x64 Native Tools 命令提示符中进入 `clients/windows`，使用 .NET 8 SDK、Windows SDK 和 C++/WinRT 构建。选择新的输出目录。
 
 ```cmd
 call .\BuildNative.cmd bin\native-x64
@@ -129,7 +129,7 @@ Rust 决定 `computer.input.nack` 的范围（`pointer/keyboard/all`）和接管
 
 `NativeVideo.exe --compose-probe <目录>` 不需要第二块屏。它在主屏旁虚构横屏和竖屏显示器，用纯色纹理检查红框、缩略图、活动区、栏底、箭头和编码，再用 WGC 仅采集探针自己创建的测试卡窗口，检查绿色目标。每组写出画布 `.bmp` 与编码后的 `.h264`，标准输出逐组打印 `PASS/FAIL`、布局、SVIEW 和缩略图矩形。
 
-最后一组必须有可绘制的交互桌面。`windowProbe=disconnected` 或 `locked` 表示未完成窗口验证，须重连并解锁远程桌面，保持窗口可见再运行；前三组成功不代表 WGC 通过。探针先画测试卡，再开始采集。若 1 秒内未看到绿色目标，重建一次帧池和会话，总等待仍为 3 秒。`noFrame`、`stale`、`wrongColor` 分别表示未取得帧、只收到旧帧、取得新帧但未看到预期色块。所有未通过情况均返回非零，不用离屏图替代窗口帧。
+最后一组必须有可绘制的交互桌面。`windowProbe=disconnected` 或 `locked` 表示未完成窗口验证，须重连并解锁远程桌面，保持窗口可见再运行；前三组成功不代表 WGC 通过。探针先画测试卡，再开始采集。若 1 秒内未看到绿色目标，重建一次帧池和会话，总等待仍为 3 秒。`noFrame`、`stale`、`wrongColor` 分别表示未取得帧、只收到旧帧、取得新帧但未看到预期色块，`wrongColor` 附 `pixel=` 为最后一帧取样点的 RGB。所有未通过情况均返回非零，不用离屏图替代窗口帧。测试卡窗口用自有窗口类在 `WM_PAINT` 里以 GDI 绘制，每帧重绘，不用 Direct2D：无显卡的 Hyper-V 虚拟机经 RDP 使用时（只有 Basic Render Driver 和 Remote Display Adapter），硬件和软件 Direct2D 窗口渲染目标画的内容都会间歇性不进窗口，WGC 和 `PrintWindow` 都只取到 STATIC 底色 `f0f0f0`，即 2026-12-24 多轮 `wrongColor` 的原因。
 
 2026-12-16 测试机 接了第二块屏，两块屏都是 144 dpi（150%）、横屏：`\\.\DISPLAY1` 2560×1600 接 AMD 610M，`\\.\DISPLAY6` 3840×2160 接 RTX 4070 Laptop，测过两种排列（DISPLAY1 主屏在左，以及 DISPLAY6 主屏、DISPLAY1 在 (-2560,550)）。合成探针 `--compose-probe` 在两块 GPU 上均通过：横屏 1056×590（活动区 944×590，右栏，缩略图 `(950,28,100,56)`、`(950,137,100,63)`），竖屏 532×1056（活动区 532×944，底栏），鼠标在活动屏时 SVIEW 为 `02 02 00 00 05 00 00 00 03 20`，在虚构左屏时为 `02 01 ff ff f9 ac 00 00 00 50`。实时两屏测试先用不透明的全屏测试卡盖住两块屏，管道读写，每块屏轮流作活动屏（两种顺序），指针在两屏间移动（SetCursorPos），两块 GPU、system 和 composite 两种光标模式都测了。DISPLAY1 活动时解码帧为 1056×590，缩略图 `(950,25,100,63)`、`(950,140,100,56)`；DISPLAY6 活动时为 1184×604（点 2560×1440 → 1072×604），缩略图 `(1078,25,100,63)`、`(1078,140,100,56)`。两者都与 C# `VideoSize`/`DisplayLayout` 和 core `skydive_display_layout` 一致。第二种排列下 8 组共 598 帧，SVIEW 零错误，例如 DISPLAY1 活动、指针在 DISPLAY6 (1920,1080) 时为 `01 02 00 00 07 80 00 00 04 38`。红框跟着指针所在的屏走，箭头只在指针位于活动屏时出现在活动区（composite 模式为 helper 画的箭头）。另一屏测试卡变色后，最慢 1.054 秒进入缩略图。用真实的 `RealtimeInspection` 和 GPU helper 做带缩略栏的 inspect，两块屏都成功：DISPLAY1 解码 IDR 1490×832（活动区 1332×832，栏 158），DISPLAY6 为 2010×1024（活动区 1820×1024，栏 190），等于 `DetailLayout`；栏内点经 `Remap` 落回普通帧的同一缩略图。仿照 `SwitchDisplay` 停掉旧屏、启动新屏，到新屏第一帧分别用了 788 ms 和 775 ms，首帧就是新布局，在 10 秒等待之内。实测还发现 WGC 时间戳系统性超前（见 [NativeVideo.md](NativeVideo.md)），`captureCounter` 会把它截到取帧时刻。仍未验证的有三项：OEM 箭头热点为 `(0,0)`，非零热点的缩放没测；完整客户端由模型驱动切屏、inspect 没经回放网关跑（测试机 的 `replay/node_modules` 缺 `werift`）；没有物理竖屏。
 

@@ -212,7 +212,7 @@ int skydive_abi_check(void) {
         const double bounds[4] = {100, 50, 200, 100};
         double point[2];
         int64_t pixel[2];
-        if (!skydive_frame_to_screen(0, 0, 100, 50, bounds, point) || point[0] != 101 || point[1] != 51) return 30;
+        if (!skydive_frame_to_screen(0, 0, 100, 50, bounds, point) || point[0] != 100 || point[1] != 50) return 30;
         if (!skydive_screen_to_frame(400, 0, 100, 50, bounds, true, pixel) || pixel[0] != 99 || pixel[1] != 0) return 30;
         SkydiveInspection *inspection = skydive_inspection_new();
         if (!inspection) return 31;

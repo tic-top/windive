@@ -56,9 +56,11 @@ final class ReconnectProbe {
         ("savedRetry", savedSessionSurvivesAFailedStart), ("clearedLogin", historyClearedDuringTheLogin),
         ("trailing", trailingRecordingKeepsThePicture), ("display", displayChangeEnds), ("stopSharing", stopSharingEnds), ("refused", refusedEventReconnects),
         ("signedOut", signedOutWhileWaiting), ("settings", settingsChangedWhileWaiting),
-        ("store", storedTasksSurviveTheLoss), ("storeFailure", brokenStoreLeavesTheSession), ("storeRebuilt", rebuiltStoreIsReportedOnce),
+        ("store", storedTasksSurviveTheLoss), ("sessionStore", sessionTasksWhenNotRemembered), ("storeFailure", brokenStoreLeavesTheSession), ("storeRebuilt", rebuiltStoreIsReportedOnce),
         ("storeRestart", rebuildIsToldAfterARestart), ("storeTold", failedStoreIsToldOnce),
         ("storeBeforeCommands", commandsWaitForTheStore), ("streamPages", everyCompressedPageIsSent),
+        ("updated", updatesAreAcknowledged), ("updatedChunked", chunkedUpdateHoldsCommands), ("updatedLost", lostConnectionDropsHeldCommands),
+        ("updatedRefused", conflictingUpdateIsRefused), ("updatedFailed", failedWriteIsRefused),
         ("streamCleared", clearingStopsTheCompressedPages), ("streamLost", losingTheConnectionStopsTheCompressedPages),
         ("offerCleared", clearingWhileWaitingForTheOfferKeepsTheTasksHere),
         ("offerHistoryCleared", clearingHistoryWhileWaitingForTheOffer), ("offerTextOnly", clearingTasksStillPostsTheText),
@@ -75,7 +77,7 @@ final class ReconnectProbe {
         ("outboxBlocked", failedWriteSendsTheWaitingText), ("outboxRefusedLate", textRefusedAfterItsReceiptMakesWay),
         ("outboxKeepsTasks", failedWriteWithNothingToWithdrawKeepsTheTasks),
         ("outboxLostStore", lostStoreStillSendsTheText), ("outboxRebuilt", rebuiltStoreKeepsAWaitingText),
-        ("outboxIntents", taskIntentsSurviveTheLoss), ("outboxOff", outboxStaysOffByDefault),
+        ("outboxIntents", taskIntentsSurviveTheLoss), ("outboxQueuedTemp", queuedTextComesBackFromASessionStore), ("outboxApproval", outboxApprovalGoesStraightOut), ("outboxDefault", outboxIsOnByDefault), ("outboxOff", outboxCanBeTurnedOff),
         ("shortcut", stopShortcutStaysRegistered),
         ("failedRetry", retrySendsTheFailedTextOnce), ("failedDraft", failedTextLeavesOneCopy),
         ("failedCards", failuresShowTheirIssue), ("failedHolds", failedTextHoldsCommandsUntilLeft), ("failedVoice", lostVoiceStartsAgain),
@@ -325,7 +327,7 @@ final class ReconnectProbe {
         try probe.loseTransport()
         session.toggleMute()
         try check(session.waiting && session.view.muted, "等待时也能静音")
-        try check(session.view.bar.presentation.placeholder == "Reconnecting…", "静音时断线也有提示")
+        try check(session.view.bar.presentation.placeholder == nil, "静音时断线占位文字不变")
         try await probe.reconnect(2)
         try await Task.sleep(for: .milliseconds(400))
         try check(session.view.muted && session.view.voiceOn && !session.view.microphoneEnabled, "连上后仍静音")
@@ -362,7 +364,7 @@ final class ReconnectProbe {
         try await probe.reconnect(3)
         try check(bar.presentation.placeholder == nil, "连上后占位文字还原：\(bar.presentation)")
         session.disconnect(.voiceDisconnect)
-        print("PASS the orb says Reconnecting… and the input says it when expanded or muted, while a voice connection is interrupted, waiting or replaced")
+        print("PASS the orb says Reconnecting… and the input says it when expanded and not muted, while a voice connection is interrupted, waiting or replaced")
     }
 
     static func deniedMicrophoneOpensSettings() async throws {

@@ -2,43 +2,6 @@ import AppKit
 import SkydiveCore
 
 extension SkydiveCursorView {
-    private struct Recording: Decodable {
-        struct Sample: Decodable {
-            let point: [Double]
-            let timestamp: String
-            let kind: UInt8
-            let duration: Double?
-        }
-
-        struct Frame: Decodable {
-            let values: [Double]
-            let animating: Bool
-            let ripples: [[Double]]
-            let trail: [[Double]]
-        }
-
-        struct Step: Decodable {
-            let now: Double
-            let reduce: Bool?
-            let samples: [Sample]?
-            let point: [Double]?
-            let from: [Double]?
-            let held: Bool?
-            let reduced: Bool?
-            let changed: Bool?
-            let frame: Frame?
-        }
-
-        struct Run: Decodable {
-            let name: String
-            let start: [Double]
-            let width: Double
-            let steps: [Step]
-        }
-
-        let runs: [Run]
-    }
-
     private static func failure(_ detail: String, _ line: Int = #line) -> OpenSkydiveError {
         .message("模型光标探针失败（SkydiveCursorProbe.swift 第 \(line) 行）：\(detail)")
     }
@@ -47,42 +10,6 @@ extension SkydiveCursorView {
 
     private static func same(_ found: [Double], _ expected: [Double]) -> Bool {
         found.count == expected.count && zip(found, expected).allSatisfy { abs($0 - $1) <= 1e-9 * max(1, abs($1)) }
-    }
-
-    private struct DockRecording: Decodable {
-        struct Frame: Decodable {
-            let values: [Double]
-            let nest: [Double]
-            let touching: Bool
-            let entering: Bool
-            let arrived: Bool
-        }
-
-        struct Step: Decodable {
-            let now: Double
-            let to: [Double]?
-            let duration: Double?
-            let arrive: Bool?
-            let frame: Frame?
-        }
-
-        struct Run: Decodable {
-            let name: String
-            let center: [Double]
-            let docked: Bool
-            let start: [Double]
-            let width: Double
-            let steps: [Step]
-        }
-
-        struct Veil: Decodable {
-            let shown: Double
-            let solid: Bool
-            let values: [Double]
-        }
-
-        let veils: [Veil]
-        let runs: [Run]
     }
 
     private struct Pixels {

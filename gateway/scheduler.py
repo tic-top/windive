@@ -31,13 +31,13 @@ class Quiet:
     def reset(self):
         self.since = None
 
-    def deadline(self, now, limited=True):
+    def deadline(self, now):
         if self.since is None:
             self.since = now
-        return self.since + self.idle_s if limited and self.idle_s > 0 else None
+        return self.since + self.idle_s if self.idle_s > 0 else None
 
 
-async def watch(session, previous, shown, *, quiet=True, since=None, deadline=None, now=time.monotonic):
+async def watch(session, previous, shown, *, since=None, deadline=None, now=time.monotonic):
     requested = now()
     since = previous.received if since is None else since
     seen = None
@@ -53,13 +53,12 @@ async def watch(session, previous, shown, *, quiet=True, since=None, deadline=No
             return Watched(frame, CHANGE, False)
         if session.audio_ready() or session.unread() or session.book.attention():
             return Watched(frame, INPUT, not moved)
-        if quiet:
-            if deadline is not None and current >= deadline:
-                return Watched(frame, EXPIRED, True)
-            if fresh and current - since >= session.quiet_wake_s:
-                return Watched(frame, QUIET, True)
-            if 0 < session.watch_heartbeat_s <= current - requested:
-                requested = current
-                await session.request_video_refresh()
+        if deadline is not None and current >= deadline:
+            return Watched(frame, EXPIRED, True)
+        if fresh and current - since >= session.quiet_wake_s:
+            return Watched(frame, QUIET, True)
+        if 0 < session.watch_heartbeat_s <= current - requested:
+            requested = current
+            await session.request_video_refresh()
         await asyncio.sleep(POLL_S)
     return Watched(previous, INPUT, True)

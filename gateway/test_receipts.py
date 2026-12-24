@@ -9,8 +9,10 @@ from av import VideoFrame
 from PIL import Image
 
 import receipts
+import official_dsl
 import sglang_session
 from server import Frame, Session
+from test_gateway import acts
 
 ROOT = Path(__file__).resolve().parents[1]
 RECORDING = ROOT / "tests/replay/fixtures/official-pattern-1"
@@ -65,7 +67,6 @@ class LedgerTests(unittest.TestCase):
         verdict, entry = ledger.receive(result("a", "failed", code="late"), 112.0)
         self.assertEqual((verdict, entry.status, entry.code), (receipts.DUPLICATE, "succeeded", None))
         self.assertEqual(ledger.rejected, {"unknown": 1, "duplicate": 1, "invalid": 2})
-        self.assertEqual(ledger.round_trips.__len__(), 1)
 
     def test_issuing_the_same_id_twice_is_refused_and_leaves_no_trace(self):
         ledger = self.ledger()
@@ -125,13 +126,10 @@ class LedgerTests(unittest.TestCase):
         ledger.receive(result("i", timestamp=10.5), 111.4)
         move, click, inspect = (ledger.entries[name] for name in "mci")
         self.assertEqual((move.timestamp_is, inspect.timestamp_is), ("completed", "started"))
-        self.assertIsNotNone(move.completed_at)
-        self.assertIsNone(move.started_at)
-        self.assertIsNotNone(inspect.started_at)
-        self.assertIsNone(inspect.completed_at)
-        text = ledger.describe()
-        self.assertIn("move ok, completed at", text)
-        self.assertIn("inspect ok, started at", text)
+        self.assertIn("move ok, completed at", receipts.describe(move))
+        self.assertIn("inspect ok, started at", receipts.describe(inspect))
+        self.assertEqual(ledger.describe(), "")
+        self.assertEqual(ledger.confirmed_times(), [f"click {move.client_time_at:.6f}", f"inspect {inspect.client_time_at:.6f}"])
 
     def test_windows_inspect_timestamp_is_the_completion_time(self):
         for platform, meaning in (("macos", "started"), ("windows", "completed"), ("", "completed")):
@@ -140,9 +138,8 @@ class LedgerTests(unittest.TestCase):
             ledger.receive(result("i", timestamp=10.5), 111.4)
             entry = ledger.entries["i"]
             self.assertEqual(entry.timestamp_is, meaning)
-            self.assertIsNotNone(getattr(entry, f"{meaning}_at"))
-            self.assertIsNone(getattr(entry, "completed_at" if meaning == "started" else "started_at"))
-            self.assertIn(f"inspect ok, {meaning} at", ledger.describe())
+            self.assertIsNotNone(entry.client_time_at)
+            self.assertIn(f"inspect ok, {meaning} at", receipts.describe(entry))
 
     def test_missing_or_bad_timestamps_are_marked_unknown_not_invented(self):
         ledger = self.ledger()
@@ -153,8 +150,9 @@ class LedgerTests(unittest.TestCase):
             self.assertTrue(entry.confirmed)
             self.assertIsNone(entry.client_time_at)
             self.assertIsNone(entry.timestamp_is)
+            self.assertIn("time unknown", receipts.describe(entry))
         self.assertFalse(ledger.clock.aligned)
-        self.assertEqual(ledger.describe(3).count("time unknown"), 3)
+        self.assertNotRegex(" ".join(ledger.confirmed_times()), r"\d\.\d")
 
     def test_output_is_kept_when_small_and_summarised_when_large(self):
         ledger = self.ledger()
@@ -168,14 +166,6 @@ class LedgerTests(unittest.TestCase):
         self.assertIn('output {"canvases":[]}', text)
         self.assertIn("characters", text)
         self.assertNotIn("xxxx", text)
-
-    def test_round_trip_is_unknown_until_measured_and_never_the_generate_time(self):
-        ledger = self.ledger()
-        self.assertIsNone(ledger.round_trip_bound())
-        self.issue(ledger, commands=("a", "b"))
-        ledger.receive(result("a", timestamp=1.0), 110.4)
-        ledger.receive(result("b", timestamp=1.0), 110.25)
-        self.assertAlmostEqual(ledger.round_trip_bound(), 0.25)
 
 
 class ClockTests(unittest.TestCase):
@@ -249,8 +239,6 @@ class RecordedSessionTests(unittest.TestCase):
         self.assertTrue(confirmed)
         self.assertTrue(ledger.clock.aligned)
         self.assertLess(ledger.clock.error, 0.1)
-        self.assertIsNotNone(ledger.round_trip_bound())
-        self.assertLess(ledger.round_trip_bound(), 0.1)
 
     def test_core_receipt_fixture_round_trips_through_the_ledger(self):
         steps = json.loads((ROOT / "core/tests/fixtures/application/protocol.json").read_text())
@@ -271,6 +259,23 @@ class RecordedSessionTests(unittest.TestCase):
         self.assertEqual(seen, {"succeeded", "skipped", "interrupted", "failed"})
 
 
+class ReviewTests(unittest.TestCase):
+    def described(self, command="computer.confirm", **fields):
+        ledger = receipts.ReceiptLedger(0.0)
+        ledger.issue("confirm", [("a", command)], 1, 1.0)
+        ledger.receive(result("a", **fields), 2.0)
+        return ledger.describe()
+
+    def test_an_approved_review_says_continued_in_the_official_words(self):
+        self.assertIn('confirm ok, time unknown (sent 1.000), output "continued"', self.described())
+        self.assertIn('output "elapsed"', self.described(output="elapsed"))
+        self.assertEqual(self.described(command="computer.confirm.cancel"), "")
+
+    def test_a_review_that_was_not_approved_never_says_so(self):
+        for status in ("interrupted", "skipped", "failed"):
+            self.assertNotIn("continued", self.described(status=status, code="review_cancelled"))
+
+
 class SessionReceiptTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         with patch.dict("os.environ", SD_INTERRUPT="0"):
@@ -286,22 +291,27 @@ class SessionReceiptTests(unittest.IsolatedAsyncioTestCase):
         return [update for call in self.session.channel.send.call_args_list
                 for update in json.loads(call.args[0]).get("updates", []) if update.get("op") == "ready"]
 
+    def dispatch(self, text):
+        return [update for action in acts(text) for update in self.session.dispatch(action, self.session.latest)]
+
     async def until(self, condition, seconds=3):
         end = time.monotonic() + seconds
         while not condition():
             self.assertLess(time.monotonic(), end)
             await asyncio.sleep(0.005)
 
-    async def drive(self, outcome, *, generate=0.3, delay=0.05, replies=({"type": "click", "x": 50, "y": 40},)):
+    async def drive(self, outcome, *, generate=0.3, delay=0.05, replies=("move50,40\nclick",)):
         turns = []
         queue = iter(replies)
 
-        async def step(turn, task, reply):
+        async def step(turn, reply):
             turns.append(turn)
             await asyncio.sleep(0.01)
-            return next(queue, {"type": "wait"}), generate
+            for action in acts(next(queue, "")):
+                reply.add(action)
+            return generate
 
-        self.session.stream = Mock(close=AsyncMock(), step=step, profile_name="qwen3_omni")
+        self.session.stream = Mock(close=AsyncMock(), closing=set(), hears=True, turns=1, step=step, profile_name="qwen3_omni")
         self.session.submit("go")
         await self.until(lambda: len(self.commands()) >= 2)
         sent = self.commands()
@@ -316,54 +326,41 @@ class SessionReceiptTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_failed_click_is_not_a_confirmed_command(self):
         turns, _ = await self.drive(lambda index, name: result(name, "succeeded", timestamp=1.0) if index == 0
                                     else result(name, "failed", code="capture_failed"))
-        self.assertEqual(turns[1].confirmed_commands, [])
-        self.assertEqual(turns[1].succeeded, (False,))
+        self.assertEqual(turns[1].confirmed_commands, ["move"])
+        self.assertEqual(turns[1].succeeded, (True, False))
         self.assertIn("click failed capture_failed", turns[1].command_receipts)
-        self.assertEqual(self.session.history[-1:], [{"type": "click", "x": 50, "y": 40}])
 
     async def test_a_successful_click_is_confirmed_with_its_execution_time(self):
         turns, sent = await self.drive(lambda index, name: result(name, "succeeded", timestamp=1.0 + index * 0.001))
-        self.assertEqual(turns[1].confirmed_commands, ["click"])
-        self.assertEqual(turns[1].succeeded, (True,))
-        self.assertIn("move ok, completed at", turns[1].command_receipts)
-        self.assertIn("click ok, completed at", turns[1].command_receipts)
+        self.assertEqual(turns[1].confirmed_commands, ["move", "click"])
+        self.assertEqual(turns[1].succeeded, (True, True))
+        self.assertEqual(turns[1].command_receipts, "")
         entry = self.session.receipts.entries[sent[1]["command_id"]]
         self.assertAlmostEqual(entry.client_time_at, entry.received_at, delta=0.1)
         self.assertEqual(entry.frame_stamp, 1)
-        block = sglang_session.format_clock_block(turns[1])
-        self.assertIn("Confirmed commands: click\n", block)
-        self.assertIn("Command receipts: move ok, completed at", block)
+        block = sglang_session.format_observation(turns[1])
+        self.assertRegex(block, r"\nConfirmed commands: move \d+\.\d{6}, click \d+\.\d{6}(\n|$)")
+        self.assertNotIn("Command results", block)
 
     async def test_a_success_without_a_timestamp_is_confirmed_but_its_time_is_unknown(self):
         turns, _ = await self.drive(lambda index, name: result(name))
-        self.assertEqual(turns[1].confirmed_commands, ["click"])
-        self.assertIn("click ok, time unknown", turns[1].command_receipts)
-
-    async def test_round_trip_comes_from_receipts_not_from_generation(self):
-        turns, _ = await self.drive(lambda index, name: result(name, timestamp=1.0), generate=0.3, delay=0.05)
-        self.assertIsNone(turns[0].rtt_s)
-        self.assertIn("Round-trip time: unknown\n", sglang_session.format_clock_block(turns[0]))
-        self.assertGreaterEqual(turns[1].rtt_s, 0.04)
-        self.assertLess(turns[1].rtt_s, 0.25)
-        self.assertEqual(turns[1].rtt_note, "upper bound")
-        self.assertRegex(sglang_session.format_clock_block(turns[1]), r"Round-trip time: 0\.\d{3} \(upper bound\)\n")
+        self.assertEqual(turns[1].confirmed_commands, ["move", "click"])
+        self.assertEqual(turns[1].confirmed_times, ("move", "click"))
 
     async def test_frame_time_is_the_capture_time_when_there_is_one(self):
         now = time.monotonic()
         self.session.latest = screen("green", 1, received=now, captured=now - 0.2)
         turns, _ = await self.drive(lambda index, name: result(name, timestamp=1.0))
         self.assertAlmostEqual(turns[0].frame_time_s, now - 0.2 - self.session.started_at, places=6)
-        self.assertEqual(turns[0].frame_time_note, "")
 
-    async def test_frame_time_says_arrival_when_no_capture_time_is_known(self):
+    async def test_frame_time_is_the_arrival_time_when_no_capture_time_is_known(self):
         now = time.monotonic()
         self.session.latest = screen("green", 1, received=now)
         turns, _ = await self.drive(lambda index, name: result(name, timestamp=1.0))
         self.assertAlmostEqual(turns[0].frame_time_s, now - self.session.started_at, places=6)
-        self.assertIn(f"Frame time: {turns[0].frame_time_s:.3f} (arrival time)\n", sglang_session.format_clock_block(turns[0]))
 
     async def test_unknown_and_repeated_receipts_change_nothing(self):
-        updates = self.session.dispatch({"type": "click", "x": 1, "y": 2}, self.session.latest)
+        updates = self.dispatch("move1,2\nclick")
         ids = [update["command_id"] for update in updates]
         self.event("computer.command.results", results=[result("ghost", timestamp=1.0)])
         self.assertEqual(self.session.pending_receipt, "")
@@ -374,18 +371,18 @@ class SessionReceiptTests(unittest.IsolatedAsyncioTestCase):
         before = self.session.pending_receipt
         self.event("computer.command.results", results=[result(ids[0], "failed", code="late")])
         self.assertEqual(self.session.pending_receipt, before)
-        self.assertEqual(self.session.receipts.succeeded(self.session.unreported), (True,))
+        self.assertEqual(self.session.receipts.succeeded(self.session.unreported), (True, True))
         self.assertEqual(self.session.receipts.rejected["unknown"], 1)
         self.assertEqual(self.session.receipts.rejected["duplicate"], 1)
 
     async def test_a_takeover_leaves_the_commands_in_flight_and_visible(self):
-        updates = self.session.dispatch({"type": "click", "x": 1, "y": 2}, self.session.latest)
+        updates = self.dispatch("move1,2\nclick")
         self.event("computer.input.nack", nack="NACK user-input", held_modifiers=[])
         self.assertEqual(self.session.pending, set())
         self.assertEqual(self.session.receipts.in_flight(), [update["command_id"] for update in updates])
         self.assertIn("in flight", self.session.receipts.describe())
         self.assertIn("user took over", self.session.receipts.describe())
-        self.assertEqual(self.session.receipts.succeeded(self.session.unreported), (False,))
+        self.assertEqual(self.session.receipts.succeeded(self.session.unreported), (False, False))
 
     async def test_malformed_receipt_events_still_fail_the_session(self):
         self.event("computer.command.results", results=[{"status": "succeeded"}])
@@ -395,14 +392,14 @@ class SessionReceiptTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_an_unrecognised_status_still_releases_pending_and_interrupts(self):
         self.session.interruptible = True
-        updates = self.session.dispatch({"type": "click", "x": 1, "y": 2}, self.session.latest)
+        updates = self.dispatch("move1,2\nclick")
         ids = [update["command_id"] for update in updates]
         with patch.object(self.session, "interrupt") as interrupt:
             self.event("computer.command.results", results=[result(item, "cancelled") for item in ids])
         self.assertTrue(interrupt.called)
         self.assertEqual(self.session.pending, set())
         self.assertTrue(self.session.acked.is_set())
-        self.assertEqual(self.session.receipts.succeeded(self.session.unreported), (False,))
+        self.assertEqual(self.session.receipts.succeeded(self.session.unreported), (False, False))
 
     async def test_a_windows_session_reads_inspect_time_as_completion(self):
         for platform, meaning in (("macos", "started"), ("windows", "completed")):
@@ -410,11 +407,10 @@ class SessionReceiptTests(unittest.IsolatedAsyncioTestCase):
             self.addAsyncCleanup(session.close)
             session.channel = Mock(readyState="open")
             session.latest = screen("green", 1)
-            updates = session.dispatch({"type": "inspect"}, session.latest)
+            updates = session.dispatch(official_dsl.word("inspect"), session.latest)
             session.receive(json.dumps({"type": "computer.command.results", "held_modifiers": [],
                                         "results": [result(updates[0]["command_id"], timestamp=2.0)]}))
             self.assertEqual(session.receipts.entries[updates[0]["command_id"]].timestamp_is, meaning, platform)
-            self.assertIn(f"inspect ok, {meaning} at", session.receipts.describe())
 
     async def test_a_failed_inspect_receipt_cancels_the_wait_for_the_detail_frame(self):
         for status, extra in (("failed", {"code": "capture_failed"}), ("cancelled", {}), ("succeeded", {"timestamp": 1.0})):
@@ -422,7 +418,7 @@ class SessionReceiptTests(unittest.IsolatedAsyncioTestCase):
             self.addAsyncCleanup(session.close)
             session.channel = Mock(readyState="open")
             session.latest = screen("green", 1)
-            updates = session.dispatch({"type": "inspect"}, session.latest)
+            updates = session.dispatch(official_dsl.word("inspect"), session.latest)
             self.assertEqual(session.inspect_command_id, updates[0]["command_id"])
             with patch.object(session, "interrupt"):
                 session.receive(json.dumps({"type": "computer.command.results", "held_modifiers": [],
@@ -436,7 +432,7 @@ class SessionReceiptTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((frame.received, frame.stamp, frame.view_info, frame.captured), (5.0, 9, None, 4.5))
 
     async def test_pending_and_acked_keep_driving_the_wait(self):
-        updates = self.session.dispatch({"type": "click", "x": 1, "y": 2}, self.session.latest)
+        updates = self.dispatch("move1,2\nclick")
         ids = [update["command_id"] for update in updates]
         self.assertEqual(self.session.pending, set(ids))
         self.assertFalse(self.session.acked.is_set())

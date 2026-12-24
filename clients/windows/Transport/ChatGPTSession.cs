@@ -19,22 +19,24 @@ sealed class ChatGPTSession
 
     internal static async Task<ChatGPTSession> Read(string? executable, TimeProvider time, CancellationToken token)
     {
-        bool refreshing = wasRefused;
+        bool refused = wasRefused;
         try
         {
             using var helper = await CodexHelper.Start(executable, time, token).ConfigureAwait(false);
-            string phase = refreshing ? "refresh" : "read";
+            string phase = "start";
             string? known = null;
+            JsonNode? status = null;
             while (true)
             {
-                var reply = await helper.Request("getAuthStatus",
-                    new JsonObject { ["includeToken"] = true, ["refreshToken"] = phase == "refresh" }, token).ConfigureAwait(false);
-                var step = SettingsCore.ReadCredentials(phase, reply["result"], known, time.GetUtcNow());
+                var step = SettingsCore.ReadCredentials(phase, status, known, refused, time.GetUtcNow());
                 switch (step.Next)
                 {
                     case "use":
-                        if (refreshing) wasRefused = false;
+                        if (step.Answered) wasRefused = false;
                         return new ChatGPTSession(step.Token!, step.Account);
+                    case "read":
+                        phase = "read";
+                        break;
                     case "refresh":
                         (phase, known) = ("refresh", step.Account);
                         break;
@@ -44,6 +46,9 @@ sealed class ChatGPTSession
                         break;
                     default: throw new InvalidDataException($"Unknown credential step {step.Next}");
                 }
+                var reply = await helper.Request("getAuthStatus",
+                    new JsonObject { ["includeToken"] = true, ["refreshToken"] = phase == "refresh" }, token).ConfigureAwait(false);
+                status = reply["result"];
             }
         }
         catch (SettingsCore.Failure error)

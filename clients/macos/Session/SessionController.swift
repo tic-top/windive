@@ -498,7 +498,7 @@ final class SessionController {
                 var offer = SessionLink.Offer(credentials: credentials, voice: attempt.voice,
                                               reasoning: view.reasoning, ink: view.offerInk,
                                               resume: resume, resumeAfter: tasks.map { $0.offer(after:_:) },
-                                              kept: { tasks?.kept($0) ?? (self.history.resumable == nil ? [:] : $0) },
+                                              kept: { try tasks?.kept($0) ?? (self.history.resumable == nil ? [:] : $0) },
                                               screen: OfferScreen.current(multiDisplay: view.multiDisplay, scale: videoOptions.scale),
                                               guidance: view.settings.guidance)
                 if !attempt.replaying { offer.reserved = await reservation?.take(try reservationOffer(offer)) }
@@ -784,7 +784,8 @@ final class SessionController {
         let handback = state.reconnect?.outcome == .handback ? state.reconnect : nil
         let message = state.reconnect?.notice ?? end?.message
         if message == nil { runner.completeAnnotationsIfReady() }
-        if state.ending?.keepsPending == true { ledger?.keepsPending = true }
+        if state.ending?.keepsPending == true, ledger?.isTemporary == false { ledger?.keepsPending = true }
+        if state.ending?.keepsPending == true, let ledger, ledger.isTemporary { restoreQueued(ledger) }
         finish(message, cause: end?.cause ?? .peerFailure, failure: end?.failure, reason: end?.reason,
                serverFailure: end?.serverFailure, sent: handback?.typedText, sentID: handback?.submissionID,
                origin: end?.origin(reconnectNotice: state.reconnect?.notice), voice: end?.voice == true)

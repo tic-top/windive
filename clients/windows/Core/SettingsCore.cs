@@ -24,7 +24,7 @@ static class SettingsCore
 
     internal sealed record Write(string? Key, JsonNode? Value, bool Remove);
 
-    internal sealed record Credentials(string Next, string? Token, string? Account);
+    internal sealed record Credentials(string Next, string? Token, string? Account, bool Answered);
 
     internal sealed record Account(string State, string Label, string? Action, string? ActionTitle);
 
@@ -93,13 +93,15 @@ static class SettingsCore
     public static string ShortcutFailure(string label, int status) =>
         Call("shortcutFailure", new JsonObject { ["platform"] = "windows", ["label"] = label, ["status"] = status })!.GetValue<string>();
 
-    public static Credentials ReadCredentials(string phase, JsonNode? status, string? account, DateTimeOffset now)
+    public static Credentials ReadCredentials(string phase, JsonNode? status, string? account, bool refused, DateTimeOffset now)
     {
         var reply = Call("credentials", new JsonObject
         {
-            ["phase"] = phase, ["status"] = status?.DeepClone(), ["account"] = account, ["now"] = now.ToUnixTimeMilliseconds() / 1000.0
+            ["phase"] = phase, ["status"] = status?.DeepClone(), ["account"] = account, ["refused"] = refused,
+            ["now"] = now.ToUnixTimeMilliseconds() / 1000.0
         })!;
-        return new(reply["next"]!.GetValue<string>(), reply["token"]?.GetValue<string>(), reply["account"]?.GetValue<string>());
+        return new(reply["next"]!.GetValue<string>(), reply["token"]?.GetValue<string>(), reply["account"]?.GetValue<string>(),
+            reply["answered"]?.GetValue<bool>() ?? false);
     }
 
     public static Account AccountState(string? outcome)

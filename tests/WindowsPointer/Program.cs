@@ -28,7 +28,7 @@ var drag = Json(new { type = "computer.drag", button = "right" });
 var click = Json(new { type = "computer.click" });
 var release = Json(new { type = "computer.release" });
 var relative = Json(new { type = "computer.move", x = new { relative = -1 }, y = new { relative = 0 } });
-var last = new Point(-1, 1279);
+var last = new Point(-2, 1278);
 
 void Run(RealtimePointer pointer, JsonElement command)
 {
@@ -39,7 +39,7 @@ void Run(RealtimePointer pointer, JsonElement command)
 }
 
 Check(display.Global(Point.Empty) == selected.Location);
-Check(display.Global(new Point(2559, 1599)) == last);
+Check(display.Global(new Point(2558, 1598)) == last);
 Throws<InvalidDataException>(() => display.Global(new Point(2560, 0)));
 Throws<InvalidDataException>(() => display.Normalize(new Point(-2561, 0)));
 Throws<ArgumentOutOfRangeException>(() => new PointerDisplay(selected, new Rectangle(0, 0, 1920, 1080)));
@@ -70,13 +70,13 @@ using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.V
     Check(host.Events.SequenceEqual(["keypress"]));
     host.Events.Clear();
     Run(pointer, first);
-    Check(!pointer.RequiresAbsoluteMove && pointer.ModelPosition == new Point(2559, 1599));
+    Check(!pointer.RequiresAbsoluteMove && pointer.ModelPosition == new Point(2558, 1598));
     Check(pointer.IsAtTarget(new Point(1599, 999), frame) && !pointer.IsAtTarget(Point.Empty, frame));
     Check(host.HandoverMoves.SequenceEqual([false]));
     // Like macOS, a move moves the system pointer (so the app under it sees hover) and the
     // user's position shows as the user arrow until the pointer goes back.
     Check(pointer.ExpectedPosition == last && host.Position == last && host.Model == last && host.User == home);
-    Check(host.Events.SequenceEqual(["move -1,1279"]));
+    Check(host.Events.SequenceEqual(["move -2,1278"]));
     Run(pointer, Json(new { type = "computer.angle", degrees = -45.5 }));
     Check(host.Degrees == -45.5 && host.Position == last);
     host.Events.Clear();
@@ -91,7 +91,7 @@ using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.V
     host.Events.Clear();
     Run(pointer, Json(new { type = "computer.scroll", dx = 0, dy = 5 }));
     pointer.ReturnWhenIdle();
-    Check(host.Events.SequenceEqual(["move -1,1279", "scroll", "move 700,120"]));
+    Check(host.Events.SequenceEqual(["move -2,1278", "scroll", "move 700,120"]));
     Check(host.HandoverMoves.TakeLast(2).SequenceEqual([true, true]));
     host.Events.Clear();
     Run(pointer, Json(new { type = "computer.hold", key = "shift" }));
@@ -99,14 +99,14 @@ using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.V
     Check(host.Dragging && host.User == home && host.Position == last);
     pointer.ReturnWhenIdle();
     Run(pointer, relative);
-    Check(pointer.ModelPosition == new Point(2557, 1599) && host.Position == new Point(-3, 1279));
+    Check(pointer.ModelPosition == new Point(2557, 1598) && host.Position == new Point(-3, 1278));
     Check(host.User == home && host.Model == host.Position && pointer.ExpectedPosition == host.Position);
     Run(pointer, release);
     Run(pointer, release);
-    Check(host.User == home && host.Position == new Point(-3, 1279));
+    Check(host.User == home && host.Position == new Point(-3, 1278));
     pointer.ReturnWhenIdle();
-    Check(host.Events.SequenceEqual(["hold", "move -1,1279", "drag", "move -3,1279", "up", "keyUp", "move 700,120"]));
-    Check(!pointer.Dragging && host.User is null && host.Position == home && host.Model == new Point(-3, 1279));
+    Check(host.Events.SequenceEqual(["hold", "move -2,1278", "drag", "move -3,1278", "up", "keyUp", "move 700,120"]));
+    Check(!pointer.Dragging && host.User is null && host.Position == home && host.Model == new Point(-3, 1278));
     Run(pointer, first);
     host.Position = new Point(40, 40);
     pointer.ReturnWhenIdle();
@@ -127,7 +127,7 @@ using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.V
     var queuedDrag = pointer.Translate(drag, frame);
     Run(pointer, drag);
     pointer.TakeOver();
-    Check(host.Events.SequenceEqual(["click", "move -1,1279", "drag", "up", "move -2560,-320"]));
+    Check(host.Events.SequenceEqual(["click", "move -2,1278", "drag", "up", "move -2560,-320"]));
     Check(host.Model is null && host.User is null && !host.Dragging);
     Throws<InvalidDataException>(() => Run(pointer, click));
     Throws<InvalidDataException>(() => Run(pointer, relative));
@@ -135,7 +135,7 @@ using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.V
     Run(pointer, Json(new { type = "computer.press", key = "tab" }));
     Run(pointer, first);
     Throws<OperationCanceledException>(() => pointer.Apply(queuedDrag));
-    Check(host.Model == last && host.Events[^2] == "keypress" && host.Events[^1] == "move -1,1279");
+    Check(host.Model == last && host.Events[^2] == "keypress" && host.Events[^1] == "move -2,1278");
     pointer.Dispose();
     Throws<ObjectDisposedException>(() => Run(pointer, click));
     Throws<ObjectDisposedException>(() => pointer.Apply(Json(new { type = "move", x = 2, y = 3 })));
@@ -151,7 +151,7 @@ foreach (bool takeover in new[] { false, true })
     if (takeover) pointer.TakeOver();
     else Throws<OperationCanceledException>(() => Run(pointer, relative));
     Check(host.Position == new Point(480, 280) && !pointer.Dragging && host.Model is null);
-    Check(host.Events.SequenceEqual(["move -1,1279", "drag", "up"]));
+    Check(host.Events.SequenceEqual(["move -2,1278", "drag", "up"]));
 }
 
 host = new FakeHost(home);
@@ -166,7 +166,7 @@ using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.V
     Check(host.Position == last && host.Dragging);
     pointer.Dispose();
     Check(host.Position == home && !host.Dragging);
-    Check(host.Events.SequenceEqual(["move -1,1279", "drag", "up", "move 700,120"]));
+    Check(host.Events.SequenceEqual(["move -2,1278", "drag", "up", "move 700,120"]));
 }
 
 host = new FakeHost(home);
@@ -199,7 +199,7 @@ using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.V
     host.Events.Clear();
     Run(pointer, relative);
     Throws<OperationCanceledException>(() => pointer.ApplyAsync(stale, default).GetAwaiter().GetResult());
-    Check(host.Events.SequenceEqual(["move -3,1279"]));
+    Check(host.Events.SequenceEqual(["move -3,1278"]));
 }
 
 host = new FakeHost(home);
@@ -221,7 +221,7 @@ foreach (var letGo in new Action<RealtimePointer>[] { pointer => pointer.TakeOve
     Check(host.Position == new Point(-310, 905) && host.MovedDuringMove is null && takeovers == 0 && host.User is null && host.Model is null);
     pointer.FollowPosition();
     Run(pointer, first);
-    Check(host.Position == new Point(-1, 1279));
+    Check(host.Position == new Point(-2, 1278));
 }
 host = new FakeHost(home);
 using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() })
@@ -241,7 +241,7 @@ using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.V
     Check(host.Position == new Point(17, 19) && host.User is null);
     Throws<OperationCanceledException>(() => Run(pointer, click));
     Check(host.Position == new Point(17, 19) && pointer.ExpectedPosition == host.Position);
-    Check(host.Events.SequenceEqual(["move -1,1279", "click"]) && host.Model is null);
+    Check(host.Events.SequenceEqual(["move -2,1278", "click"]) && host.Model is null);
 }
 
 host = new FakeHost(home);
@@ -250,12 +250,12 @@ using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.V
     Run(pointer, first);
     Throws<InvalidDataException>(() => Run(pointer, Json(new { type = "computer.angle", degrees = 361 })));
     // A refused command keeps the pointer located (like macOS reset()); relative moves continue.
-    Check(host.Events.SequenceEqual(["move -1,1279", "move 700,120"]) && host.Model == last && !pointer.RequiresAbsoluteMove);
+    Check(host.Events.SequenceEqual(["move -2,1278", "move 700,120"]) && host.Model == last && !pointer.RequiresAbsoluteMove);
     host.Events.Clear();
     Run(pointer, first);
     Run(pointer, drag);
     pointer.Dispose();
-    Check(host.Events.SequenceEqual(["move -1,1279", "drag", "up", "move 700,120"]));
+    Check(host.Events.SequenceEqual(["move -2,1278", "drag", "up", "move 700,120"]));
     Check(host.User is null && host.Model is null);
 }
 
@@ -307,6 +307,7 @@ tracedWheel.Deltas(0, -120);
 clientTrace.Note("handback", new { outcome = "moved", reason = (string?)null, position = new[] { 1, 2 } });
 clientTrace.Control("out", """{"type":"computer.command.results"}""");
 clientTrace.Control("in", """{"type":"memory.update","update":{"upsert_tasks":[{"title":"synthetic trace title"}]}}""");
+clientTrace.Control("out", """{"type":"memory.updated","event_id":"secret-event","update_id":"secret-update","outcome":"rejected","revision":7,"reason":"revision_conflict"}""");
 // Read while the writer is still open, as the summary or an editor would during a session (Windows shares it).
 string traceText;
 using (var reader = new StreamReader(new FileStream(Path.Combine(traceDirectory, "events.jsonl"), FileMode.Open, FileAccess.Read,
@@ -314,7 +315,12 @@ using (var reader = new StreamReader(new FileStream(Path.Combine(traceDirectory,
     traceText = reader.ReadToEnd();
 var traceLines = traceText.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JsonDocument.Parse(line).RootElement).ToArray();
 Check(!traceText.Contains("synthetic trace title") && traceLines[4].GetProperty("event").GetProperty("type").GetString() == "memory.update");
-Check(traceLines.Length == 5 && traceLines[0].GetProperty("kind").GetString() == "meta" &&
+var tracedReceipt = traceLines[5].GetProperty("event");
+Check(!traceText.Contains("secret-event") && !traceText.Contains("secret-update") &&
+      tracedReceipt.GetProperty("type").GetString() == "memory.updated" && tracedReceipt.GetProperty("outcome").GetString() == "rejected" &&
+      tracedReceipt.GetProperty("revision").GetInt32() == 7 && tracedReceipt.GetProperty("reason").GetString() == "revision_conflict" &&
+      tracedReceipt.EnumerateObject().Count() == 4);
+Check(traceLines.Length == 6 && traceLines[0].GetProperty("kind").GetString() == "meta" &&
       traceLines[0].GetProperty("client").GetString() == "openskydive-windows");
 Check(traceLines[1].GetProperty("what").GetString() == "wheel" && traceLines[1].GetProperty("delta").GetInt64() == -144 &&
       traceLines[1].GetProperty("kind").GetString() == "note" && traceLines[1].GetProperty("t").GetDouble() >= 0);
@@ -339,22 +345,20 @@ var motionHost = new FakeHost(home) { PointsPerPixel = 0.5 };
 using (var pointer = new RealtimePointer(display, motionHost) { CursorSpeed = 1, Clock = Motion.Clock.Virtual() })
 {
     await pointer.ApplyAsync(pointer.Translate(first, frame), default);
-    Check(motionHost.Presented.Count == 1 && pointer.ModelPosition == new Point(2559, 1599));
+    Check(motionHost.Presented.Count == 1 && pointer.ModelPosition == new Point(2558, 1598));
     var (path, error) = await Travel(pointer, motionHost, to);
-    // 849.5 / 1600 of 2560 pixels = 1359; 1200 pixels at 0.5 points each.
-    Check(error is null && path.Count == 15 && path[^1] == display.Global(new Point(1359, 1599)));
+    Check(error is null && path.Count == 15 && path[^1] == display.Global(new Point(1358, 1598)));
     // The system pointer follows every step, as while dragging (hover, like macOS).
-    Check(pointer.ModelPosition == new Point(1359, 1599) && motionHost.Events.Count == 16);
+    Check(pointer.ModelPosition == new Point(1358, 1598) && motionHost.Events.Count == 16);
     Check(motionHost.Events.Skip(1).Zip(path).All(pair => pair.First == $"move {pair.Second!.Value.X},{pair.Second!.Value.Y}"));
     Check(path.Zip(path.Skip(1)).All(pair => pair.First!.Value.X > pair.Second!.Value.X) && path.All(point => point!.Value.Y == last.Y));
-    // Front-loaded easing: past half way (pixel 1959) by the fourth step, not by the third.
-    Check(path[3]!.Value.X < display.Global(new Point(1959, 0)).X && path[2]!.Value.X > display.Global(new Point(1959, 0)).X);
+    Check(path[3]!.Value.X < display.Global(new Point(1958, 0)).X && path[2]!.Value.X > display.Global(new Point(1958, 0)).X);
 
     // While dragging the system pointer follows every step.
     pointer.Apply(pointer.Translate(drag, frame));
     motionHost.Events.Clear();
     (path, error) = await Travel(pointer, motionHost, back);
-    Check(error is null && path.Count == 15 && motionHost.Events.Count == 15 && motionHost.Events[^1] == "move -1,1279");
+    Check(error is null && path.Count == 15 && motionHost.Events.Count == 15 && motionHost.Events[^1] == "move -2,1278");
     Check(motionHost.Events.Zip(path).All(pair => pair.First == $"move {pair.Second!.Value.X},{pair.Second!.Value.Y}"));
     pointer.Apply(pointer.Translate(release, frame));
     Check(motionHost.Events.Contains("up"));
@@ -401,7 +405,7 @@ using (var pointer = new RealtimePointer(display, takeoverHost) { CursorSpeed = 
     await pointer.ApplyAsync(pointer.Translate(first, frame), default);
     // Deliberate with 3 ms late wakeups: fewer steps than 29, same landing.
     (path, error) = await Travel(pointer, takeoverHost, to);
-    Check(error is null && path.Count is > 1 and < 29 && path[^1] == display.Global(new Point(1359, 1599)));
+    Check(error is null && path.Count is > 1 and < 29 && path[^1] == display.Global(new Point(1358, 1598)));
 }
 foreach (var focus in new[] { KeyboardProtection.Focus.Password, KeyboardProtection.Focus.Unavailable })
 {
@@ -414,7 +418,7 @@ foreach (var focus in new[] { KeyboardProtection.Focus.Password, KeyboardProtect
     Check(host.Events.Count == 0 && host.FocusReads == 4);
     Run(pointer, first);
     Run(pointer, click);
-    Check(host.Events.SequenceEqual(["move -1,1279", "click"]) && host.FocusReads == 4);
+    Check(host.Events.SequenceEqual(["move -2,1278", "click"]) && host.FocusReads == 4);
 }
 host = new FakeHost(home);
 using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() })
@@ -701,7 +705,7 @@ using (var application = new ApplicationCore())
     Check(pointer.RequiresAbsoluteMove && userHost.Position == new Point(5, 5) && userHost.Model is null);
     await Ready("after", first);
     Check(receipts.Count == 3 && receipts[2].GetProperty("status").GetString() == "succeeded" &&
-          userHost.Position == display.Global(new Point(2559, 1599)));
+          userHost.Position == display.Global(new Point(2558, 1598)));
     userHost.MovedDuringMove = new Point(6, 6);
     await Ready("raced", to);
     Check(!runner.Stopped && physical.Count == 2 && receipts.Count == 4 &&
@@ -751,7 +755,7 @@ using (var pointer = new RealtimePointer(display, fastHost) { CursorSpeed = 2, C
 {
     await pointer.ApplyAsync(pointer.Translate(first, frame), default);
     var (path, error) = await Travel(pointer, fastHost, to);
-    Check(error is null && path.Count == 1 && path[0] == display.Global(new Point(1359, 1599)));
+    Check(error is null && path.Count == 1 && path[0] == display.Global(new Point(1358, 1598)));
 }
 Check(Motion.Preset(null) == 1 && Motion.Preset("deliberate") == 0 && Motion.Preset("fast") == 2 && Motion.Preset("x") == 1);
 // The shared fixtures (core/tests/fixtures/motion/motion.json) through System.Text.Json and the C ABI, bit for bit.
@@ -785,8 +789,8 @@ Console.WriteLine($"PASS cursor styles: {ReplayEffectFixtures()} effect frames; 
     await pointer.ApplyAsync(pointer.Translate(first, frame), default);
     Check(travelHost.Travels.Count == 0);
     await Travel(pointer, travelHost, to);
-    Check(travelHost.Travels is [var travel] && travel.From == display.Global(new Point(2559, 1599)) &&
-        travel.Target == display.Global(new Point(1359, 1599)) && Math.Abs(travel.Seconds - 0.115384616) < 1e-9);
+    Check(travelHost.Travels is [var travel] && travel.From == display.Global(new Point(2558, 1598)) &&
+        travel.Target == display.Global(new Point(1358, 1598)) && Math.Abs(travel.Seconds - 0.115384616) < 1e-9);
     pointer.Apply(pointer.Translate(drag, frame));
     await Travel(pointer, travelHost, back);
     Check(travelHost.Travels.Count == 1);

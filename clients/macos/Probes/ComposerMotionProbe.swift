@@ -9,6 +9,7 @@ enum ComposerMotionProbe {
         @Published var submission = Submission()
         let reduceMotion: Bool
         var progress = [Double]()
+        var dates = [Date]()
         var stages = [SubmitStage]()
         var elapsed: [Double] { stages.map(\.elapsed) }
 
@@ -22,6 +23,7 @@ enum ComposerMotionProbe {
 
         var body: some View {
             let _ = stage.progress.append(progress)
+            let _ = stage.dates.append(.now)
             let _ = stage.stages.append(submit)
             Color.clear
         }
@@ -71,9 +73,10 @@ enum ComposerMotionProbe {
 
     private static func wait(_ seconds: Double) async throws { try await Task.sleep(for: .seconds(seconds)) }
 
-    private static func reach(_ state: () -> Bool) async throws {
+    private static func reach(line: Int = #line, _ state: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(10)
         while !state(), ContinuousClock.now < deadline { try await wait(0.005) }
+        try check(state(), "the state awaited at line \(line) never came")
     }
 
     private static func checkRest(_ stage: Stage, progress: Double) async throws {
@@ -93,11 +96,38 @@ enum ComposerMotionProbe {
         return ink
     }
 
+    @MainActor
+    private final class ManualClock {
+        private(set) var now = ProcessInfo.processInfo.systemUptime
+        private var sleepers = [(until: Double, resume: CheckedContinuation<Void, Never>)]()
+        private var registered = 0
+        private var woken = 0
+
+        func sleep(_ seconds: Double) async {
+            registered += 1
+            await withCheckedContinuation { sleepers.append((now + seconds, $0)) }
+            woken += 1
+        }
+
+        func advance(_ seconds: Double, sleeping: Int) async throws {
+            try await ComposerMotionProbe.reach { registered >= sleeping }
+            now += seconds
+            let due = sleepers.filter { $0.until <= now }
+            sleepers.removeAll { $0.until <= now }
+            for sleeper in due.sorted(by: { $0.until < $1.until }) { sleeper.resume.resume() }
+            let expected = woken + due.count
+            try await ComposerMotionProbe.reach { woken >= expected }
+        }
+    }
+
     private static func checkSubmission() async throws {
         let ink = try syntheticInk(), window = SubmitMotion.inkDuration(of: .droplet)
+        let clock = ManualClock()
         var captures = 0
         func opened() -> ViewState {
             let view = ViewState()
+            view.bar.clock = { clock.now }
+            view.pause = { await clock.sleep($0) }
             view.task = "Open the calendar"
             view.submittedInk = { [unowned view] in
                 captures += 1
@@ -115,12 +145,12 @@ enum ComposerMotionProbe {
                   "the blossom is painted before the droplet starts")
         try check(view.task.isEmpty, "the sent text stays in the input")
         view.task = "Then close it"
-        try await wait(window / 2)
+        try await clock.advance(window / 2, sleeping: 1)
         try check(view.bar.nextAnimation == .blossom, "a second submission drops again")
         view.acceptSubmission(view.takePrompt(view.bar.nextAnimation, reduceMotion: false))
-        try await wait(window * 0.7)
+        try await clock.advance(window * 0.7, sleeping: 2)
         try check(captures == 2 && view.submission.ink != nil && !view.submission.drops, "the first submission took the ink of the second")
-        try await wait(window)
+        try await clock.advance(window, sleeping: 2)
         try check(view.submission.ink == nil, "the text outlives its animation")
 
         let calm = opened()
@@ -144,15 +174,20 @@ enum ComposerMotionProbe {
         let stage = Stage(reduceMotion: false)
         let window = open(stage)
         defer { window.close() }
-        try await wait(0.2)
+        try await reach { !stage.progress.isEmpty }
         try await checkRest(stage, progress: 0)
 
         stage.submission.start(.droplet, ink: try syntheticInk())
         let running = 0.25..<SubmitMotion.longest
         try await reach { running.contains(stage.elapsed.last ?? 0) }
         let first = stage.elapsed.last ?? 0
-        try check(running.contains(first), "submit did not start, \(first)")
-        try check(stage.stages.contains { $0.droplet?.attached == true }, "the droplet never left the header")
+        try check(running.contains(first), "no frame of the submit was drawn in flight, the last one is at \(first)")
+        let flight = stage.stages.filter { $0.elapsed < SubmitMotion.longest }
+        try check(!flight.isEmpty && flight.allSatisfy { frame in
+            guard let drawn = frame.droplet else { return false }
+            let expected = SubmitMotion.droplet(elapsed: frame.elapsed)
+            return drawn.attached == expected.attached && drawn.visible == expected.visible && drawn.top == expected.top
+        }, "a frame of the flight did not draw the droplet the core places at its time")
         let bounced = stage.stages.count
         let restarted = ContinuousClock.now
         stage.submission.start(.blossom, ink: nil)
@@ -165,20 +200,24 @@ enum ComposerMotionProbe {
 
         let still = stage.stages.count
         stage.submission.start(.droplet, ink: nil)
-        try await wait(1.5)
+        try await reach { stage.stages.count > still && stage.elapsed.last == SubmitMotion.longest }
         let plain = stage.stages.dropFirst(still)
         try check(plain.contains { !$0.motion.settled } && plain.allSatisfy { $0.droplet == nil }, "a droplet fell without any ink")
         try await checkRest(stage, progress: 0)
 
         stage.compact = true
-        try await wait(0.12)
+        try await reach { (stage.progress.last ?? 0) > 0.05 }
         let turn = stage.progress.count
         let turned = stage.progress.last ?? 0
         try check(turned > 0 && turned < 1, "fold did not start, \(turned)")
+        let moved = zip(zip(stage.progress, stage.progress.dropFirst()), zip(stage.dates, stage.dates.dropFirst()))
+            .map { abs($0.1 - $0.0) / max($1.1.timeIntervalSince($1.0), 0.001) }
         stage.compact = false
-        try await wait(1.5)
+        try await reach { stage.progress.count > turn }
         let next = stage.progress.dropFirst(turn).first ?? .infinity
-        try check(abs(next - turned) < 0.25, "fold jumped from \(turned) to \(next)")
+        let gap = stage.dates[turn].timeIntervalSince(stage.dates[turn - 1])
+        try check(abs(next - turned) < max(0.25, 2 * (moved.max() ?? 0) * gap), "fold jumped from \(turned) to \(next)")
+        try await reach { stage.progress.last == 0 && stage.elapsed.last == SubmitMotion.longest }
         try await checkRest(stage, progress: 0)
     }
 
@@ -186,10 +225,10 @@ enum ComposerMotionProbe {
         let stage = Stage(reduceMotion: true)
         let window = open(stage)
         defer { window.close() }
-        try await wait(0.1)
+        try await reach { !stage.progress.isEmpty }
         stage.compact = true
         stage.submission.start(.droplet, ink: nil)
-        try await wait(0.3)
+        try await reach { stage.progress.last == 1 }
         try check(stage.progress.allSatisfy { $0 == 0 || $0 == 1 } &&
                   stage.elapsed.allSatisfy { $0 == SubmitMotion.longest }, "moved under reduced motion")
         try await checkRest(stage, progress: 1)
@@ -199,6 +238,7 @@ enum ComposerMotionProbe {
         @Published var active = false
         @Published var level = 0.0
         let reduceMotion: Bool
+        var shown = false
         var angles = [Double]()
         var dates = [Date]()
         var looks = [BlossomLife.Look]()
@@ -221,6 +261,7 @@ enum ComposerMotionProbe {
                 Text("Working").modifier(TitleShimmer(active: pill.active && visible && !pill.reduceMotion))
             }
             .background { WindowVisibility(visible: $visible) }
+            .onChange(of: visible) { _, visible in pill.shown = visible }
         }
     }
 
@@ -255,69 +296,56 @@ enum ComposerMotionProbe {
         var description: String { "\(perSecond) (\(frames) frames drawn)" }
     }
 
-    private static func cadence(_ pill: Pill, during seconds: Double) async throws -> Cadence {
+    private static func cadence(_ pill: Pill, frames wanted: Int = 8) async throws -> Cadence {
         let before = pill.dates.count
-        try await wait(seconds)
+        let deadline = ContinuousClock.now + .seconds(10)
+        while pill.dates.count < before + wanted, ContinuousClock.now < deadline { try await wait(0.005) }
+        try check(pill.dates.count >= before + wanted, "the orb drew \(pill.dates.count - before) of \(wanted) frames in 10 s, shown \(pill.shown)")
         let dates = pill.dates[before...]
         let gaps = zip(dates, dates.dropFirst()).map { $1.timeIntervalSince($0) }.filter { $0 > 0.001 }
         return Cadence(frames: dates.count, interval: gaps.min() ?? 0)
     }
 
-    private static func rate(_ pill: Pill) async throws -> Cadence { try await cadence(pill, during: 2) }
+    private static func rate(_ pill: Pill) async throws -> Cadence { try await cadence(pill) }
 
     private static func breathes(_ rate: Cadence) -> Bool { rate.repeats && rate.perSecond > 10 && rate.perSecond <= 20 }
 
     private static func waitForIdle(_ pill: Pill) async throws {
         let deadline = Date().addingTimeInterval(3)
-        while try await cadence(pill, during: 0.5).perSecond > 20, Date() < deadline {}
-    }
-
-    private final class Focus: ObservableObject {
-        @Published var focused = true
-        @Published var travels = false
+        while try await cadence(pill, frames: 4).perSecond > 20, Date() < deadline {}
     }
 
     private struct FocusHost: View {
-        @ObservedObject var focus: Focus
+        let focus: ReturningFocus
 
         var body: some View {
-            Color.clear.modifier(ReturningFocus(focused: focus.focused, compact: false, travels: $focus.travels))
+            Color.clear.background { ReturningFocus.Watch(focus: focus) }
         }
     }
 
     private static func checkReturningFocus() async throws {
-        let focus = Focus()
+        let focus = ReturningFocus()
         let window = open(FocusHost(focus: focus))
         defer { window.close() }
-        try await wait(0.3)
-        focus.focused = false
-        try await wait(0.2)
+        try await reach { focus.shown }
+        func lose(compact: Bool = false) {
+            focus.focusChanged(true, compact: compact)
+            focus.focusChanged(false, compact: compact)
+        }
+        lose()
         try check(focus.travels, "a focus that returns to the open bar has no halo motion")
-        focus.focused = true
-        try await wait(0.2)
+        lose(compact: true)
+        try check(!focus.travels, "a focus lost by a compact bar has halo motion")
+        lose()
         window.orderOut(nil)
-        focus.focused = false
-        try await wait(0.3)
+        try check(!focus.travels, "hiding the bar keeps the halo motion")
+        lose()
         window.orderFrontRegardless()
-        focus.focused = true
-        try await wait(0.3)
-        try check(!focus.travels, "the halo travels when a hidden bar opens")
-        window.orderOut(nil)
-        try await wait(0.3)
-        focus.focused = false
-        try await wait(0.2)
-        window.orderFrontRegardless()
-        focus.focused = true
-        try await wait(0.3)
         try check(!focus.travels, "the halo travels when a bar that lost its focus while hidden opens")
-        focus.focused = false
-        try await wait(0.2)
+        lose()
         try check(focus.travels, "a focus lost after the bar opened again has no halo motion")
         window.orderOut(nil)
-        try await wait(0.3)
         window.orderFrontRegardless()
-        focus.focused = true
-        try await wait(0.3)
         try check(!focus.travels, "the halo travels when a bar hidden without focus opens")
         print("PASS returning focus: the halo travels only for a focus that comes back to an open bar")
     }
@@ -330,19 +358,27 @@ enum ComposerMotionProbe {
         let idle = try await rate(pill)
         try check(breathes(idle) && pill.angles.allSatisfy { $0 == 0 }, "an idle orb draws \(idle) a second")
 
+        let began = pill.angles.count
         pill.active = true
-        let turning = try await cadence(pill, during: 2)
+        let turning = try await cadence(pill, frames: 12)
         let turned = pill.angles.last ?? 0
-        try check(turning.repeats && (20...60).contains(turning.perSecond) && turned > 0.15 && turned < 0.3,
-                  "the orb turned at \(turning) a second to \(turned)")
+        let speed = ComposerMotion.orbTurn(from: 0, turning: true, elapsed: 1).angle
+        let angles = Array(pill.angles[began...]), dates = Array(pill.dates[began...])
+        var slopes = [Double]()
+        for index in angles.indices.dropFirst() where angles[index - 1] > 0 && dates[index] > dates[index - 1] {
+            slopes.append((angles[index] - angles[index - 1]) / dates[index].timeIntervalSince(dates[index - 1]))
+        }
+        try check(turning.repeats && (20...60).contains(turning.perSecond) && turned > 0 && !slopes.isEmpty && slopes.allSatisfy { abs($0 - speed) < 1e-6 },
+                  "the orb turned at \(turning) a second to \(turned), by \(slopes.min() ?? .nan) to \(slopes.max() ?? .nan) rad/s, not \(speed)")
         pill.active = false
         try await wait(0.8)
         try await waitForIdle(pill)
         let settled = try await rate(pill)
-        try check(pill.angles.last == 0 && breathes(settled), "the orb rests at \(pill.angles.last ?? .nan) and draws \(settled) a second")
+        try check(pill.angles.last == 0 && breathes(settled), "the orb rests at \(pill.angles.last ?? .nan) and draws \(settled) a second, shown \(pill.shown), occlusion \(window.occlusionState.rawValue)")
 
         pill.level = 0.5
-        let spoken = try await cadence(pill, during: 0.6)
+        try await reach { pill.looks.last?.level == 0.5 }
+        let spoken = try await cadence(pill)
         try check(spoken.repeats && spoken.perSecond > 25, "a voice drew \(spoken) a second")
         pill.level = 0
         try await wait(0.8)
@@ -352,29 +388,36 @@ enum ComposerMotionProbe {
 
         pill.active = true
         try await wait(0.3)
-        let fresh = Double(BlossomLife.still(working: true, level: 0).swirl.0)
-        func light() -> Double { Double(pill.looks.last?.swirl.0 ?? .nan) }
+        func lights(_ look: BlossomLife.Look?) -> [Double] {
+            guard let swirl = look?.swirl else { return [] }
+            return [swirl.0, swirl.1, swirl.2, swirl.3].map(Double.init)
+        }
+        func apart(_ a: [Double], _ b: [Double]) -> Double { zip(a, b).map { abs($0 - $1) }.max() ?? .nan }
+        let fresh = lights(BlossomLife.still(working: true, level: 0))
+        func light() -> [Double] { lights(pill.looks.last) }
         let deadline = Date().addingTimeInterval(10)
-        while abs(light() - fresh) < 0.25, Date() < deadline { try await wait(0.05) }
+        while !(apart(light(), fresh) >= 0.25), Date() < deadline { try await wait(0.05) }
         let lit = light()
         window.orderOut(nil)
+        try await reach { !pill.shown }
         try await waitForStill(pill)
         let hidden = try await frames(pill, during: 1)
         try check(hidden == 0, "a hidden orb drew \(hidden) frames in a second")
         let drawn = pill.looks.count
         window.orderFrontRegardless()
-        while pill.looks.count < drawn + 4, Date() < deadline { try await wait(0.01) }
+        try await reach { pill.shown }
+        while pill.looks.count < drawn + 1, Date() < deadline { try await wait(0.01) }
         let resumed = light()
-        try check(abs(lit - fresh) >= 0.25 && abs(resumed - lit) < 0.2, "the light went from \(lit) to \(resumed) while hidden, a new one starts at \(fresh)")
-        try await wait(0.3)
-        let shown = try await cadence(pill, during: 1)
+        try check(apart(lit, fresh) >= 0.25 && apart(resumed, lit) < 0.2, "the light went from \(lit) to \(resumed) while hidden, a new one starts at \(fresh)")
+        let shown = try await cadence(pill)
         try check(shown.repeats && shown.perSecond > 10, "the orb did not turn again once shown: \(shown) a second")
         window.orderOut(nil)
-        try await wait(0.3)
+        try await reach { !pill.shown }
         pill.active = false
-        try await wait(0.2)
+        let hiddenCount = pill.looks.count
+        try await reach { pill.looks.count > hiddenCount }
         window.orderFrontRegardless()
-        try await wait(0.8)
+        try await reach { pill.shown }
         try await waitForIdle(pill)
         let returned = try await rate(pill)
         try check(pill.angles.last == 0 && breathes(returned), "work ended while hidden, yet the orb shows \(pill.angles.last ?? .nan) and draws \(returned) a second")
@@ -382,16 +425,22 @@ enum ComposerMotionProbe {
         let still = Pill(reduceMotion: true)
         let calm = open(PillHost(pill: still))
         defer { calm.close() }
+        try await reach { still.shown }
+        func face() -> Float? { still.looks.last?.material.face.0 }
+        func shows(_ state: BlossomLife.Look) async throws {
+            try await reach { face() == state.material.face.0 && still.looks.last?.level == state.level }
+        }
+        try await shows(BlossomLife.still(working: false, level: 0))
         still.active = true
-        try await wait(0.2)
+        try await shows(BlossomLife.still(working: true, level: 0))
         let reduced = try await frames(still, during: 0.5)
         try check(reduced == 0 && still.angles.allSatisfy { $0 == 0 }, "moved under reduced motion")
-        let working = still.looks.last?.material.face.0
+        let working = face()
         still.active = false
-        try await wait(0.2)
-        let quiet = still.looks.last?.material.face.0
+        try await shows(BlossomLife.still(working: false, level: 0))
+        let quiet = face()
         still.level = 0.5
-        try await wait(0.2)
+        try await shows(BlossomLife.still(working: false, level: 0.5))
         let voiced = still.looks.last
         try check(working != quiet && voiced?.material.face.0 != quiet && voiced?.level == 0.5 && voiced?.scale == 1,
                   "reduced motion shows \(working ?? .nan) at work, \(quiet ?? .nan) at rest and \(voiced?.material.face.0 ?? .nan) with a voice")

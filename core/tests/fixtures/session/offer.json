@@ -741,7 +741,78 @@
     }
    },
    "response": {
-    "error": "invalidCheckpoint"
+    "ok": {
+     "session": {
+      "computer": {
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       },
+       "inspect": true,
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "platform": "macos",
+       "previews": [
+        "label_text"
+       ],
+       "reasoning_effort": "medium",
+       "timing": {
+        "client_action_freshness": true,
+        "client_monotonic": true,
+        "sleep_mode": "relative"
+       }
+      },
+      "frame_telemetry": true,
+      "history": {
+       "number": 1
+      },
+      "input": [],
+      "state_snapshot": {
+       "revision": 4
+      },
+      "type": "skydive"
+     },
+     "transport": {
+      "dcid": 0,
+      "sdp": "v=0",
+      "type": "webrtc"
+     }
+    }
    }
   },
   {

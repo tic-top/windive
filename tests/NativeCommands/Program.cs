@@ -22,7 +22,7 @@ static async Task RunTestsAsync()
     Check(NativeCommands.CaptureAgeMs(3908988800001, 1700000000000) is null);
 
     Mapping("move", """{"x":{"relative":20},"y":{"relative":0}}""", """{"type":"move","x":832,"y":400}""");
-    Mapping("move", """{"x":{"absolute":1599},"y":{"absolute":999}}""", """{"type":"move","x":2559,"y":1599}""");
+    Mapping("move", """{"x":{"absolute":1599},"y":{"absolute":999}}""", """{"type":"move","x":2558,"y":1598}""");
     foreach (var axis in new[] { """{"absolute":1600}""", """{"relative":-501}""", """{"absolute":1.5}""",
         """{"absolute":0,"relative":1}""", """{"absolute":1,"other":0}""", """{"absolute":null}""", "{}" })
         Throws<InvalidDataException>(() => Fixture.Translate(Command("move", $$$"""{"x":{{{axis}}},"y":{"absolute":0}}""")));

@@ -1,6 +1,6 @@
 {
  "name": "tool-calls",
- "source": "Synthetic desktop client fixtures",
+ "source": "Client behavior specification",
  "steps": [
   {
    "handle": "s",

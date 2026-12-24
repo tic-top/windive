@@ -112,9 +112,40 @@ public static partial class UICore
 
     public sealed record ComposerView(string Caption, IReadOnlyList<string> Trailing, JsonObject Labels,
         (string Title, string Detail)? VoiceTip, bool Dismiss, bool CompactLeading,
-        bool CompactActive, bool CompactWide, bool CompactStop, string StopTip, bool StopReconnecting)
+        bool CompactActive, bool CompactWide, bool CompactStop, string StopTip, bool StopReconnecting, ComposerLayout Layout)
     {
         public string Label(string name) => Labels[name]?.GetValue<string>() ?? name;
+    }
+
+    public sealed record ComposerSlot(string Control, System.Drawing.RectangleF Frame);
+
+    public sealed record ComposerLayout(double CapsuleTop, double CapsuleShift, System.Drawing.SizeF? CapsuleSize,
+        double EditorLeading, double EditorTrailing, double EditorHeight, double? AnchorTrailing, double TrailingWidth,
+        IReadOnlyList<ComposerSlot> Trailing, System.Drawing.RectangleF? Dismiss, System.Drawing.RectangleF? VoiceTip,
+        double VoiceTipRadius, double RowGap, System.Drawing.RectangleF Orb, System.Drawing.RectangleF Pill,
+        double LabelLeading, double LabelTrailing, IReadOnlyList<ComposerSlot> CompactSlots)
+    {
+        public static ComposerLayout From(JsonNode json)
+        {
+            static double Number(JsonNode? value) => value?.GetValue<double>() ?? 0;
+            static System.Drawing.RectangleF? Rect(JsonNode? value) => value is null ? null
+                : new((float)Number(value["x"]), (float)Number(value["y"]), (float)Number(value["width"]), (float)Number(value["height"]));
+            static ComposerSlot[] Slots(JsonNode? value) => (value?.AsArray() ?? []).Select(slot =>
+                new ComposerSlot(slot!["id"]!.GetValue<string>(), Rect(slot)!.Value)).ToArray();
+            var capsule = json["capsule"]!;
+            var size = capsule["size"];
+            var editor = json["editor"];
+            var trailing = json["trailing"]!;
+            var compact = json["compact"]!;
+            var tip = json["voiceTip"];
+            return new ComposerLayout(Number(capsule["top"]), Number(capsule["x"]),
+                size is null ? null : new System.Drawing.SizeF((float)Number(size["width"]), (float)Number(size["height"])),
+                Number(editor?["leading"]), Number(editor?["trailing"]), Number(editor?["height"]),
+                trailing["anchor"] is { } anchor ? Number(anchor["trailing"]) : null, Number(trailing["width"]),
+                Slots(trailing["slots"]), Rect(json["dismiss"]), Rect(tip), Number(tip?["radius"]), Number(json["rowGap"]),
+                Rect(compact["orb"])!.Value, Rect(compact["pill"])!.Value, Number(compact["label"]!["leading"]),
+                Number(compact["label"]!["trailing"]), Slots(compact["slots"]));
+        }
     }
 
     public static ComposerView Composer(bool voiceCoach, bool voiceStarting, bool voiceOn, bool working,
@@ -137,7 +168,8 @@ public static partial class UICore
             view["compact"]!["leading"]!.GetValue<bool>(),
             view["compact"]!["active"]!.GetValue<bool>(),
             view["compact"]!["wide"]!.GetValue<bool>(), view["compact"]!["stop"]!.GetValue<bool>(),
-            view["stop"]!["tip"]!.GetValue<string>(), view["stop"]!["reconnecting"]!.GetValue<bool>());
+            view["stop"]!["tip"]!.GetValue<string>(), view["stop"]!["reconnecting"]!.GetValue<bool>(),
+            ComposerLayout.From(view["layout"]!));
     }
 
     // Composer menu

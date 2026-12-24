@@ -449,7 +449,7 @@ static class Desktop
         }
         var scroll = Plan(new { type = "scroll", x = 1599, y = 999, scroll_x = 0, scroll_y = 120 });
         if (scroll[^1].Data.Mouse.Flags != 2048 || unchecked((int)scroll[^1].Data.Mouse.Delta) != -120 ||
-            scroll[0].Data.Mouse.X * 2560 / 65536 != 2559 || scroll[0].Data.Mouse.Y * 1600 / 65536 != 1599)
+            scroll[0].Data.Mouse.X * 2560 / 65536 != 2558 || scroll[0].Data.Mouse.Y * 1600 / 65536 != 1598)
             throw new InvalidDataException("Wheel or scaled pixel mismatch");
         var tab = Plan(new { type = "keypress", keys = new[] { "tab" } });
         if (tab.Length != 2 || tab[0].Data.Keyboard.Key != 9 || tab[0].Data.Keyboard.Flags != 0 ||
@@ -463,7 +463,7 @@ static class Desktop
             new Size(1600, 1000), false, display.Bounds.Size, inputs =>
             {
                 var first = inputs[0].Data.Mouse;
-                if (first.Flags != 0xC001 || first.X * 4480 / 65536 != 2559 || first.Y * 1600 / 65536 != 1599 ||
+                if (first.Flags != 0xC001 || first.X * 4480 / 65536 != 2558 || first.Y * 1600 / 65536 != 1598 ||
                     inputs.Length != 3 || inputs[1].Data.Mouse.Flags != 2 || inputs[2].Data.Mouse.Flags != 4)
                     throw new InvalidDataException("Virtual desktop plan mismatch");
             }, display);
@@ -504,9 +504,7 @@ static class Desktop
 
         int Axis(string field, int extent, int target)
         {
-            int pixel = action.GetProperty(field).GetInt32();
-            if (pixel < 0 || pixel >= extent) throw new InvalidDataException("Outside screen");
-            return (int)((pixel + 0.5) * target / extent);
+            return CommandCore.ScreenPixel(action.GetProperty(field).GetInt32(), extent, target);
         }
 
         var type = action.GetProperty("type").GetString();

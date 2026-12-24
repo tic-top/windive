@@ -104,7 +104,17 @@ fn replay(label: &str, case: &Value) {
             if committed {
                 host.persist(change);
             }
-            host.call(&json!({"op": "settle", "committed": committed}), now);
+            let settled = host.call(&json!({"op": "settle", "committed": committed}), now);
+            if let Some(expected) = step.get("settled") {
+                let expected = expand(expected);
+                assert!(
+                    covers(&expected, &settled["replies"]),
+                    "{label} settled\nexpected {expected}\nfound {}",
+                    settled["replies"]
+                );
+            }
+        } else {
+            assert!(step.get("settled").is_none(), "{label}: settled expected without a write");
         }
         for (key, expected) in step["rows"].as_object().into_iter().flatten() {
             let found = host.rows.get(key).map_or(Value::Null, |text| serde_json::from_str(text.as_str().unwrap()).unwrap());
@@ -181,4 +191,26 @@ fn history_events_stay_within_64_kib() {
         assert_eq!(encode(kind, 65_536 - empty)["ok"].as_str().unwrap().len(), 65_536, "{kind}");
         assert_eq!(encode(kind, 65_537 - empty)["error"], "invalidRequest", "{kind}");
     }
+}
+
+#[test]
+fn an_update_during_a_pending_acknowledgement_is_refused_as_overlapping() {
+    let host = Host { handle: skydive_tasks_new(), rows: Map::new(), blobs: Map::new() };
+    let now = 1_000_000_000.0;
+    host.call(&json!({"op": "begin", "epoch": "e1", "pid": 7, "process": "p-e1", "otherWriterAlive": false, "updateId": "prune-e1"}), now);
+    host.call(&json!({"op": "settle", "committed": true}), now);
+    host.call(&json!({"op": "claim", "allowResume": true, "sessionId": "00000001-0000-4000-8000-000000000000"}), now);
+    host.call(&json!({"op": "settle", "committed": true}), now);
+    let update = |id: &str, base: i64| {
+        json!({"op": "receive", "transferId": "t1", "event": {"type": "memory.update", "event_id": "e", "update": {
+            "update_id": id, "base_revision": base, "next_task_id": 2,
+            "upsert_tasks": [{"id": 1, "title": "T", "request": "r", "source": "typed", "state": "active", "hidden": false, "created": 999999001}],
+            "delete_task_ids": [], "upsert_files": [], "delete_file_ids": [], "upsert_items": [], "delete_item_ids": []}}})
+    };
+    let first = host.call(&update("u1", 0), now);
+    assert_eq!(first["settles"], true);
+    assert_eq!(first["state"]["holding"], true);
+    let second = host.call(&update("u2", 1), now);
+    assert_eq!(second["error"], "overlappingUpdate");
+    unsafe { skydive_tasks_free(host.handle) };
 }

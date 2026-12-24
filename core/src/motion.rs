@@ -40,7 +40,7 @@ impl Preset {
         }
     }
 
-    /// Points per second; `None` moves at once.
+    /// Points per second; `None` moves at once .
     pub fn rate(self) -> Option<f64> {
         match self {
             Self::Deliberate => Some(2600.0),
@@ -50,15 +50,18 @@ impl Preset {
     }
 }
 
-/// Interval between motion events.
+/// Interval between motion events .
 pub const STEP_NS: u64 = 8_000_000;
-/// Below 2.5 ms of remaining wait the original sleeps with zero tolerance.
+/// Below 2.5 ms of remaining wait the original sleeps with zero tolerance
+/// .
 pub const EXACT_SLEEP_NS: u64 = 2_500_000;
-/// Explicit speeds above this move at once unless a button is held.
+/// Explicit speeds above this move at once unless a button is held .
 pub const IMMEDIATE_ABOVE: f64 = 5200.0;
+/// ln 7: the log curve
 /// `600 · ln(1 + d/100) / ln 7` equals `d` at 600 points.
 const LN_7: f64 = f64::from_bits(0x3fff_2272_ae32_5a57);
 pub const CURVE_BISECTIONS: u32 = 40;
+/// `1 − 8e⁻⁷`, so the curve ends at 1.
 const EASE_SCALE: f64 = f64::from_bits(0x3fef_c43d_28c7_b6ad);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,7 +85,8 @@ pub fn rate(preset: Preset, speed: Option<f64>, holding: bool) -> Result<Option<
     }
 }
 
-/// Duration in nanoseconds for `distance` points at `rate` points per second. `ordinary` moves (no
+/// Duration in nanoseconds for `distance` points at `rate` points per second
+/// . `ordinary` moves (no
 /// explicit speed) on a local target use the log curve; the rest are linear.
 pub fn duration_ns(distance: f64, rate: f64, ordinary: bool, local: bool) -> Option<u64> {
     let mut value = distance;
@@ -101,7 +105,7 @@ pub fn duration_ns(distance: f64, rate: f64, ordinary: bool, local: bool) -> Opt
     (nanoseconds < 18_446_744_073_709_551_616.0).then_some(nanoseconds as u64)
 }
 
-/// Position easing: a critically damped approach
+/// Position easing : a critically damped approach
 /// `(1 − (1 + 7u)·e^(−7u)) / (1 − 8e⁻⁷)`, 0 at `u = 0`, 1 at `u = 1`.
 pub fn ease_exponential(progress: f64) -> f64 {
     let clamped = progress.min(1.0) * 7.0;
@@ -110,7 +114,7 @@ pub fn ease_exponential(progress: f64) -> f64 {
     (1.0 - factor * (-scaled).exp()) / EASE_SCALE
 }
 
-/// Smoothstep `u²(3 − 2u)`, used off the local target.
+/// Smoothstep `u²(3 − 2u)` , used off the local target.
 pub fn ease_smoothstep(progress: f64) -> f64 {
     let square = progress * progress;
     square * (3.0 - (progress + progress))
@@ -209,7 +213,7 @@ impl Motion {
         })
     }
 
-    /// Sample at `elapsed_ns` since the move started.
+    /// Sample at `elapsed_ns` since the move started .
     pub fn step(&mut self, elapsed_ns: u64) -> MotionStep {
         let done = elapsed_ns >= self.duration_ns;
         let progress = if done { 1.0 } else { elapsed_ns as f64 / self.duration_ns as f64 };

@@ -2,7 +2,7 @@
 
 会话打开的任务存储在 `core/src/tasks/`。core 在内存里保存各表的状态，每个会改动状态的请求返回一份 `persist`，两端的 `TaskLedger` 用一个 `BEGIN IMMEDIATE` 事务写完，再用 `settle` 告诉 core 是否提交。写之前先核对 `state` 行与 `expect` 一致，不一致说明另一个进程写过或内容已被清空，这次写入作废。
 
-写盘在每个库自己的串行队列里进行，不占用界面线程。core 先进入新状态，队列按顺序提交。任何一次提交失败后，排在后面的写入全部跳过，下一次请求用 `settle {committed: false}` 关闭 core 里的存储，本次会话不再接收更新，磁盘停在最后一次成功的提交。打开库、读取附件和正常结束会话时会等队列写完。
+写盘在每个库自己的串行队列里进行，只有 `memory.update` 的提交路径例外：宿主等这次写完才报告 `settle`，`memory.updated` 才发出，所以那一次在界面线程上等一次提交。core 先进入新状态，队列按顺序提交。任何一次提交失败后，排在后面的写入全部跳过，下一次请求用 `settle {committed: false}` 关闭 core 里的存储，本次会话不再接收更新，磁盘停在最后一次成功的提交。打开库、读取附件和正常结束会话时会等队列写完。
 
 | 请求 | 作用 |
 |---|---|
@@ -13,11 +13,12 @@
 | `touch`、`end` | 每 30 秒记一次活动时间，正常结束时放开写入者 |
 | `submit`、`accept`、`withdraw`、`pending`、`intend` | 待发文字与恢复、放弃任务的意图，两张表与任务更新在同一事务里结算 |
 | `forget` | 有句柄时清空内存里的状态，存储不再使用。没有句柄时给出清空语句、附带文件的后缀、标记文件名和目录锁文件名 |
+| `kept {fields}` | 发出会话请求前过一遍恢复字段：没清除时原样返回，清除后只留 `input`。Mac 每次发请求时调用，Windows 清除时处理已保存的重试字段 |
 | `storage` | 不需要句柄，给出文件格式和文件名 |
 
 `submit {id, text}` 先落盘再发送，`accept {id}` 对应 `input.accepted`，任务更新带同一个 `submission_id` 且已接受或任务已完成时删除这一行，`pending {limit}` 按提交顺序列出还没结算的内容，`withdraw {id}` 撤回还没接受的一条。待发队列启用时，`end` 撤回所有文字和 `resume` 意图，`keepPending` 为真时不撤回，上次没有正常放开的库在 `begin` 时也先撤回。
 
-什么时候发、发哪一条由 `core/src/tasks/delivery.rs` 决定，默认关闭。`begin {outbox}` 只供测试覆盖这个默认值。启用后 `offer` 多返回一个 `input`，就是要随首个请求发出的那一条。`submit`、`intend` 和 `receive` 的 `replies` 里带着现在该发的事件，宿主原样发送。`unsent` 取出本次会话提交过但从没发出的文字，给出可直接发送的事件，清除之后仍可用。取出的和用 `withdraw` 撤回的提交号本次会话不再发送，下次 `claim` 时从库里删掉。`state` 的 `outbox` 列出由 core 负责发送的提交号，宿主不再另发，关闭时为 null。
+什么时候发、发哪一条由 `core/src/tasks/delivery.rs` 决定，默认打开。`begin {outbox}` 只供探针和测试关掉它。启用时 `offer` 多返回一个 `input`，就是要随首个请求发出的那一条。`submit`、`intend` 和 `receive` 的 `replies` 里带着现在该发的事件，宿主原样发送。`unsent` 取出本次会话提交过但从没发出的文字，给出可直接发送的事件，清除之后仍可用。取出的和用 `withdraw` 撤回的提交号本次会话不再发送，下次 `claim` 时从库里删掉。`state` 的 `outbox` 列出由 core 负责发送的提交号，宿主不再另发，关闭时为 null。
 
 超过一页上限（8 MiB）的历史项不存。引用它的文件一起放弃，因此再没有文件引用的附属项也一起放弃，后面的更新照常提交。
 

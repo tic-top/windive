@@ -21,6 +21,13 @@ fn signed_out() -> (&'static str, String) {
 
 pub fn credentials(request: &Value) -> Outcome {
     let phase = text(request, "phase")?;
+    let refused = match &request["refused"] {
+        Value::Null => false,
+        value => value.as_bool().ok_or_else(|| bad("refused must be a boolean"))?,
+    };
+    if phase == "start" {
+        return Ok(json!({"next": if refused { "refresh" } else { "read" }}));
+    }
     let now = request["now"].as_f64().filter(|now| now.is_finite()).ok_or_else(|| bad("missing now"))?;
     let status = request["status"].as_object().ok_or(("invalidResponse", copy::text("notice.noLoginSession", &[])))?;
     let method = status.get("authMethod").and_then(Value::as_str);
@@ -38,12 +45,12 @@ pub fn credentials(request: &Value) -> Outcome {
     }
     match (phase, token) {
         (phase @ ("read" | "refresh" | "reread"), Some(token)) if phase == "refresh" || usable(token, now) => {
-            Ok(json!({"next": "use", "token": token, "account": account}))
+            Ok(json!({"next": "use", "token": token, "account": account, "answered": refused}))
         }
         ("read", _) => Ok(json!({"next": "refresh", "account": account})),
         ("refresh", None) => Ok(json!({"next": "restart"})),
         ("reread", _) => Err(signed_out()),
-        _ => Err(bad("phase must be read, refresh or reread")),
+        _ => Err(bad("phase must be start, read, refresh or reread")),
     }
 }
 

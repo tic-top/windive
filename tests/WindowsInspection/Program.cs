@@ -99,6 +99,7 @@ if (args.FirstOrDefault() == "--monitor")
 if (args.SequenceEqual(["--gpu"]))
 {
     Check(OperatingSystem.IsWindows());
+    Console.WriteLine($"softwareEncoderOnly={NativeVideo.SoftwareEncoderOnly}");
     using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(45));
     var capture = new RealtimeInspection(video, bounds);
     var first = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -372,7 +373,13 @@ test.Start((_, ticks, _) =>
     return accepted;
 }, token => shot(token), default);
 Check(test.Detail == new Size(1024, 768));
-Check(!test.Ordinary(new(delta, time, false)) && !test.Ordinary(new(key, time + 1, true)));
+var ahead = new RealtimeInspection(video, bounds, null, () => time);
+var aheadPushed = new List<long>();
+ahead.Start((_, ticks, _) => { aheadPushed.Add(ticks); return true; }, token => shot(token), default);
+Check(!ahead.Ordinary(new(key, time + NativeVideo.DisplayTimeLeadLimit + 1, true)) &&
+      ahead.Ordinary(new(key, time + NativeVideo.DisplayTimeLeadLimit, true)) &&
+      aheadPushed.SequenceEqual([time + NativeVideo.DisplayTimeLeadLimit]));
+Check(!test.Ordinary(new(delta, time, false)) && !test.Ordinary(new(key, time + NativeVideo.DisplayTimeLeadLimit + 1, true)));
 Check(test.Ordinary(new(key, time, true)) && !test.Ordinary(new(key, time, true)));
 Check(test.TryGetFrameSize(initialStamp, out var size) && size == video);
 Check(!test.TryGetFrameSize(initialStamp + 1, out _));

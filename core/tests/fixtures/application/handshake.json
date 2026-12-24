@@ -4,7 +4,7 @@
   {"request":{"version":1,"op":"handshake","expectedSessionId":"one","event":{"type":"session.created","session":{}}},"expect":{"kind":"mismatch"}},
   {"request":{"version":1,"op":"handshake","expectedSessionId":null,"event":{"type":"session.created","session":{"id":"one"}}},"expect":{"kind":"mismatch"}},
   {"request":{"version":1,"op":"handshake","expectedSessionId":"","event":{"type":"session.created","session":{"id":""}}},"expect":{"kind":"mismatch"}},
-  {"request":{"version":1,"op":"handshake","event":{"type":"error","error":{"code":"denied","message":"Not available"}}},"expect":{"kind":"failure","failure":{"notice":"Skydive is unavailable","logCode":"other","logType":null}}},
+  {"request":{"version":1,"op":"handshake","event":{"type":"error","error":{"code":"denied","message":"Not available"}}},"expect":{"kind":"failure","failure":{"notice":"Skydive is unavailable","logCode":"denied","logType":null}}},
   {"request":{"version":1,"op":"handshake","event":{"type":"error"}},"expect":{"kind":"failure","failure":{"notice":"Couldn’t connect to Skydive","logCode":null,"logType":null}}},
   {"request":{"version":1,"op":"handshake","event":{"type":"session.closed","frame_token_totals":{"input_tokens":5,"output_tokens":2}}},"expect":{"kind":"closed"}},
   {"request":{"version":1,"op":"handshake","event":{"type":"telemetry.frame"}},"expect":{"kind":"other"}},
