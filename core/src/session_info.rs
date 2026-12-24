@@ -2,7 +2,7 @@
 //! clients.
 //!
 //! Behaviour follows the original where documented
-//! and the Swift client otherwise; see SESSION-DIVERGENCES.md.
+//! and the Swift client otherwise.
 
 use serde_json::{Map, Value, json};
 use unicode_segmentation::UnicodeSegmentation;
@@ -154,6 +154,8 @@ pub struct OfferOptions {
     pub minimal: bool,
     /// `{history, state_checkpoint}` from the history core, or empty.
     pub resume: Map<String, Value>,
+    pub context: Option<String>,
+    pub reserving: bool,
 }
 
 /// The ChatGPT account a session token belongs to: the
@@ -163,13 +165,19 @@ pub struct OfferOptions {
 /// token without the `ChatGPT-Account-ID` header, as macOS did when the claim
 /// was missing. Cases: `tests/fixtures/session/account.json`.
 pub fn account_id(token: &str) -> Option<String> {
+    auth_claim(token, "chatgpt_account_id")
+}
+
+pub fn user_id(token: &str) -> Option<String> {
+    auth_claim(token, "chatgpt_user_id").or_else(|| auth_claim(token, "user_id"))
+}
+
+fn auth_claim(token: &str, name: &str) -> Option<String> {
     let claims: Value = serde_json::from_slice(&base64url_decode(token.split('.').nth(1)?)?).ok()?;
-    let id = claims.get("https://api.openai.com/auth")?.get("chatgpt_account_id")?.as_str()?;
+    let id = claims.get("https://api.openai.com/auth")?.get(name)?.as_str()?;
     (!id.is_empty()).then(|| id.to_owned())
 }
 
-/// The `POST /realtime/sd` body. Fails when `resume` is not exactly
-/// `{history: {...}, state_checkpoint: {...}}` (or is given to a minimal offer).
 pub fn offer(options: &OfferOptions) -> Result<Value, &'static str> {
     let (platform, keyboard) = match options.platform {
         OfferPlatform::Desktop(platform) => (platform.name(), platform.keyboard()),
@@ -200,11 +208,20 @@ pub fn offer(options: &OfferOptions) -> Result<Value, &'static str> {
     session.insert("computer".into(), computer.into());
     if !options.minimal {
         session.insert("frame_telemetry".into(), true.into());
+        if let Some(context) = &options.context {
+            session.insert("context".into(), context.clone().into());
+        }
     }
     if !options.resume.is_empty() {
-        let valid = options.resume.len() == 2
-            && options.resume.get("history").is_some_and(Value::is_object)
-            && options.resume.get("state_checkpoint").is_some_and(Value::is_object);
+        let input = options.resume.get("input");
+        let restored = options.resume.len() - usize::from(input.is_some());
+        let valid = input.is_none_or(is_submission)
+            && (restored == 0
+                || restored == 2
+                    && options.resume.get("history").is_some_and(Value::is_object)
+                    && ["state_checkpoint", "state_snapshot"]
+                        .iter()
+                        .any(|key| options.resume.get(*key).is_some_and(Value::is_object)));
         if !valid || options.minimal {
             return Err("invalidCheckpoint");
         }
@@ -212,10 +229,16 @@ pub fn offer(options: &OfferOptions) -> Result<Value, &'static str> {
             session.entry(key.clone()).or_insert_with(|| value.clone());
         }
     }
-    Ok(json!({
-        "session": session,
-        "transport": {"type": "webrtc", "dcid": 0, "sdp": options.sdp},
-    }))
+    let mut transport = json!({"type": "webrtc", "dcid": 0, "sdp": options.sdp});
+    if options.reserving {
+        transport["instant_connect"] = true.into();
+    }
+    Ok(json!({"session": session, "transport": transport}))
+}
+
+fn is_submission(input: &Value) -> bool {
+    let named = |message: &Value| message["submission_id"].as_str().is_some_and(|id| !id.is_empty());
+    input.as_array().is_some_and(|messages| matches!(messages.as_slice(), [message] if named(message)))
 }
 
 #[cfg(test)]
@@ -285,6 +308,8 @@ mod tests {
             ink: true,
             minimal: false,
             resume: Map::new(),
+            context: None,
+            reserving: false,
         }
     }
 

@@ -1,19 +1,6 @@
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_8, TAU};
+use std::f64::consts::{FRAC_PI_8, PI, TAU};
 
-use crate::motion::ease_smoothstep;
-
-const SUBMIT_TIME_SCALE: f64 = 1.25;
-const PRESS_END: f64 = 0.18;
-const PRESS_DEPTH: f64 = 0.04;
-const PULSE_RISE: f64 = 0.29 - 0.18;
-const PULSE_PEAK: f64 = 0.29;
-const PULSE_END: f64 = 0.64;
-const PULSE_FADE: f64 = 0.12;
-const PULSE_DECAY: f64 = 17.0;
-const PULSE_FREQUENCY: f64 = 26.0;
-const PILL_HEAD_START: f64 = 0.08;
-const PILL_SHRINK: f64 = 0.13 - 0.04;
-const PILL_DROP: f64 = 2.5;
+use crate::motion::{curve_parameter, ease_smoothstep};
 
 const COLLAPSE_RESPONSE: f64 = 0.48;
 const EXPAND_RESPONSE: f64 = 0.42;
@@ -27,10 +14,11 @@ const EXPANDED_OVERSHOOT: f64 = 5.0;
 const PRESSED_OPACITY: f64 = 0.36;
 const HOVERED_OPACITY: f64 = 0.12;
 const HIGHLIGHT_FADE: f64 = 0.2;
+const EASE_IN_X: f64 = 0.42;
 const EASE_OUT_X: f64 = 0.58;
-const CURVE_BISECTIONS: u32 = 40;
 
 const ORB_TURN_SPEED: f64 = 0.11728612573401893;
+const ORB_PETAL: f64 = PI / 3.0;
 const ORB_SETTLE_SPEED: f64 = FRAC_PI_8;
 const ORB_SETTLE_MINIMUM: f64 = 0.35;
 
@@ -41,56 +29,9 @@ const SHIMMER_WIDTH: f64 = 0.8;
 const SHIMMER_TRAVEL: f64 = 1.8;
 const SHIMMER_OPACITY: f64 = 0.42;
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SubmitMotion {
-    pub press_scale: f64,
-    pub pill_scale: f64,
-    pub pill_shift: f64,
-    pub settled: bool,
-}
-
-fn press_scale(x: f64) -> f64 {
-    if x < PRESS_END {
-        1.0 - PRESS_DEPTH * (FRAC_PI_2 * x / PRESS_END).sin()
-    } else {
-        1.0 - PRESS_DEPTH + PRESS_DEPTH * ease_smoothstep(((x - PRESS_END) / PULSE_RISE).min(1.0))
-    }
-}
-
-fn pulse(x: f64) -> f64 {
-    if x < PULSE_PEAK {
-        return ease_smoothstep(((x - PRESS_END) / PULSE_RISE).clamp(0.0, 1.0));
-    }
-    let remaining = PULSE_END - x;
-    if remaining <= 0.0 {
-        return 0.0;
-    }
-    let t = x - PULSE_PEAK;
-    let (sin, cos) = (PULSE_FREQUENCY * t).sin_cos();
-    (-PULSE_DECAY * t).exp()
-        * (cos + PULSE_DECAY / PULSE_FREQUENCY * sin)
-        * ease_smoothstep((remaining / PULSE_FADE).min(1.0))
-}
-
-pub fn submit_duration() -> f64 {
-    (PULSE_END - PILL_HEAD_START) * SUBMIT_TIME_SCALE
-}
-
-pub fn submit(elapsed: f64) -> SubmitMotion {
-    let elapsed = elapsed.max(0.0);
-    if elapsed >= submit_duration() {
-        return SubmitMotion { press_scale: 1.0, pill_scale: 1.0, pill_shift: 0.0, settled: true };
-    }
-    let x = elapsed / SUBMIT_TIME_SCALE;
-    let pulse = pulse(x + PILL_HEAD_START);
-    SubmitMotion {
-        press_scale: press_scale(x),
-        pill_scale: 1.0 - PILL_SHRINK * pulse,
-        pill_shift: PILL_DROP * pulse,
-        settled: false,
-    }
-}
+const CLOSE_HINT_PULSE: f64 = 0.6;
+const CLOSE_HINT_SHOWN: f64 = 1.2;
+const CLOSE_HINT_KEYS: [(f64, f64); 5] = [(0.0, 1.0), (0.3, 1.25), (0.55, 0.95), (0.8, 1.08), (1.0, 1.0)];
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -125,8 +66,11 @@ pub fn fold_spring(to: f64) -> FoldSpring {
 }
 
 pub fn fold(fold: Fold, elapsed: f64) -> FoldSample {
+    spring(fold_spring(fold.to), fold, elapsed)
+}
+
+pub fn spring(spring: FoldSpring, fold: Fold, elapsed: f64) -> FoldSample {
     let elapsed = elapsed.max(0.0);
-    let spring = fold_spring(fold.to);
     let stiffness = TAU / spring.response;
     let decay = spring.damping_fraction * stiffness;
     let frequency = stiffness * (1.0 - spring.damping_fraction * spring.damping_fraction).sqrt();
@@ -161,10 +105,6 @@ pub fn fold_width(progress: f64, field_width: f64, diameter: f64) -> f64 {
     }
 }
 
-pub fn fold_drop(progress: f64, diameter: f64, orb: f64) -> f64 {
-    (orb - diameter) / 2.0 * progress.max(0.0)
-}
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Highlight {
@@ -193,14 +133,19 @@ pub fn highlight_opacity(highlight: Highlight, elapsed: f64) -> f64 {
     highlight.from + (highlight.to - highlight.from) * eased
 }
 
-fn ease_out(time: f64) -> f64 {
-    let (mut low, mut high) = (0.0, 1.0);
-    for _ in 0..CURVE_BISECTIONS {
-        let middle: f64 = (low + high) / 2.0;
-        let x = middle * middle * (3.0 * (1.0 - middle) * EASE_OUT_X + middle);
-        if x < time { low = middle } else { high = middle }
+fn ease(x1: f64, x2: f64, time: f64) -> f64 {
+    if time <= 0.0 || time >= 1.0 {
+        return time.clamp(0.0, 1.0);
     }
-    ease_smoothstep((low + high) / 2.0)
+    ease_smoothstep(curve_parameter(x1, x2, time))
+}
+
+pub fn ease_out(time: f64) -> f64 {
+    ease(0.0, EASE_OUT_X, time)
+}
+
+pub fn ease_in_out(time: f64) -> f64 {
+    ease(EASE_IN_X, EASE_OUT_X, time)
 }
 
 #[repr(C)]
@@ -211,16 +156,18 @@ pub struct OrbTurn {
 }
 
 pub fn orb_turn(from: f64, turning: bool, elapsed: f64) -> OrbTurn {
-    let elapsed = elapsed.max(0.0);
+    let elapsed = if elapsed >= 0.0 { elapsed } else { 0.0 };
     if turning {
         return OrbTurn { angle: from + ORB_TURN_SPEED * elapsed, settled: false };
     }
-    let petal = (from / FRAC_PI_3).round() * FRAC_PI_3;
+    let petal = (from / ORB_PETAL).round() * ORB_PETAL;
     let duration = ((petal - from).abs() / ORB_SETTLE_SPEED).max(ORB_SETTLE_MINIMUM);
     if elapsed >= duration {
         return OrbTurn { angle: petal, settled: true };
     }
-    OrbTurn { angle: from + (petal - from) * ease_smoothstep(elapsed / duration), settled: false }
+    let progress = elapsed / duration;
+    let turned = (petal - from) * progress * progress * (3.0 - (progress + progress));
+    OrbTurn { angle: from + turned, settled: false }
 }
 
 #[repr(C)]
@@ -238,6 +185,22 @@ pub fn shimmer(time: f64) -> Shimmer {
     Shimmer { start, end: start + SHIMMER_WIDTH, opacity: SHIMMER_OPACITY }
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CloseHint {
+    pub scale: f64,
+    pub settled: bool,
+}
+
+pub fn close_hint(elapsed: f64) -> CloseHint {
+    let time = elapsed.max(0.0) / CLOSE_HINT_PULSE;
+    let scale = CLOSE_HINT_KEYS
+        .windows(2)
+        .find(|keys| time < keys[1].0)
+        .map_or(1.0, |keys| keys[0].1 + (keys[1].1 - keys[0].1) * ((time - keys[0].0) / (keys[1].0 - keys[0].0)));
+    CloseHint { scale, settled: elapsed >= CLOSE_HINT_SHOWN }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,36 +209,6 @@ mod tests {
 
     fn close(a: f64, b: f64, tolerance: f64) {
         assert!((a - b).abs() <= tolerance, "{a} and {b} differ by more than {tolerance}");
-    }
-
-    #[test]
-    fn submit_starts_and_ends_at_rest() {
-        assert_eq!(submit(0.0), SubmitMotion { press_scale: 1.0, pill_scale: 1.0, pill_shift: 0.0, settled: false });
-        assert_eq!(submit(-1.0), submit(0.0));
-        assert_eq!(
-            submit(submit_duration()),
-            SubmitMotion { press_scale: 1.0, pill_scale: 1.0, pill_shift: 0.0, settled: true }
-        );
-        close(submit_duration(), 0.7, 1e-12);
-    }
-
-    #[test]
-    fn submit_presses_the_header_then_dips_the_pill() {
-        close(submit(0.225).press_scale, 0.96, 1e-12);
-        close(submit(0.2625).pill_scale, 0.91, 1e-12);
-        close(submit(0.2625).pill_shift, 2.5, 1e-12);
-        assert_eq!(submit(0.12).pill_scale, 1.0);
-        assert!(submit(0.42).pill_shift < 0.0);
-    }
-
-    #[test]
-    fn submit_is_continuous_at_every_boundary() {
-        for boundary in [0.125, 0.225, 0.2625, 0.3625, 0.55, submit_duration()] {
-            let (before, after) = (submit(boundary - NUDGE), submit(boundary + NUDGE));
-            close(before.press_scale, after.press_scale, 1e-7);
-            close(before.pill_scale, after.pill_scale, 1e-7);
-            close(before.pill_shift, after.pill_shift, 1e-6);
-        }
     }
 
     #[test]
@@ -328,12 +261,6 @@ mod tests {
     }
 
     #[test]
-    fn fold_drops_the_header_to_the_middle_of_the_orb() {
-        assert_eq!((fold_drop(0.0, 36.0, 54.0), fold_drop(1.0, 36.0, 54.0)), (0.0, 9.0));
-        assert_eq!(fold_drop(-0.04, 36.0, 54.0), 0.0);
-    }
-
-    #[test]
     fn a_fold_without_a_usable_speed_rests_at_its_target() {
         for velocity in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let sample = fold(Fold { from: 0.5, to: 1.0, velocity }, 0.1);
@@ -369,7 +296,7 @@ mod tests {
             assert_eq!(orb_turn(from, false, 0.0).angle, from);
             let rest = orb_turn(from, false, 1.34);
             assert!(rest.settled);
-            close(rest.angle, petal * FRAC_PI_3, 1e-12);
+            close(rest.angle, petal * ORB_PETAL, 1e-12);
             assert_eq!(orb_turn(from, false, 60.0), rest);
         }
         assert!(!orb_turn(0.5, false, 0.5 / FRAC_PI_8 - NUDGE).settled);
@@ -387,5 +314,14 @@ mod tests {
         }
         close(shimmer(3.6 * 1000.0 + 1.2).start, 0.1, 1e-9);
         assert_eq!(shimmer(1.2).opacity, 0.42);
+    }
+
+    #[test]
+    fn the_close_hint_pulses_then_stays_until_it_settles() {
+        for (elapsed, scale) in [(-1.0, 1.0), (0.18, 1.25), (0.33, 0.95), (0.48, 1.08), (0.6, 1.0), (1.0, 1.0)] {
+            close(close_hint(elapsed).scale, scale, 1e-12);
+            assert!(!close_hint(elapsed).settled);
+        }
+        assert_eq!(close_hint(1.2), CloseHint { scale: 1.0, settled: true });
     }
 }

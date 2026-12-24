@@ -29,16 +29,23 @@ enum UICore {
 
     /// One physical Esc press at `at` seconds: whether it stops Skydive (the second within a second),
     /// and the press to pass as `previous` next time.
-    static func escape(at: Double, previous: Double?) -> (stop: Bool, previous: Double?) {
-        let reply = call(nil, ["op": "escape", "at": at, "previous": previous ?? NSNull()])["ok"] as? [String: Any]
+    static func escape(active: Bool, composing: Bool, drawings: Bool, typing: Bool,
+                       at: Double, previous: Double?) -> (stop: Bool, previous: Double?) {
+        let reply = call(nil, ["op": "escape", "active": active, "composing": composing, "drawings": drawings, "typing": typing,
+                               "at": at, "previous": previous ?? NSNull()])["ok"] as? [String: Any]
         return (reply?["stop"] as? Bool ?? false, reply?["previous"] as? Double)
     }
 
     // MARK: Settings
 
     enum SettingID: String {
-        case open, stop, reasoning, offerInk, multiDisplay, includeUI, compositeCursor, rememberPrompts
+        case open, stop, keyboardFocus, customInstructions, saveFolder, mouseSpeed, localCursor, reasoning, offerInk, inkTools, inkSmoothing, inkSpeed
+        case multiDisplay, includeUI, compositeCursor, rememberPrompts, rememberTasks
+        case saveVideo, saveVoiceAudio, videoFolder, recordingTrailing, rotateVideoFiles, recordingRotation
+        case videoScale, videoQuality, frameRate, fixedFrameRate, inputStatus, notesOnTop, keepSession, composerTopOffset, pointerQuietPeriod, keyboardQuietPeriod, clickQuietPeriod, textEventDelay
     }
+
+    enum SettingKind: String { case shortcut, text, folder, choice, number, toggle, set, slider }
 
     struct Setting: Identifiable {
         struct Option: Identifiable {
@@ -46,38 +53,50 @@ enum UICore {
             let title: String
         }
         let id: SettingID
+        let kind: SettingKind
+        let section: String?
         let title: String
         let help: String?
         let value: Any
         let options: [Option]
+        let range: ClosedRange<Double>?
+        let locked: String?
+        let hidden: Bool
     }
 
-    static let settings: [Setting] = {
-        let reply = call(nil, ["op": "settings", "platform": "macos", "args": CommandLine.arguments])
-        return (reply["ok"] as? [[String: Any]] ?? []).compactMap { row in
-            guard let name = row["id"] as? String, let id = SettingID(rawValue: name), let title = row["title"] as? String,
+    static let settings: [Setting] = settings(stored: [:], arguments: CommandLine.arguments)
+
+    static func settings(stored: [String: Any], arguments: [String], recordingBusy: Bool = false) -> [Setting] {
+        let reply = call(nil, ["op": "settings", "platform": "macos", "args": arguments, "stored": stored,
+                               "documents": NSHomeDirectory() + "/Documents", "recordingBusy": recordingBusy])
+        return decode(reply["ok"])
+    }
+
+    static func decode(_ rows: Any?) -> [Setting] {
+        (rows as? [[String: Any]] ?? []).compactMap { row in
+            guard let name = row["id"] as? String, let id = SettingID(rawValue: name),
+                  let kind = (row["kind"] as? String).flatMap(SettingKind.init), let title = row["title"] as? String,
                   let value = row["value"] else { return nil }
             let options = (row["options"] as? [[String: Any]] ?? []).compactMap { option -> Setting.Option? in
                 guard let id = option["id"] as? String, let title = option["title"] as? String else { return nil }
                 return Setting.Option(id: id, title: title)
             }
-            return Setting(id: id, title: title, help: row["help"] as? String, value: value, options: options)
+            return Setting(id: id, kind: kind, section: row["section"] as? String, title: title, help: row["help"] as? String,
+                           value: value, options: options,
+                           range: (row["minimum"] as? Double).flatMap { low in (row["maximum"] as? Double).map { low...$0 } }, locked: row["locked"] as? String,
+                           hidden: row["hidden"] as? Bool ?? false)
         }
-    }()
+    }
 
     static func setting(_ id: SettingID) -> Setting? { settings.first { $0.id == id } }
     static func flag(_ id: SettingID) -> Bool { setting(id)?.value as? Bool ?? false }
     static func string(_ id: SettingID) -> String { setting(id)?.value as? String ?? "" }
 
+
     // MARK: Composer
 
     enum Control: String {
-        case progress, cancelVoice, send, waveform, resumeVoice, stop, spacer, speak
-    }
-
-    /// What the hover × does: never ends a session.
-    enum Dismiss: String {
-        case collapse, hide
+        case progress, cancelVoice, send, waveform, unmute, stop, speak
     }
 
     struct ComposerView {
@@ -85,37 +104,38 @@ enum UICore {
         let trailing: [Control]
         let labels: [String: String]
         let voiceTip: (title: String, detail: String)?
-        /// Nil while the voice coach shows beside the setup.
-        let dismiss: Dismiss?
-        let compactLabel: String
+        let dismiss: Bool
         let compactLeading: Bool
         let compactActive: Bool
         let compactWide: Bool
         let compactStop: Bool
-        let compactResume: Bool
+        let stopTip: String
+        let stopReconnecting: Bool
 
         func label(_ name: String) -> String { labels[name] ?? name }
     }
 
-    static func composer(voiceCoach: Bool, voiceStarting: Bool, voiceOn: Bool, working: Bool, suppressCommands: Bool,
-                         hasInput: Bool, activityLabel: String?, previewLabel: String?) -> ComposerView {
+    static func composer(voiceCoach: Bool, voiceStarting: Bool, voiceOn: Bool, working: Bool, muted: Bool,
+                         hasInput: Bool, activityLabel: String?, previewLabel: String?, reconnecting: Bool = false,
+                         stopShortcut: String? = nil) -> ComposerView {
         let view = call(nil, ["op": "composer", "voiceCoach": voiceCoach, "voiceStarting": voiceStarting, "voiceOn": voiceOn,
-                              "working": working, "suppressCommands": suppressCommands, "hasInput": hasInput,
-                              "activityLabel": activityLabel ?? NSNull(), "previewLabel": previewLabel ?? NSNull()])["ok"]
+                              "working": working, "muted": muted, "hasInput": hasInput,
+                              "activityLabel": activityLabel ?? NSNull(), "previewLabel": previewLabel ?? NSNull(),
+                              "reconnecting": reconnecting, "stopShortcut": stopShortcut ?? NSNull()])["ok"]
             as? [String: Any] ?? [:]
         let compact = view["compact"] as? [String: Any] ?? [:]
         let tip = view["voiceTip"] as? [String: String]
+        let stop = view["stop"] as? [String: Any] ?? [:]
         return ComposerView(caption: view["caption"] as? String ?? "",
                             trailing: (view["trailing"] as? [String] ?? []).compactMap(Control.init(rawValue:)),
                             labels: view["labels"] as? [String: String] ?? [:],
                             voiceTip: tip.map { ($0["title"] ?? "", $0["detail"] ?? "") },
-                            dismiss: (view["dismiss"] as? String).flatMap(Dismiss.init(rawValue:)),
-                            compactLabel: compact["label"] as? String ?? "",
+                            dismiss: view["dismiss"] as? Bool ?? false,
                             compactLeading: compact["leading"] as? Bool ?? false,
                             compactActive: compact["active"] as? Bool ?? false,
                             compactWide: compact["wide"] as? Bool ?? false,
                             compactStop: compact["stop"] as? Bool ?? false,
-                            compactResume: compact["resumeVoice"] as? Bool ?? false)
+                            stopTip: stop["tip"] as? String ?? "", stopReconnecting: stop["reconnecting"] as? Bool ?? false)
     }
 
     // MARK: Composer menu
@@ -158,6 +178,7 @@ enum UICore {
     struct MenuInput {
         var connected = false
         var rememberPrompts = false
+        var rememberTasks = false
         var resumeNext = false
         var saved: RealtimeHistory.Continuation?
         var canvases: [(title: String, open: Bool, retained: Bool)] = []
@@ -172,6 +193,7 @@ enum UICore {
         }
         var request: [String: Any] = [
             "op": "menu", "connected": input.connected, "rememberPrompts": input.rememberPrompts,
+            "rememberTasks": input.rememberTasks,
             "resumeNext": input.resumeNext,
             "canvases": input.canvases.map { ["title": $0.title, "open": $0.open, "retained": $0.retained] },
             "previousTasks": tasks(input.previousTasks), "tasks": tasks(input.tasks), "recentPrompts": input.recentPrompts
@@ -209,12 +231,40 @@ enum UICore {
         return (reply["canResume"] as? Bool ?? false, items)
     }
 
+    final class Prompts {
+        struct View {
+            let items: [String]
+            let recent: [String]
+        }
+
+        private let handle = skydive_ui_new()
+
+        deinit { skydive_ui_free(handle) }
+
+        func open(_ items: [String]) -> View { decode(call(handle, ["op": "promptsOpen", "items": items])) }
+        func record(_ text: String) -> View { decode(call(handle, ["op": "promptsRecord", "text": text])) }
+
+        func clear(text: String) -> (view: View, clearsText: Bool) {
+            let reply = call(handle, ["op": "promptsClear", "text": text])
+            return (decode(reply), (reply["ok"] as? [String: Any])?["clearsText"] as? Bool ?? false)
+        }
+
+        func recall(up: Bool, text: String, firstLine: Bool, sending: Bool) -> String? {
+            call(handle, ["op": "promptsRecall", "up": up, "text": text, "firstLine": firstLine, "sending": sending])["ok"] as? String
+        }
+
+        private func decode(_ reply: [String: Any]) -> View {
+            let view = reply["ok"] as? [String: Any]
+            return View(items: view?["items"] as? [String] ?? [], recent: view?["recent"] as? [String] ?? [])
+        }
+    }
+
     // MARK: Setup
 
     /// The setup of one app run (one core handle).
     final class Setup {
         enum Action: String {
-            case `continue`, checkAgain, openChatGPT, continueWithoutVoice, openSkydive
+            case `continue`, checkAgain, openChatGPT, continueWithoutVoice, skip, done
         }
 
         struct Permission: Identifiable {
@@ -223,17 +273,25 @@ enum UICore {
             let detail: String
             let granted: Bool
             let label: String
+            let button: String?
+            let limited: Bool
+            let guide: String?
+            let inProgress: Bool
+            let enabled: Bool
         }
 
         struct Item: Identifiable {
             let action: Action
             let title: String
             let enabled: Bool
+            let prominent: Bool
+            let width: Double?
             var id: String { action.rawValue }
         }
 
         struct View {
             let step: String
+            let saved: String
             let heading: String
             let detail: String?
             let note: String?
@@ -242,6 +300,11 @@ enum UICore {
             let keys: String?
             let actions: [Item]
             let permissions: [Permission]
+            let permissionPoll: Duration?
+            let sky: Double?
+            let returning: Bool
+            let composer: Bool
+            let practice: Practice?
         }
 
         private let handle = skydive_ui_new()
@@ -249,36 +312,54 @@ enum UICore {
         deinit { skydive_ui_free(handle) }
 
         @discardableResult
-        func open(platform: String, step: String?, requiresAccount: Bool = true) -> View {
-            decode(call(handle, ["op": "open", "platform": platform, "step": step ?? NSNull(), "requiresAccount": requiresAccount]))
+        func open(platform: String, step: String?, requiresAccount: Bool = true, practice: Any? = nil) -> View {
+            decode(call(handle, ["op": "open", "platform": platform, "step": step ?? NSNull(), "requiresAccount": requiresAccount,
+                                "practice": practice ?? NSNull(),
+                                "systemMajor": ProcessInfo.processInfo.operatingSystemVersion.majorVersion]))
         }
 
-        func view(capture: Bool, control: Bool, checkingAccount: Bool, microphoneDenied: Bool) -> View {
-            decode(call(handle, ["op": "facts", "capture": capture, "control": control,
-                                 "checkingAccount": checkingAccount, "microphoneDenied": microphoneDenied]))
+        func view(capture: Bool, control: DeviceControlAccess, checkingAccount: Bool, microphoneDenied: Bool,
+                  requesting: String? = nil, shortcut: String? = nil, running: Bool = false, composerHidden: Bool = false,
+                  accountNotice: String? = nil) -> View {
+            decode(call(handle, ["op": "facts", "capture": capture, "control": control.allowsControl, "controlLimited": control == .limited,
+                                 "checkingAccount": checkingAccount, "microphoneDenied": microphoneDenied, "requesting": requesting ?? NSNull(),
+                                 "shortcut": shortcut ?? NSNull(), "running": running, "composerHidden": composerHidden,
+                                 "accountNotice": accountNotice ?? NSNull()]))
         }
 
-        /// Applies a setup event; returns the new step when it changed.
-        func send(_ event: String) -> String? {
+        func send(_ event: String) -> View? {
             let reply = call(handle, ["op": "event", "name": event])
             guard reply["changed"] as? Bool == true else { return nil }
-            return decode(reply).step
+            return decode(reply)
+        }
+
+        @discardableResult
+        func practise(_ action: PracticeAction) -> View? {
+            let reply = call(handle, ["op": "practice"].merging(action.request) { _, new in new })
+            return reply["ok"] == nil ? nil : decode(reply)
         }
 
         private func decode(_ reply: [String: Any]) -> View {
             let view = reply["ok"] as? [String: Any] ?? [:]
             let actions = (view["actions"] as? [[String: Any]] ?? []).compactMap { action in
                 (action["id"] as? String).flatMap(Action.init(rawValue:)).map {
-                    Item(action: $0, title: action["title"] as? String ?? "", enabled: action["enabled"] as? Bool ?? false)
+                    Item(action: $0, title: action["title"] as? String ?? "", enabled: action["enabled"] as? Bool ?? false,
+                         prominent: action["prominent"] as? Bool ?? false, width: action["width"] as? Double)
                 }
             }
             let permissions = (view["permissions"] as? [[String: Any]] ?? []).map {
                 Permission(id: $0["id"] as? String ?? "", title: $0["title"] as? String ?? "", detail: $0["detail"] as? String ?? "",
-                           granted: $0["granted"] as? Bool ?? false, label: $0["label"] as? String ?? "")
+                           granted: $0["granted"] as? Bool ?? false, label: $0["label"] as? String ?? "",
+                           button: $0["button"] as? String, limited: $0["limited"] as? Bool ?? false,
+                           guide: $0["guide"] as? String, inProgress: $0["inProgress"] as? Bool ?? false,
+                           enabled: $0["enabled"] as? Bool ?? false)
             }
-            return View(step: view["step"] as? String ?? "welcome", heading: view["heading"] as? String ?? "",
+            return View(step: view["step"] as? String ?? "welcome", saved: view["saved"] as? String ?? "welcome", heading: view["heading"] as? String ?? "",
                         detail: view["detail"] as? String, note: view["note"] as? String, back: view["back"] as? Bool ?? false,
-                        keys: view["keys"] as? String, actions: actions, permissions: permissions)
+                        keys: view["keys"] as? String, actions: actions, permissions: permissions,
+                        permissionPoll: (view["permissionPollMs"] as? Int).map { .milliseconds($0) }, sky: view["sky"] as? Double,
+                        returning: view["returning"] as? Bool ?? false, composer: view["composer"] as? Bool ?? false,
+                        practice: Practice.decode(view["practice"]))
         }
     }
 }
@@ -316,15 +397,18 @@ extension UICore {
         // The Swift view of the same setup: every macOS step decodes and names a known action.
         let setup = Setup()
         var view = setup.open(platform: "macos", step: nil)
-        for event in ["continue", "continue", "continue", "accountReady", "continueWithoutVoice", "openSkydive"] {
-            view = setup.view(capture: true, control: true, checkingAccount: false, microphoneDenied: false)
+        for event in ["continue", "continue", "continue", "accountReady", "continueWithoutVoice", "skip", "skip", "skip", "done"] {
+            view = setup.view(capture: true, control: .full, checkingAccount: false, microphoneDenied: false)
             guard view.actions.count == (view.step == "account" ? 2 : 1) else {
                 throw OpenSkydiveError.message("Setup step \(view.step) lost an action")
             }
+            guard (Practice.Exercise(rawValue: view.step) == nil) == (view.practice == nil) else {
+                throw OpenSkydiveError.message("Setup step \(view.step) lost its exercise")
+            }
             _ = setup.send(event)
         }
-        guard setup.view(capture: true, control: true, checkingAccount: false, microphoneDenied: false).step == "complete",
-              text("composer.send") == "Send", setting(.reasoning)?.options.count == 3 else {
+        guard setup.view(capture: true, control: .full, checkingAccount: false, microphoneDenied: false).step == "complete",
+              text("composer.send") == "Send", setting(.reasoning)?.options.count == 5 else {
             throw OpenSkydiveError.message("Swift setup, catalog or settings decode differs")
         }
         return calls

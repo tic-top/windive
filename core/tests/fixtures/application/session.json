@@ -9,6 +9,7 @@
   {"request":{"op":"input","version":1,"generation":1,"activity":"click"},"expect":{"execution":"idle","review":"none","effects":["takeover"]}},
   {"request":{"op":"complete","version":1,"generation":1,"operation":2},"expect":{"ignored":true,"effects":[]}},
   {"request":{"op":"text","version":1,"text":"测试"},"expect":{"type":"input.text.append","source":"typed","text":"测试"}},
+  {"request":{"op":"text","version":1,"text":"a","feedback":["Cleared.","Paused."]},"expect":{"type":"input.text.append","source":"typed","text":"Cleared.\n\nPaused.\n\na"}},
   {"request":{"op":"closeMessage","version":1},"expect":{"type":"session.close"}},
   {"request":{"op":"submit","version":1,"generation":1,"id":"first"},"expect":{"task":"submitting","working":true}},
   {"request":{"op":"submit","version":1,"generation":1,"id":"second"},"expect":{"task":"submitting","working":true}},

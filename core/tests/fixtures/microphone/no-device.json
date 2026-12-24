@@ -1,0 +1,10 @@
+[
+  {"request": {"version": 1, "now": 0, "event": {"type": "enable", "device": null}}, "response": {"version": 1, "revision": 1, "phase": "waiting", "wakeAt": null, "action": null}},
+  {"request": {"version": 1, "now": 9000, "event": {"type": "tick", "device": null}}, "response": {"version": 1, "revision": 1, "phase": "waiting", "wakeAt": null, "action": null}},
+  {"request": {"version": 1, "now": 9001, "event": {"type": "defaultChanged", "device": "usb"}}, "response": {"version": 1, "revision": 2, "phase": "starting", "wakeAt": null, "action": {"type": "start", "revision": 2, "device": "usb"}}},
+  {"request": {"version": 1, "now": 9002, "event": {"type": "started", "revision": 2}}, "response": {"version": 1, "revision": 2, "phase": "running", "wakeAt": null, "action": null}},
+  {"request": {"version": 1, "now": 9003, "event": {"type": "defaultChanged", "device": null}}, "response": {"version": 1, "revision": 3, "phase": "waiting", "wakeAt": null, "action": {"type": "stop"}}},
+  {"request": {"version": 1, "now": 20000, "event": {"type": "defaultChanged", "device": null}}, "response": {"version": 1, "revision": 4, "phase": "waiting", "wakeAt": null, "action": null}},
+  {"request": {"version": 1, "now": 20001, "event": {"type": "defaultChanged", "device": "built-in"}}, "response": {"version": 1, "revision": 5, "phase": "starting", "wakeAt": null, "action": {"type": "start", "revision": 5, "device": "built-in"}}},
+  {"request": {"version": 1, "now": 20002, "event": {"type": "disable"}}, "response": {"version": 1, "revision": 6, "phase": "off", "wakeAt": null, "action": {"type": "stop"}}}
+]

@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-sealed class CaptureCard : Form
+sealed class CaptureCard : TopmostForm
 {
     [DllImport("user32.dll")]
     static extern bool GetWindowDisplayAffinity(nint window, out uint affinity);
@@ -119,7 +119,6 @@ sealed class CaptureCard : Form
         ClientSize = large ? new Size(Math.Min(1920, bounds.Width - 96), Math.Min(1200, bounds.Height - 96))
                            : new Size(384, 192);
         DoubleBuffered = true;
-        TopMost = true;
         timer.Tick += (_, _) => Refresh();
     }
 

@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Value, json};
 
+use super::Session;
 use super::command::Command;
 use super::value::{number, string};
 
@@ -116,4 +117,12 @@ pub fn check(outcome: Option<Outcome>, deadline: f64, now: f64, current: bool) -
     } else {
         outcome
     }
+}
+
+pub fn approved(session: &mut Session, now_ntp: i64) -> Value {
+    let dropped = session.queue.drain_needing_frame();
+    session.freshness.interrupt(now_ntp);
+    let ends_session = !dropped.is_empty() || session.queue.review_interrupted();
+    let skipped: Vec<Value> = dropped.iter().map(|entry| super::fault::dropped_entry(entry, "review_cancelled")).collect();
+    json!({"endsSession": ends_session, "skipped": skipped})
 }

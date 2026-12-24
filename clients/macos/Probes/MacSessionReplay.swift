@@ -9,11 +9,22 @@ final class MacSessionReplay {
         let height: Int
     }
 
-    var receive: (([String: Any]) -> Void)?
+    var receive: (([String: Any]) -> Void)? {
+        didSet {
+            guard let receive, !queued.isEmpty else { return }
+            let events = queued
+            queued = []
+            events.forEach(receive)
+        }
+    }
+    private var queued: [[String: Any]] = []
+    private(set) var sent: [[String: Any]] = []
     private(set) var frames: [Frame] = []
     private(set) var results: [String: [String: Any]] = [:]
     private(set) var pages: [Data] = []
     var onMicrophone: ((Bool) -> Void)?
+    var sessionID: String?
+    var sendFailure: Error?
     private var failure: Error?
     private var batch = 0
 
@@ -34,6 +45,8 @@ final class MacSessionReplay {
     func record(_ data: Data) throws {
         guard data.count <= 65_536, let event = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               event["event_id"] is String else { throw Self.error("无效回执") }
+        if let sendFailure { throw sendFailure }
+        sent.append(event)
         if event["type"] as? String == "memory.history.page", let encoded = event["data"] as? String,
            let page = Data(base64Encoded: encoded) {
             pages.append(page)
@@ -45,6 +58,16 @@ final class MacSessionReplay {
             guard let id = item["command_id"] as? String, results[id] == nil else { throw Self.error("重复回执") }
             results[id] = item
         }
+    }
+
+    func takeQueued() -> [[String: Any]] {
+        defer { queued = [] }
+        return queued
+    }
+
+    func queue(_ event: [String: Any]) {
+        guard let receive else { return queued.append(event) }
+        receive(event)
     }
 
     func emit(_ event: [String: Any]) throws {
@@ -64,6 +87,16 @@ final class MacSessionReplay {
         let ready: [String: Any] = ["op": "ready", "command_id": id,
                                     "input_video_capture_ntp_ms": stamp, "command": command]
         try emit(["type": "computer.commands", "batch_seq": batch, "updates": [ready]])
+    }
+
+    func send(_ commands: [(id: String, name: String, fields: [String: Any])], cancelling: [String] = [], at stamp: Int64) throws {
+        batch += 1
+        let ready: [[String: Any]] = commands.map { item in
+            ["op": "ready", "command_id": item.id, "input_video_capture_ntp_ms": stamp,
+             "command": item.fields.merging(["type": "computer." + item.name]) { $1 }]
+        }
+        let withdrawn: [[String: Any]] = cancelling.map { ["op": "cancelled", "command_id": $0] }
+        try emit(["type": "computer.commands", "batch_seq": batch, "updates": ready + withdrawn])
     }
 
     func wait(_ reason: String, until ready: () -> Bool) async throws {

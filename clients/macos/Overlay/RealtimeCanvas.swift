@@ -22,13 +22,15 @@ final class RealtimeCanvas: NSObject, NSWindowDelegate {
 
     /// The window of core canvas `key` (`canvas_id` `name`); placement,
     /// limits and lifetime are decided by the core.
-    init(key: Int, name: String, title: String, displayBounds: CGRect, presentWindows: Bool) {
+    init(key: Int, name: String, title: String, displayBounds: CGRect, presentWindows: Bool,
+         core: RealtimeAnnotations.InkCore) {
         self.key = key
         self.name = name
         self.title = title
         self.displayBounds = displayBounds
         self.presentWindows = presentWindows
-        surface = RealtimeAnnotations.Surface(offscreenSize: presentWindows ? nil : displayBounds.size)
+        surface = RealtimeAnnotations.Surface(core: core, canvas: key, offscreenSize: presentWindows ? nil : displayBounds.size)
+        surface.size = displayBounds.size
         super.init()
     }
 
@@ -45,6 +47,7 @@ final class RealtimeCanvas: NSObject, NSWindowDelegate {
         if moved { savedFrame = nil }
         self.title = title
         self.displayBounds = displayBounds
+        surface.size = displayBounds.size
         window?.title = title
     }
 
@@ -79,9 +82,7 @@ final class RealtimeCanvas: NSObject, NSWindowDelegate {
         let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: proposed.midX, y: proposed.midY)) }
             ?? NSScreen.main
         if let screen { panel.setFrame(Self.visibleFrame(proposed, within: screen.visibleFrame), display: false) }
-        let content = RealtimeAnnotations.Drawing(frame: CGRect(origin: .zero, size: frame.size))
-        content.surface = surface
-        content.canvas = true
+        let content = RealtimeAnnotations.Drawing(surface, canvas: true, frame: CGRect(origin: .zero, size: frame.size))
         let scroll = NSScrollView(frame: panel.contentView?.bounds ?? content.bounds)
         scroll.backgroundColor = .white
         scroll.hasHorizontalScroller = true
@@ -94,16 +95,13 @@ final class RealtimeCanvas: NSObject, NSWindowDelegate {
         panel.delegate = self
         window = panel
         panel.orderFrontRegardless()
+        content.refresh()
     }
 
-    func interrupt() {
-        drawing?.stopPlayback()
-        surface.interrupt()
-        redraw()
-    }
+    func stopPlayback() { drawing?.stopPlayback() }
 
     func redraw() {
-        drawing?.needsDisplay = true
+        drawing?.refresh()
     }
 
     func windowWillClose(_ notification: Notification) {

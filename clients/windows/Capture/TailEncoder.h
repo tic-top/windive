@@ -3,6 +3,7 @@
 #pragma once
 #include "../third_party/tailremote/Encoder.h"
 #include "../third_party/tailremote/CapturePolicy.h"
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -44,6 +45,8 @@ struct TailEncoder {
     LONGLONG origin = 0, frequency = 1;
     LONGLONG lastIdrCapture = 0;
     int64_t lastPts = -1;
+    int64_t ceiling = 0;
+    double fps = 60, quality = 1;
     // An IDR is owed to every capture submitted after `keyAfter`; `keyPts` is the submission asked
     // to be one (-1: none in flight).
     bool wantKey = true, started = false;
@@ -58,7 +61,8 @@ struct TailEncoder {
         std::string error;
         D3D11_TEXTURE2D_DESC desc{};
         sample->GetDesc(&desc);
-        int bitrate = (int)skydive_target_bitrate((int64_t)desc.Width * (int64_t)desc.Height, 60.0, 1.0);
+        ceiling = skydive_target_bitrate((int64_t)desc.Width * (int64_t)desc.Height, fps, quality);
+        const int bitrate = int(ceiling);
         if (desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM) {
             ComPtr<ID3D11Device> device;
             sample->GetDevice(&device);
@@ -68,15 +72,20 @@ struct TailEncoder {
             desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
             HR(device->CreateTexture2D(&desc, nullptr, &readback));
             nv12.resize(size_t(desc.Width) * desc.Height * 3 / 2);
-            encoder = tv::selectNv12Encoder(desc.Width, desc.Height, tv::VideoCodec::H264, 60, bitrate, implementation, {}, &error);
+            encoder = tv::selectNv12Encoder(desc.Width, desc.Height, tv::VideoCodec::H264, int(std::ceil(fps)), bitrate, implementation, {}, &error);
         } else {
-            encoder = tv::selectEncoder(sample, 0, tv::VideoCodec::H264, 60, bitrate, implementation, {}, &error);
+            encoder = tv::selectEncoder(sample, 0, tv::VideoCodec::H264, int(std::ceil(fps)), bitrate, implementation, {}, &error);
         }
         if (!encoder) {
             std::fprintf(stderr, "No H264 encoder: %s\n", error.c_str());
             videoFailure(E_FAIL, "encoderSelect", __LINE__);
         }
         std::fprintf(stderr, "encoder=%s name=%s bitrate=%d\n", implementation.c_str(), encoder->friendlyName().c_str(), bitrate);
+    }
+
+    void setEstimate(int64_t estimate) {
+        SkydiveEncoderRate rate{};
+        if (skydive_encoder_rate(ceiling, estimate, &rate)) encoder->setBitrate(int(rate.average));
     }
 
     void requestKey() {

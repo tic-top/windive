@@ -38,6 +38,8 @@ extension RealtimeSessionInfo {
             }
             if request["op"] as? String == "account", let token = request["token"] as? String,
                try accountID(token: token) != found["ok"] as? String { throw failure }
+            if request["op"] as? String == "user", let token = request["token"] as? String,
+               userID(token: token) != found["ok"] as? String { throw failure }
             return found
         } free: { skydive_session_free($0) }
         print("PASS shared session fixtures, \(steps) calls replayed through Swift JSON and the C ABI")

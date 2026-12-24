@@ -44,6 +44,8 @@ for (const dir of ['core/src', 'core/include', mac, win]) {
     if (!file.startsWith('clients/')) continue
     check(file, text, /\b(?:LiveKitWebRTC|LKRTCPeerConnection|SIPSorcery|WINDIVE_UNIFIED|WindiveTailRTC)\b|"--tailrtc"/,
       '桌面产品只使用 windive-rtc；独立回环对端放到 tests。')
+    check(file, text, /\bTopMost\s*=/,
+      '应用在后台时 TopMost 常常不生效，还会抢焦点；置顶窗口继承 clients/windows/UI/TopmostForm.cs。')
     const layer = file.split('/')[2]
     if (['Session', 'UI', 'Input'].includes(layer)) {
       check(file, text, /\b(?:physicalKeys|physicalButtons|quietUntil|ResumeWhenReleased|TogglePause|AnyInputHeld)\b|"windows\.(?:pause|paused|resume)"/,

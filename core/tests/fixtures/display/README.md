@@ -17,6 +17,7 @@ and require identical responses: `cargo test` (`tests/display_fixtures.rs`), Swi
   180 strip), the three layout errors, thumbnail hit tests and detail-to-video thumbnail remap.
 - `view.json`: SVIEW v1 snapshots and the ten payload bytes, including a pointer off every
   display, an invalid view and the clamped `Int32` bounds.
+- `tiles.json`: the red outline width of the pointer display's tile and the aspect fit of a thumbnail in its tile.
 - `cursor.json`: arrow placement with hotspot, negative display origin, per-axis scale and both
   origins; a pointer outside the display gives no arrow.
 - `route.json`: a session on the Windows frame: move onto a tile previews it (not while a button

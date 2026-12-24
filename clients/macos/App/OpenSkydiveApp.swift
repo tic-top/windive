@@ -1,10 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
+import Combine
 import SwiftUI
-
-private final class ComposerPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
-}
 
 struct MacPhysicalInput {
     static let unlocked = Notification.Name("com.apple.screenIsUnlocked")
@@ -47,29 +44,57 @@ struct MacPhysicalInput {
 @main
 @MainActor
 final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
-    private let controller = SessionController(overlays: SessionOverlays(), voiceCues: .systemSounds())
+    private let overlays: SessionOverlays
+    let controller: SessionController
     private var state: ViewState { controller.view }
     private let setup = SetupState()
+    private var composerObserver: AnyCancellable?
+    private let permissionGuide = PermissionCompanions.current()
     private var window: ComposerPanel?
     private var setupWindow: ComposerPanel?
-    private var settings: NSWindow?
+    private var settings: PreferencesWindow?
+    private var mover: ComposerMover?
+    private var menuBar: ComposerMenuBar?
+    private var glass: GlassPointer?
+    private var overview: ComposerOverview?
+    private var flights: DockFlights?
     private var statusItem: NSStatusItem?
-    private var statusMenu: NSMenu?
+    private var statusMenu: StatusMenuItems?
+    private var menuWatch: MenuWatch?
     private var updater: AppUpdater?
-    private var openKey: EventHotKeyRef?
-    private var stopKey: EventHotKeyRef?
-    private var eventHandler: EventHandlerRef?
+    private lazy var hotKeys = CarbonHotKeys { [weak self] in self?.hotKeyPressed($0) }
+    private lazy var shortcuts = ShortcutRegistration(store: state.settings, others: SystemShortcuts.others,
+                                                      register: { [weak self] in self?.hotKeys.register($0, $1) ?? 0 },
+                                                      unregister: { [weak self] in self?.hotKeys.unregister($0) })
+    private let account = SkydiveAccount(read: { try await SessionController.checkAccount() },
+                                         signIn: { try await SessionController.signIn() })
+    private var shortcutLabels: AnyCancellable?
+    private var offsetObserver: AnyCancellable?
     private var localKeyMonitor: Any?
     private var globalKeyMonitor: Any?
     private var outsideClickMonitor: Any?
     private var physicalInput = MacPhysicalInput()
+    private let inputMonitor = InputMonitorWatch()
+    private let keyboard: VirtualKeyboard
+    private var periodSubstitution: PeriodSubstitutionGuard?
+    private var workingObserver: AnyCancellable?
     private var lastEscape: Double?
-    private weak var previousApp: NSRunningApplication?
+    private var previousApp: NSRunningApplication?
+    private var activationObserver: AnyCancellable?
+
+    init(overlays: SessionOverlays, promptStore: UserDefaults? = nil, taskLocation: TaskLedger.Location? = nil,
+         keyboard: VirtualKeyboard? = nil) {
+        self.overlays = overlays
+        self.keyboard = keyboard ?? VirtualKeyboard()
+        controller = SessionController(overlays: overlays, voiceCues: .systemSounds(), promptStore: promptStore,
+                                       taskLocation: taskLocation)
+        super.init()
+    }
 
     static func main() {
-        HistoryLedgerProbe.writeAndExitIfRequested(Array(CommandLine.arguments.dropFirst()))
+        UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
         let app = NSApplication.shared
-        let delegate = OpenSkydiveApp()
+        let delegate = OpenSkydiveApp(overlays: SessionOverlays(), promptStore: .standard, taskLocation: .user)
         app.delegate = delegate
         app.setActivationPolicy(CommandLine.arguments.contains("--realtime-probe") ? .prohibited : .accessory)
         withExtendedLifetime(delegate) { app.run() }
@@ -77,38 +102,40 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if ProbeLauncher.launchIfRequested() { return }
-        let panel = ComposerPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.title = UICore.text("app.name")
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.isReleasedWhenClosed = false
-        panel.level = .floating
-        panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        state.openSettings(.standard, existing: setup.step == .complete)
+        let panel = ComposerPanel.floating()
         let composer = Composer(controller: controller, perform: { [weak self] action in self?.perform(action) })
-        panel.contentView = NSHostingView(rootView: composer)
-        window = panel
-        state.onPresentationChanged = { [weak self] compact, focus in
-            guard let self else { return }
-            placePanel(compact: compact)
-            if focus {
-                window?.makeKeyAndOrderFront(nil)
-            } else {
-                window?.orderFrontRegardless()
-                previousApp?.activate(options: [])
-            }
+        overlays.harbor.rest = { [state] in state.voiceOn ? .voice : state.working ? .text : .stopped }
+        let surface = NSHostingView(rootView: composer.environment(\.cursorHarbor, overlays.harbor))
+        surface.sizingOptions = []
+        panel.contentView = surface
+        attach(panel)
+        let mover = ComposerMover(panel: panel) { [state] in state.panelLayout }
+        mover.topOffset = { [state] in state.voiceCoach ? ComposerMover.topInset : state.settings.number(.composerTopOffset) }
+        let menuBar = ComposerMenuBar { [weak mover] in mover?.place() }
+        mover.area = { [weak menuBar] in menuBar?.visibleFrame(of: $0) ?? $0.visibleFrame }
+        self.mover = mover
+        self.menuBar = menuBar
+        overlays.passthrough.window = panel
+        followPointer(over: panel, mover: mover)
+        overview = ComposerOverview { [weak panel] shown in
+            panel?.collectionBehavior = ComposerOverview.behavior(ComposerPanel.everySpace, missionControl: shown)
         }
+        connectDock(panel, mover)
+        composerObserver = NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification, object: panel)
+            .sink { [setup, weak panel] _ in setup.composerHidden = panel?.isVisible != true }
+        menuWatch = MenuWatch { [weak self] open in
+            self?.controller.menuChanged(open: open)
+            self?.glass?.refresh()
+        }
+        controller.composerVisible = { [weak self] in self?.composerVisible ?? false }
+        state.onEditorResized = { [weak self] in self?.placePanel() }
+        state.bar.onChanged = { [weak self] _ in self?.placePanel() }
 
-        let menu = NSMenu()
-        for (title, action, key) in [
-            (UICore.text("status.open"), #selector(showPanel), ""),
-            (UICore.text("status.stop"), #selector(stopRun), ""),
-            (UICore.text("status.settings"), #selector(showSettings), ","),
-            (UICore.text("status.quit"), #selector(terminate), "q")
-        ] {
-            menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
-        }
+        InputStatusPanel.follow(state.settings)
+        offsetObserver = state.settings.$developer.map { _ in () }.receive(on: RunLoop.main).sink { [weak self] in self?.placePanel() }
+        let menu = StatusMenuItems(read: { [unowned self] in readStatusMenu() }, perform: { [weak self] in self?.perform($0) })
+        NSApp.mainMenu = AppMenu.main(session: sessionItems, settings: settingsItem, quit: quitItem)
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "cursorarrow.motionlines", accessibilityDescription: UICore.text("app.name"))
         item.button?.target = self
@@ -118,56 +145,175 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
         statusMenu = menu
         if Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil {
             updater = AppUpdater(statusItem: item) { [weak controller] in controller?.hasLiveSession ?? true }
-            if let updater { menu.insertItem(updater.menuItem, at: menu.items.count - 1) }
+            if let updater { menu.insertUpdate(updater.menuItem) }
         }
         setup.onStepChanged = { [weak self] step in
             guard let self else { return }
             if step == .complete { closeSetup(); showPanel() } else { showSetup() }
         }
+        setup.follow(permissionGuide) { [weak self] in self?.showSetup() }
+        let restart = ScreenPermissionRestart(store: .standard) { NSApp.terminate(nil) }
+        controller.screenPermissionRestart = restart
+        state.task = restart.restoredTask
         registerShortcuts()
+        protectPeriods(with: .live())
+        checkPermissions(launched: true)
+        followActivation()
         showPanel()
+        flights?.install()
+        NSApp.setActivationPolicy(.regular)
+    }
+
+    private var sessionItems: [AppMenu.Item] {
+        [AppMenu.Item(title: UICore.text("status.composer.show"), action: #selector(showPanel), target: self),
+         AppMenu.Item(title: UICore.text("status.stop"), action: #selector(stopRun), target: self)]
+    }
+
+    private var settingsItem: AppMenu.Item {
+        AppMenu.Item(title: UICore.text("status.settings"), action: #selector(showSettings), key: ",", target: self)
+    }
+
+    private var quitItem: AppMenu.Item {
+        AppMenu.Item(title: UICore.text("status.quit"), action: #selector(terminate), key: "q", target: self)
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { AppMenu.menu("", [sessionItems, [settingsItem]]) }
+
+    private func followActivation() {
+        activationObserver = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
+            .compactMap { $0.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication }
+            .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+            .sink { [weak self] in self?.previousApp = $0 }
+    }
+
+    private func followPointer(over panel: ComposerPanel, mover: ComposerMover) {
+        let glass = GlassPointer(panel: panel), passthrough = overlays.passthrough
+        glass.menuOpen = { [state] in state.menuOpen }
+        glass.passing = { passthrough.active }
+        glass.pressedOutside = { [weak self] in self?.panelIntent(.outside) }
+        glass.hoverChanged = { [state] in state.hovered = $0 }
+        passthrough.clear = { [weak glass] in glass?.inside == false }
+        passthrough.covers = { [weak glass] in glass?.covers($0) == true }
+        mover.grips = { [weak glass] in glass?.drags(at: $0) != false }
+        glass.watch()
+        self.glass = glass
+    }
+
+    func attach(_ panel: ComposerPanel) {
+        window = panel
+        borrowKeyboard(for: panel)
+        state.onPresentationChanged = { [weak self] focus in
+            guard let self else { return }
+            placePanel()
+            flights?.show(focused: focus == .claim || focus == .regain)
+            switch focus {
+            case .claim: keyboard.focus(asked: true)
+            case .regain: keyboard.focus(asked: false)
+            case .keep: window?.orderFrontRegardless()
+            case .release: window?.isKeyWindow == true ? leaveInput() : window?.orderFrontRegardless()
+            }
+            glass?.refresh()
+        }
+    }
+
+    private func borrowKeyboard(for panel: ComposerPanel) {
+        keyboard.mode = { [weak self] in self?.state.settings.string(.keyboardFocus) ?? "off" }
+        keyboard.shortcuts = { [weak self] in self?.shortcuts.registered ?? [] }
+        keyboard.visible = { [weak self, weak panel] in panel?.isVisible == true && self?.state.compact == false }
+        keyboard.changed = { [weak panel] in panel?.borrowsKeyboard = $0 }
+        keyboard.claim = { [weak panel] in panel?.makeKeyAndOrderFront(nil) }
+        keyboard.show = { [weak panel] in panel?.orderFrontRegardless() }
+        keyboard.deliver = { [weak self, weak panel] event in
+            if event.type == .keyDown { self?.handleEscape(event) }
+            panel?.type(event)
+        }
+        panel.onPress = { [weak self] in
+            guard let self, !state.compact, !keyboard.isCapturing else { return false }
+            return keyboard.begin(asked: true) == .captures
+        }
+        panel.onDrag = { [weak self] in self?.keyboard.end() }
+        panel.onHide = { [weak self] in self?.keyboard.end() }
+    }
+
+    func protectPeriods(with period: PeriodSubstitutionGuard) {
+        periodSubstitution = period
+        workingObserver = state.$working.sink { period.setActive($0) }
+    }
+
+    private func checkPermissions(launched: Bool = false) {
+        controller.refreshPermissions()
+        setup.checkPermissions(capture: state.hasCapture, control: state.control, launched: launched)
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         controller.refreshPermissions()
         reconcileInput()
         if setupWindow?.isVisible == true {
+            checkPermissions()
             setup.refreshMicrophonePermission()
             if setup.step == .account { Task { await setup.checkAccount() } }
         }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        showPanel()
-        return true
+        let sender = AppMenu.sender(of: NSAppleEventManager.shared().currentAppleEvent)
+        AppMenu.opensFromDock(sender) ? panelIntent(.dock) : showPanel()
+        return false
+    }
+
+    private func connectDock(_ panel: ComposerPanel, _ mover: ComposerMover) {
+        let flights = DockFlights(panel: panel)
+        self.flights = flights
+        mover.contentHeight = { [state] in state.contentHeight }
+        flights.place = { [weak mover] in mover?.place() }
+        flights.resting = { [weak mover, weak panel] in
+            guard let mover, let screen = panel?.screen ?? NSScreen.main else { return nil }
+            return (mover.resting(on: screen), screen)
+        }
+        flights.open = { [weak self] in self?.showPanel() }
+        flights.close = { [weak self] in self?.panelIntent(.close) }
+        flights.composer = { [weak mover] event in _ = mover?.swipes(event, source: .dock) }
+        flights.working = { [state] in state.working }
+        mover.docks = { [weak self] thrown in self?.dock(thrown) }
+    }
+
+    private func dock(_ thrown: DockFlight.Throw) {
+        controller.discardVoice()
+        flights?.hide(thrown: thrown)
+        returnFocus()
+    }
+
+    private func hidePanel() {
+        mover?.abandonSwipe()
+        flights?.hide()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         DistributedNotificationCenter.default().removeObserver(self, name: MacPhysicalInput.unlocked, object: nil)
+        keyboard.finish()
         controller.disconnect()
+        periodSubstitution?.finish()
         controller.clearCanvases()
-        if let openKey { UnregisterEventHotKey(openKey) }
-        if let stopKey { UnregisterEventHotKey(stopKey) }
-        if let eventHandler { RemoveEventHandler(eventHandler) }
         if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
+        inputMonitor.end()
+        glass?.stop()
+        overview?.stop()
         if let globalKeyMonitor { NSEvent.removeMonitor(globalKeyMonitor) }
         if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
     }
 
-    private func placePanel(compact: Bool) {
-        let screen = window?.screen ?? NSScreen.main
-        guard let screen else { return }
-        let bounds = screen.visibleFrame
-        let size = NSSize(width: min(bounds.width, 509), height: compact ? 154 : 116)
-        window?.setFrame(NSRect(x: bounds.midX - size.width / 2, y: bounds.maxY - size.height,
-                                width: size.width, height: size.height), display: true)
+    private func placePanel() {
+        mover?.place()
+        glass?.refresh()
+        guard let window, let screen = window.screen ?? NSScreen.main else { return }
+        state.fitInput(panelWidth: window.frame.width, visibleHeight: screen.visibleFrame.height)
     }
 
     @objc private func showPanel() {
         let front = NSWorkspace.shared.frontmostApplication
         if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = front }
-        controller.refreshPermissions()
+        checkPermissions()
         if setup.step != .complete { showSetup(); return }
         controller.expand()
         controller.prepareVoice()
@@ -195,16 +341,22 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
             setupWindow = panel
         }
         state.voiceCoach = setup.step == .microphone
-        if state.voiceCoach { controller.expand() } else { window?.orderOut(nil) }
+        if !setup.view(capture: state.hasCapture, control: state.control).composer {
+            flights?.hideNow()
+        } else if state.voiceCoach || window?.isVisible != true {
+            controller.expand()
+        }
         setupWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     private func closeSetup() {
+        if setup.step == .ready { setup.send("closed"); return }
+        setup.endRequest()
         state.voiceCoach = false
         setupWindow?.close()
         setupWindow = nil
-        window?.orderOut(nil)
+        if !controller.hasLiveSession { flights?.hideNow() }
     }
 
     private func activateMicrophone() {
@@ -220,44 +372,69 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
         if setup.step == .shortcut, setupWindow?.isVisible == true {
             setup.send("shortcut")
         } else {
-            showPanel()
+            panelIntent(.shortcut)
         }
     }
 
     @objc private func statusPressed() {
         if NSApp.currentEvent?.type == .rightMouseUp, let button = statusItem?.button {
             let point = NSPoint(x: button.bounds.minX, y: button.bounds.maxY)
-            statusMenu?.popUp(positioning: nil, at: point, in: button)
+            statusMenu?.menu.popUp(positioning: nil, at: point, in: button)
         } else {
             panelIntent(.tray)
         }
     }
 
+    private var composerVisible: Bool { window?.isVisible == true && !state.compact }
+
     private func panelIntent(_ intent: ApplicationCore.PanelIntent) {
         switch ApplicationCore.panel(intent, setupComplete: setup.step == .complete, working: state.working,
                                      voiceOn: state.voiceOn, voiceStarting: state.voiceStarting,
-                                     blocked: state.needsPermissions || state.notice != nil,
-                                     expandedVisible: window?.isVisible == true && !state.compact) {
+                                     expandedVisible: composerVisible || intent == .dock && window?.isVisible == true,
+                                     focused: window?.isKeyWindow == true, hasDraft: !state.task.isEmpty,
+                                     keepSession: state.settings.flag(.keepSession)) {
         case .none: break
         case .show: showPanel()
-        case .collapse: controller.setCompact(true)
-        case .hide:
-            controller.discardVoice()
-            window?.orderOut(nil)
+        case .collapse: controller.leave(.outsidePress)
+        case .hide: hideComposer()
         case .disconnectAndHide: stopAndHide()
+        case .hintClose: state.hintClose()
+        case .clearDraft:
+            guard let editor = window?.firstResponder as? PromptEditor.Editor else { return state.task = "" }
+            editor.clearDraft()
+        case .leaveInput:
+            state.bar.send(.leaveInput)
+            leaveInput()
+        case .stop: controller.stop()
         }
+    }
+
+    private func leaveInput() {
+        window?.makeFirstResponder(nil)
+        window?.orderOut(nil)
+        window?.orderFrontRegardless()
+        returnFocus()
+    }
+
+    private func returnFocus() {
+        let front = NSWorkspace.shared.frontmostApplication
+        guard NSApp.isActive || front?.processIdentifier == ProcessInfo.processInfo.processIdentifier else {
+            front?.activate(options: [])
+            return
+        }
+        if let previousApp, !previousApp.isTerminated {
+            NSApp.yieldActivation(to: previousApp)
+            previousApp.activate(from: .current, options: [])
+        }
+        NSApp.deactivate()
     }
 
     @objc private func showSettings() {
         if settings == nil {
-            let contents = SettingsForm(state: state)
-            let panel = NSWindow(contentViewController: NSHostingController(rootView: contents))
-            panel.title = UICore.text("settings.title")
-            panel.styleMask = [.titled, .closable]
-            panel.isReleasedWhenClosed = false
-            panel.center()
-            settings = panel
+            settings = PreferencesWindow(SettingsForm(state: state, settings: state.settings, shortcuts: shortcuts, account: account,
+                                                   requiresAccount: SessionController.requiresAccount))
         }
+        if SessionController.requiresAccount { account.check() }
         settings?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -265,36 +442,72 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
     @objc private func stopRun() { stopAndHide() }
     @objc private func terminate() { NSApp.terminate(nil) }
 
-    private func stopAndHide() {
-        controller.disconnect(.stopShortcut)
-        window?.orderOut(nil)
-        previousApp?.activate(options: [])
+    private func readStatusMenu() -> UICore.StatusMenu {
+        .read(setupComplete: setup.step == .complete, visible: window?.isVisible == true, active: controller.hasLiveSession,
+              keepSession: state.settings.flag(.keepSession))
     }
 
-    private func outsideClick() {
-        guard let window, !window.frame.contains(NSEvent.mouseLocation) else { return }
-        panelIntent(.outside)
+    private func perform(_ command: StatusMenuItems.Command) {
+        switch command {
+        case .composer(.continueSetup), .composer(.show): showPanel()
+        case .composer(.hide): hideComposer()
+        case .composer(.stopAndHide), .stop: stopAndHide()
+        case .settings: showSettings()
+        case .about: StatusMenuItems.showAbout()
+        case .quit: NSApp.terminate(nil)
+        }
+    }
+
+    private func hideComposer() {
+        controller.discardVoice()
+        controller.composerFocusChanged(false)
+        window?.makeFirstResponder(nil)
+        hidePanel()
+        returnFocus()
+    }
+
+    private func stopShortcutPressed() {
+        controller.clearInk()
+        stopAndHide()
+    }
+
+    private func stopAndHide() {
+        if controller.hasLiveSession { controller.disconnect(.stopShortcut) } else { controller.discardVoice() }
+        hidePanel()
+        returnFocus()
     }
 
     private func perform(_ action: ComposerAction) {
         switch action {
         case .submit: controller.submit()
+        case .submitAndReopen: controller.submit(reopen: true)
+        case .escape: panelIntent(.escape)
         case .endVoice: controller.toggleVoice()
-        case .resumeVoice: controller.resumeVoice()
+        case .toggleMute: controller.toggleMute()
         case .stop: controller.stop()
         case .speak: activateMicrophone()
         case .openLogo: panelIntent(.logo)
         case .openSettings: showSettings()
-        case .dismiss(let action): dismissComposer(action)
+        case .dismiss: panelIntent(.close)
+        case .notice(let notice): perform(notice)
         }
     }
 
-    private func dismissComposer(_ action: UICore.Dismiss) {
-        switch action {
-        case .collapse: controller.setCompact(true)
-        case .hide:
-            controller.discardVoice()
-            window?.orderOut(nil)
+    private func perform(_ notice: ComposerBar.ShownNotice) {
+        switch notice.action {
+        case .source:
+            if let link = notice.link { NSWorkspace.shared.open(link) }
+            state.bar.onAction?(notice)
+        case .retry, .switchModelAndRetry: controller.retry()
+        case .signIn: showSetup()
+        case .accessibilitySettings: controller.requestControl()
+        case .screenSettings: controller.requestCapture()
+        case .checkScreenRecording: controller.refreshPermissions()
+        case .allowMicrophone: activateMicrophone()
+        case .microphoneSettings: controller.requestMicrophoneSettings()
+        case .engineSettings: showSettings()
+        case .edit: controller.editFailed()
+        case nil: break
         }
     }
 
@@ -303,9 +516,14 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
               event.cgEvent?.getIntegerValueField(.eventSourceUserData) != RealtimeInput.marker else { return }
         if setupWindow?.isKeyWindow == true { closeSetup(); return }
         // The Esc-twice rule is the core's (`core/src/ui/mod.rs` `escape`).
-        let press = UICore.escape(at: Date().timeIntervalSinceReferenceDate, previous: lastEscape)
+        let live = controller.hasLiveSession
+        let press = UICore.escape(active: live, composing: PromptEditor.composing(in: window), drawings: controller.hasInk,
+                                  typing: PromptEditor.focused(in: window),
+                                  at: Date().timeIntervalSinceReferenceDate, previous: lastEscape)
         lastEscape = press.previous
-        if press.stop, window?.isVisible == true || state.working || state.voiceOn { stopAndHide() }
+        guard press.stop else { return }
+        controller.clearInk()
+        if live { stopAndHide() }
     }
 
     @objc private func inputDesktopActivated(_ notification: Notification) {
@@ -321,6 +539,9 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
     }
 
     private func registerShortcuts() {
+        inputMonitor.start(live: { [weak self] in self?.controller.hasLiveSession ?? false }) { [weak self] in
+            self?.controller.finish(UICore.text("notice.inputMonitorStopped"))
+        }
         let activated = #selector(inputDesktopActivated(_:))
         DistributedNotificationCenter.default().addObserver(self, selector: activated, name: MacPhysicalInput.unlocked, object: nil)
         for name in [NSWorkspace.sessionDidBecomeActiveNotification, NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
@@ -345,10 +566,17 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: releases.union([
             .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .keyDown,
             .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged
-        ])) { [weak self] event in
+        ]), handler: outsideInput())
+        startShortcuts()
+    }
+
+    func outsideInput() -> (NSEvent) -> Void {
+        { [weak self] event in
             let source = event.cgEvent
             guard source?.getIntegerValueField(.eventSourceUserData) != RealtimeInput.marker else { return }
             let type = MacPhysicalInput.transition(event)
+            if event.type == .flagsChanged, type == .keyDown,
+               MainActor.assumeIsolated({ self?.keyboard.isCapturing == true }) { return }
             let button: Int?
             switch type {
             case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
@@ -371,31 +599,43 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
                 self?.controller.userInput(type, key: key, button: button,
                                            timeNS: MacPhysicalInput.timeNS(source?.timestamp))
                 if self?.physicalInput.retry(on: type) == true { self?.reconcileInput() }
-                if type == .leftMouseDown { self?.outsideClick() }
+                switch type {
+                case .leftMouseDown:
+                    self?.glass?.pressed(at: NSEvent.mouseLocation)
+                    self?.keyboard.end()
+                case .rightMouseDown, .otherMouseDown: self?.keyboard.end()
+                default: break
+                }
             }
         }
-        var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let id = EventHotKeyID(signature: 0x4F534B59, id: 1)
-        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
-            var received = EventHotKeyID()
-            guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
-                                    nil, MemoryLayout<EventHotKeyID>.size, nil, &received) == noErr,
-                  received.signature == 0x4F534B59, let context else {
-                return OSStatus(eventNotHandledErr)
-            }
-            let app = Unmanaged<OpenSkydiveApp>.fromOpaque(context).takeUnretainedValue()
-            switch received.id {
-            case 1: DispatchQueue.main.async { app.shortcutPressed() }
-            case 2: DispatchQueue.main.async { app.stopAndHide() }
-            default: return OSStatus(eventNotHandledErr)
-            }
-            return noErr
-        }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &eventHandler)
-        if status == noErr {
-            RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey), id, GetApplicationEventTarget(), 0, &openKey)
-            let stopID = EventHotKeyID(signature: id.signature, id: 2)
-            RegisterEventHotKey(UInt32(kVK_ANSI_Period), UInt32(cmdKey | shiftKey), stopID,
-                                GetApplicationEventTarget(), 0, &stopKey)
+    }
+
+    private func startShortcuts() {
+        shortcutLabels = shortcuts.objectWillChange.sink { [weak self] in
+            DispatchQueue.main.async { self?.shortcutsChanged() }
+        }
+        state.onConnectedChanged = { [weak self] in self?.sessionChanged($0) }
+        controller.deliverShortcuts { [weak self] in self?.shortcuts.registered ?? [] }
+        shortcuts.start()
+        shortcutsChanged()
+        if let problem = shortcuts.problems[.open] { state.notice = problem }
+    }
+
+    func sessionChanged(_ connected: Bool) {
+        shortcuts.sessionActive = connected
+        if let problem = shortcuts.problems[.stop], connected { DispatchQueue.main.async { self.state.notice = problem } }
+    }
+
+    private func shortcutsChanged() {
+        setup.shortcut = shortcuts.label(.open)
+        state.stopShortcut = shortcuts.label(.stop)
+    }
+
+    private func hotKeyPressed(_ token: UInt32) {
+        switch shortcuts.setting(for: token) {
+        case .open: shortcutPressed()
+        case .stop: stopShortcutPressed()
+        default: break
         }
     }
 }

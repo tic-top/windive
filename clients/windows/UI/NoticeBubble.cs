@@ -2,9 +2,6 @@ using System.Drawing.Drawing2D;
 
 sealed partial class Realtime
 {
-    /// The notice row's actions are labelled like macOS `noticeRow` (Reconnect voice), so they never read as
-    /// another composer icon beside the microphone.
-    readonly NoticeButton reconnect = new(UICore.Text("composer.reconnectVoice")) { Visible = false };
     /// Copies the whole notice: the bubble shows at most three lines of it.
     readonly NoticeButton copyError = new(CopyLabel) { Visible = false };
     readonly NoticeButton sendDiagnostics = new(UICore.Text("diagnostics.send")) { Visible = false };
@@ -20,7 +17,6 @@ sealed partial class Realtime
     /// The notice text's font, at `noticeFontDpi`: 12 px per 96 DPI (`noticeRow`, 12 pt), measured and drawn
     /// with the same flags (`NoticeLabel`).
     int noticeFontDpi;
-    bool canReconnectVoice;
     bool canSendDiagnostics;
     /// This window starts from a checkpoint (`windows.consent.resume` on the consent line).
     bool resumesCheckpoint;
@@ -32,18 +28,19 @@ sealed partial class Realtime
 
     static readonly string CopyLabel = UICore.Text("windows.copyError"), CopiedLabel = UICore.Text("windows.copied");
 
-    /// The bubble on screen; empty while it is hidden. `ProtectControls` keeps the model's pointer off it.
     Rectangle NoticeBounds => noticeBubble is { IsDisposed: false, Visible: true } bubble ? bubble.Bounds : Rectangle.Empty;
 
     /// The display picker in the bubble has the keyboard focus (the composer's `ContainsFocus` does not see it).
     bool NoticeFocused => noticeBubble is { IsDisposed: false } bubble && bubble.ContainsFocus;
 
-    void SetComposerStatus(string text, bool isError = false, bool reconnectVoice = false, bool copy = false, bool diagnostics = false)
+    void SetComposerStatus(string text, bool isError = false, bool copy = false, bool diagnostics = false, bool keepsFailed = false)
     {
+        if (!keepsFailed) ReleaseFailed();
+        showsIssue = false;
         hasNotice = isError && !string.IsNullOrWhiteSpace(text);
         copyable = hasNotice && copy;
-        canReconnectVoice = hasNotice && reconnectVoice;
         canSendDiagnostics = hasNotice && diagnostics;
+        viewState.Bar.Show(hasNotice ? new ComposerBar.Notice { Message = text } : null, ComposerBar.Source.Work);
         copyError.Text = copyError.AccessibleName = CopyLabel;
         if (text == status.Text) LayoutNoticeBubble();
         else status.Text = text;
@@ -56,7 +53,9 @@ sealed partial class Realtime
     void DismissNotice()
     {
         if (!CanDismissNotice) return;
-        hasNotice = copyable = canReconnectVoice = canSendDiagnostics = false;
+        hasNotice = copyable = canSendDiagnostics = showsIssue = false;
+        viewState.Bar.Dismiss(ComposerBar.Source.Work);
+        viewState.Bar.Show(null, ComposerBar.Source.Work);
         if (Live) UpdateSharingStatus();
         else
         {
@@ -118,7 +117,7 @@ sealed partial class Realtime
         status.Wraps = true;
         displays.FlatStyle = FlatStyle.Flat;
         // Mac's order: the text, the labelled actions, the ×; the picker on a row of its own below them.
-        bubble.Body.Controls.AddRange([status, reconnect, sendDiagnostics, copyError, dismissNotice, displays]);
+        bubble.Body.Controls.AddRange([.. noticeRows.SelectMany(row => row.Controls), status, sendDiagnostics, copyError, dismissNotice, displays]);
         bubble.ContextMenuStrip = bubble.Body.ContextMenuStrip = menu;
         bubble.Tips.SetToolTip(dismissNotice, dismissNotice.Text);
         copyError.Click += (_, _) => CopyError(Clipboard.SetText);
@@ -126,10 +125,6 @@ sealed partial class Realtime
         sendDiagnostics.Click += (_, _) =>
         {
             if (canSendDiagnostics) controller.SendDiagnostics();
-        };
-        reconnect.Click += (_, _) =>
-        {
-            if (canReconnectVoice && !controller.Running && prompt.TextLength == 0) perform(ComposerAction.Speak);
         };
         status.TextChanged += (_, _) => LayoutNoticeBubble();
         displays.EnabledChanged += (_, _) => LayoutNoticeBubble();
@@ -157,27 +152,30 @@ sealed partial class Realtime
     List<NoticeButton> NoticeActions()
     {
         var actions = new List<NoticeButton>();
-        if (canReconnectVoice && !controller.Running && prompt.TextLength == 0) actions.Add(reconnect);
         if (canSendDiagnostics && controller.CanSendDiagnostics) actions.Add(sendDiagnostics);
         if (copyable) actions.Add(copyError);
-        if (CanDismissNotice) actions.Add(dismissNotice);
+        if (CanDismissNotice && !ShowsWorkRow) actions.Add(dismissNotice);
         return actions;
     }
+
+    bool ShowsWorkRow => noticeRows.Any(row => row.Shown is ComposerBar.Row.Notice { Shown.Source: ComposerBar.Source.Work });
 
     void LayoutNoticeBubble()
     {
         if (Disposing || IsDisposed || NoticeWindowOrNull() is not { } bubble) return;
         int Px(float n) => Realtime.Px(this, n);
         // Collapsed, macOS keeps its notice row under the pill; the Windows sharing lines stay with the composer.
-        bool underPill = compact && pill is { IsDisposed: false, Visible: true } && hasNotice;
+        ShowRows();
+        bool rowsShown = noticeRows.Any(row => row.Shown != null);
+        bool underPill = compact && pill is { IsDisposed: false, Visible: true } && (hasNotice || rowsShown);
         var actions = NoticeActions();
-        bool text = !string.IsNullOrEmpty(status.Text);
+        bool text = !string.IsNullOrEmpty(status.Text) && (hasNotice || !underPill) && !ShowsWorkRow;
         bool picker = displays.Items.Count > 1 && displays.Enabled && !compact;
-        foreach (var button in new[] { reconnect, sendDiagnostics, copyError, dismissNotice }) button.Visible = actions.Contains(button);
+        foreach (var button in new[] { sendDiagnostics, copyError, dismissNotice }) button.Visible = actions.Contains(button);
         status.Visible = text;
         displays.Visible = picker;
         if (!floatingReady || !underPill && (!Visible || WindowState == FormWindowState.Minimized || compact) ||
-            !text && actions.Count == 0 && !picker)
+            !text && actions.Count == 0 && !picker && !rowsShown)
         {
             if (bubble.Visible) bubble.Hide();
             return;
@@ -213,6 +211,11 @@ sealed partial class Realtime
         int rowWidth = textWidth + (text && actions.Count > 0 ? gap : 0) + actionsWidth;
         int rowHeight = Math.Max(textHeight, sizes.Length > 0 ? sizes.Max(size => size.Height) : 0);
 
+        var rows = MeasureRows(limit - 2 * padX);
+        int rowsWidth = rows.Select(row => row.Width).DefaultIfEmpty(0).Max();
+        int rowsHeight = rows.Sum(row => row.Height) + rowGap * Math.Max(0, rows.Length - 1);
+        if (rowsHeight > 0 && rowHeight > 0) rowsHeight += rowGap;
+
         int pickerWidth = 0, pickerHeight = 0, pickerGap = 0;
         if (picker)
         {
@@ -220,10 +223,10 @@ sealed partial class Realtime
                 .Select(item => TextRenderer.MeasureText(displays.GetItemText(item), displays.Font).Width).DefaultIfEmpty(0).Max();
             pickerWidth = Math.Clamp(widest + Px(34), Px(160), Math.Max(Px(160), limit - 2 * padX));
             pickerHeight = displays.PreferredHeight;
-            pickerGap = rowHeight > 0 ? rowGap : 0;
+            pickerGap = rowsHeight + rowHeight > 0 ? rowGap : 0;
         }
-        int width = 2 * padX + Math.Max(rowWidth, pickerWidth);
-        int height = 2 * padY + rowHeight + pickerGap + pickerHeight;
+        int width = 2 * padX + Math.Max(Math.Max(rowWidth, rowsWidth), pickerWidth);
+        int height = 2 * padY + rowsHeight + rowHeight + pickerGap + pickerHeight;
 
         int left = capsule.Left + (capsule.Width - width) / 2, top = capsule.Bottom + Px(8);
         // `--windows-probe` and `--ui-snapshots` keep the composer off screen; there the bubble stays beside it.
@@ -246,17 +249,24 @@ sealed partial class Realtime
             body.BorderWidth = Px(1);
             body.Radius = Px(13);
             body.SetBounds(0, 0, width, height);
-            status.SetBounds(padX, padY + (rowHeight - textHeight) / 2, textWidth, textHeight);
+            int rowTop = padY;
+            foreach (var row in rows)
+            {
+                PlaceRow(row, padX, rowTop);
+                rowTop += row.Height + rowGap;
+            }
+            int textTop = padY + rowsHeight;
+            status.SetBounds(padX, textTop + (rowHeight - textHeight) / 2, textWidth, textHeight);
             int x = width - padX - actionsWidth;
             for (int index = 0; index < actions.Count; ++index)
             {
                 var button = actions[index];
                 var size = sizes[index];
-                button.SetBounds(x, padY + (rowHeight - size.Height) / 2, size.Width, size.Height);
+                button.SetBounds(x, textTop + (rowHeight - size.Height) / 2, size.Width, size.Height);
                 button.AccessibleName = button.Text;
                 x += size.Width + gap;
             }
-            if (picker) displays.SetBounds(padX, padY + rowHeight + pickerGap, pickerWidth, pickerHeight);
+            if (picker) displays.SetBounds(padX, textTop + rowHeight + pickerGap, pickerWidth, pickerHeight);
         }
         finally
         {
@@ -270,7 +280,7 @@ sealed partial class Realtime
 
     /// The notice row's own window: borderless, top-most, never activated by a click (WS_EX_NOACTIVATE), off the
     /// taskbar and Alt+Tab (WS_EX_TOOLWINDOW). Only a click on `Activating` (the display picker) activates it.
-    sealed class NoticeWindow : Form
+    sealed class NoticeWindow : TopmostForm
     {
         internal readonly Surface Body = new();
         /// Shown also while the bubble is not active (the composer or another app is).
@@ -319,12 +329,66 @@ sealed partial class Realtime
     {
         internal const TextFormatFlags Flags = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix;
         internal bool Wraps { get; set; }
+        readonly PlatterAnimation platter = new();
+        readonly System.Windows.Forms.Timer replacing;
+
+        public NoticeLabel() => replacing = MotionClock.Timer(RenderReplacement);
+
+        internal bool Replacing => replacing.Enabled;
+
+        internal void Replace(string title, bool fades)
+        {
+            if (Text == title) return;
+            double now = MotionClock.Now;
+            platter.Show(fades ? title : null, new(Width, Height, 0), now, fades && Visible && MotionClock.Animated);
+            Text = AccessibleName = title;
+            MotionClock.Run(replacing, platter.Moving(now));
+        }
+
+        void RenderReplacement()
+        {
+            Invalidate();
+            MotionClock.Run(replacing, platter.Moving(MotionClock.Now));
+        }
+
+        void PaintReplacement(Graphics graphics, PlatterAnimation.Shown shown)
+        {
+            void Draw(string text, double opacity) =>
+                TextRenderer.DrawText(graphics, text, Font, ClientRectangle, Mixed(BackColor, ForeColor, opacity), Flags | TextFormatFlags.EndEllipsis);
+            graphics.Clear(BackColor);
+            if (shown.Outgoing is { } outgoing && shown.Frame.Outgoing.Opacity > shown.Frame.Incoming.Opacity)
+            {
+                Draw(Text, shown.Frame.Incoming.Opacity);
+                Draw(outgoing, shown.Frame.Outgoing.Opacity);
+                return;
+            }
+            if (shown.Outgoing is { } leaving) Draw(leaving, shown.Frame.Outgoing.Opacity);
+            Draw(Text, shown.Frame.Incoming.Opacity);
+        }
+
+        static Color Mixed(Color back, Color ink, double opacity)
+        {
+            int Part(int from, int to) => (int)Math.Round(from + (to - from) * Math.Clamp(opacity, 0, 1));
+            return Color.FromArgb(Part(back.R, ink.R), Part(back.G, ink.G), Part(back.B, ink.B));
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) replacing.Dispose();
+            base.Dispose(disposing);
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             if (!Wraps)
             {
                 base.OnPaint(e);
+                return;
+            }
+            double now = MotionClock.Now;
+            if (platter.Moving(now))
+            {
+                PaintReplacement(e.Graphics, platter.At(now));
                 return;
             }
             e.Graphics.Clear(BackColor);

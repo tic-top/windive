@@ -20,7 +20,7 @@ handle response also carries `"state": {label, windowIndex}`.
 
 | op | fields | ok | errors |
 |---|---|---|---|
-| `offer` | `platform` (`macos` or `windows`), `sdp`, `reasoning`? = `medium`, `ink`? = `true`, `minimal`? = `false`, `resume`? = `{}` | the `POST /realtime/sd` body | `invalidCheckpoint` |
+| `offer` | `platform` (`macos` or `windows`), `sdp`, `reasoning`? = `medium`, `ink`? = `true`, `minimal`? = `false`, `resume`? = `{}`, `screen`? = `{points, native, displays?}` | the `POST /realtime/sd` body | `invalidCheckpoint` |
 | `login` | `authMethod`, `authToken` from the desktop helper | the account ID or `null` | `apiKey`, `signedOut` |
 | `account` | `token` (compatibility and tests only) | the account ID or `null` | |
 

@@ -19,6 +19,18 @@ private extension ScreenGeometry {
     }
 }
 
+enum StaleFrame: String, LocalizedError {
+    case current = "stale", expired, unacknowledged
+
+    var errorDescription: String? {
+        switch self {
+        case .current: "画面已过期或尚未编码。"
+        case .expired: "检查画面已过期。"
+        case .unacknowledged: "尚未确认检查画面。"
+        }
+    }
+}
+
 /// One realtime session's inspection: the sizes of ordinary and detail
 /// pictures, which encoded pictures the service may refer to, the one pending
 /// `computer.inspect` request and its acknowledgement. The bookkeeping and the
@@ -353,32 +365,27 @@ final class RealtimeInspection {
         Int(skydive_size_blocks(SkydiveSize(size), SkydiveSize(extra)))
     }
 
-    /// 原版在不超过 `budget` 块、每轴至多 255 块的网格里求最大等比尺寸，取偶数且不放大。
     nonisolated static func fit(native: CGSize, budget: Int, extra: CGSize = .zero) -> CGSize {
         CGSize(skydive_fit_size(SkydiveSize(native), Int64(budget), SkydiveSize(extra)))
     }
 
-    /// 原版（默认 `edge:1024`，偶数对齐）。
     nonisolated static func edgeSize(native: CGSize) -> CGSize {
         CGSize(skydive_edge_size(SkydiveSize(native)))
     }
 
-    /// 原版多屏时长边至少 512 才按栏厚缩小。
     nonisolated static func stripSize(_ base: CGSize, strip: CGFloat) -> CGSize {
         CGSize(skydive_strip_size(SkydiveSize(base), Double(strip)))
     }
 
-    /// 原版普通帧 768 块预算，过小时按逻辑点数的 41% 放大。
     nonisolated static func streamSize(base: CGSize, points: CGSize, native: CGSize, extra: CGSize) -> CGSize {
         CGSize(skydive_stream_size(SkydiveSize(base), SkydiveSize(points), SkydiveSize(native), SkydiveSize(extra)))
     }
 
-    nonisolated static func videoSize(points: CGSize, native: CGSize, strip: CGFloat = 0) -> CGSize? {
-        let size = CGSize(skydive_video_size(SkydiveSize(points), SkydiveSize(native), Double(strip)))
+    nonisolated static func videoSize(points: CGSize, native: CGSize, strip: CGFloat = 0, scale: String? = nil) -> CGSize? {
+        let size = CGSize(skydive_scaled_video_size(SkydiveSize(points), SkydiveSize(native), Double(strip), scale))
         return size == .zero ? nil : size
     }
 
-    /// 原版按合成与活动尺寸之比放大点数和原生尺寸，取 78% 并以 2048 块为上限。
     nonisolated static func detailSize(points: CGSize, native: CGSize,
                                        multiDisplay: (active: CGSize, composite: CGSize)? = nil) -> CGSize? {
         let size = CGSize(skydive_detail_size(SkydiveSize(points), SkydiveSize(native),
@@ -435,10 +442,7 @@ final class RealtimeInspection {
         }
         let width = layout.width
         let height = layout.height
-        var output: CVPixelBuffer?
-        let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary
-        guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                                 attributes, &output) == kCVReturnSuccess, let output,
+        guard let output = ModelPixels.buffer(width: width, height: height),
               let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else {
             captureFailed()
             throw OpenSkydiveError.message("无法分配检查帧。")
@@ -520,13 +524,8 @@ final class RealtimeInspection {
         return acknowledged
     }
 
-    private static let geometryMessages = [
-        "expired": "检查画面已过期。", "unacknowledged": "尚未确认检查画面。", "stale": "画面已过期或尚未编码。"
-    ]
-
     private func failure(_ error: String?, _ command: RealtimeCommand) -> Error {
-        guard let error, let message = Self.geometryMessages[error] else { return command.unsupported }
-        return OpenSkydiveError.message(message)
+        error.flatMap(StaleFrame.init(rawValue:)) ?? command.unsupported
     }
 
     func geometry(for command: RealtimeCommand, in frame: ScreenGeometry) throws -> ScreenGeometry {

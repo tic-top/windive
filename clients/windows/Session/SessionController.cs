@@ -19,17 +19,17 @@ sealed partial class SessionController : IDisposable
     bool diagnosticsReady, diagnosticsSending;
     readonly List<string> sessionPrompts = [];
     readonly CancellationTokenSource shutdown = new();
-    readonly TaskCompletionSource verified = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly Stopwatch clock = new();
     readonly bool pattern;
     Size frame;
     readonly DisplaySelection display;
-    bool editorFocused, exitOnStop, audioReady;
+    bool editorFocused, composing, menuOpen, exitOnStop, audioReady;
     sealed record Submission(ApplicationCore.Control Control, long Resume);
     volatile Submission submission = new(default, 0);
     readonly ApplicationCore application = new();
     internal ApplicationCore.SessionInfo? Info { get; set; }
-    readonly RealtimeAnnotations annotations = new();
+    readonly RealtimeAnnotations annotations;
+    bool annotationsKept;
     /// Reopened by Start on the official endpoint once the token names its owner (`OpenHistory`).
     RealtimeHistory history;
     readonly long origin = Stopwatch.GetTimestamp();
@@ -42,11 +42,12 @@ sealed partial class SessionController : IDisposable
     RealtimeInspection? inspection;
     /// Index into `screens` the stream restarts on after a thumbnail click.
     int? switchTarget;
+    int restoredDisplay;
+    DisplayFollower? follower;
     TaskCompletionSource? switchedFrame;
     CancellationTokenSource? sourceLifetime;
     string task;
-    bool voice;
-    bool voicePaused => application.State.SuppressCommands;
+    bool voice, approving;
     /// The history owner (macOS `promptAccount`): `SKYDIVE_ACCOUNT_ID`, or on the official endpoint
     /// the token's account once Start has read the login.
     string? account;
@@ -55,9 +56,9 @@ sealed partial class SessionController : IDisposable
     readonly string scope;
     /// The checkpoint of the last window that Start resumes on the official endpoint, whose owner is
     /// known only then; elsewhere the constructor resumes it at once.
-    readonly RealtimeHistory.Continuation? resuming;
+    RealtimeHistory.Continuation? resuming;
     readonly Uri? endpoint;
-    readonly string? signalError;
+    string? signalError;
     /// The official endpoint takes the ChatGPT session of the local Codex login; another
     /// endpoint gets none (`SkydiveRealtimeSignal.usesChatGPTSession` on macOS).
     readonly bool official;
@@ -65,20 +66,64 @@ sealed partial class SessionController : IDisposable
     internal static async Task CheckAccount() => _ = await ChatGPTSession.Read();
     internal static Task<string> LoginApplication() => Task.Run(() => CodexCLIExecutableLocator.Locate().Application);
     ChatGPTSession? credentials;
-    NativeCommands? commands;
-    IRealtimePeer? peer;
-    string? session;
+    readonly string? signalSetting = Environment.GetEnvironmentVariable("SKYDIVE_SIGNAL");
+
+    sealed class Link(bool replaying, CancellationToken shutdown)
+    {
+        internal ulong Generation;
+        internal readonly bool Replaying = replaying;
+        internal readonly CancellationTokenSource Lifetime = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
+        internal readonly TaskCompletionSource Verified = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal IRealtimePeer? Peer;
+        internal NativeCommands? Commands;
+        internal string? Session;
+        internal bool IceDisconnected;
+    }
+
+    internal readonly record struct ConnectionCause(string Kind, string? Category, StopCause Source, string? Notice,
+        Exception? Failure = null, ApplicationCore.ServerFailure? ServerFailure = null, string? Reason = null,
+        bool Preparing = false, bool Success = false)
+    {
+        internal static ConnectionCause Transport(StopCause source, string? notice, Exception? failure = null,
+            bool preparing = false) => new("transport", null, source, notice, failure, Preparing: preparing);
+        internal static ConnectionCause Local(string category, StopCause source, string? notice, Exception? failure = null,
+            bool preparing = false) => new("local", category, source, notice, failure, Preparing: preparing);
+    }
+
+    sealed class SendFailure(Exception inner) : IOException(inner.Message, inner);
+
+    sealed class LocalFailure(string category, string message, Exception? inner = null) : IOException(message, inner)
+    {
+        internal string Category => category;
+    }
+
+    Link? link;
+    int connections;
+    bool ended, hasConsole;
+    string? submissionId;
+    ITimer? reconnectTimer;
+    ConnectionCause? lostCause;
+    StopCause? cancelCause;
+    internal TimeProvider Time { get; init; } = TimeProvider.System;
+    internal Func<double> Jitter { get; init; } = Random.Shared.NextDouble;
+    internal Func<Point> CursorPosition { get; init; } = () => Desktop.CursorPosition;
+    internal Func<CancellationToken, Task<ChatGPTSession>> ReadLogin { get; init; } = ChatGPTSession.Read;
+    internal Func<bool, IRealtimePeer>? CreatePeer { get; init; }
+    internal Func<IRealtimePeer, CancellationToken, Task>? StreamVideo { get; init; }
+    Link Current => link ??= new Link(false, shutdown.Token);
+    IRealtimePeer? peer { get => link?.Peer; set => Current.Peer = value; }
+    NativeCommands? commands { get => link?.Commands; set => Current.Commands = value; }
+    string? session { get => link?.Session; set => Current.Session = value; }
     volatile bool blue;
     bool ready, taskSent, running;
     bool stopping;
     long lastFrame, videoStarted;
     int result = 1;
-    /// macOS `ViewState.recentPrompts` and `resumeNext`: kept for the app run while prompts are remembered.
-    static readonly List<string> recentPrompts = [];
-    /// macOS `drafts.account`: the token account the recent prompts belong to (official endpoint).
+    internal static PromptHistory Prompts { get; set; } = new();
     static string? promptAccount;
     internal static bool ResumeNext { get; set; }
-    internal static IReadOnlyList<string> RecentPrompts => recentPrompts;
+    internal static IReadOnlyList<string> RecentPrompts => Prompts.Recent;
+    internal string? RecallPrompt(bool up, string text, bool firstLine) => Prompts.Recall(up, text, firstLine, sending: Launching);
     internal bool PatternBlue { get => blue; set => blue = value; }
 
     internal Point? ExpectedPosition => Runner.ExpectedPosition;
@@ -87,8 +132,7 @@ sealed partial class SessionController : IDisposable
     internal bool Stopping => stopping;
     internal ApplicationCore.Control Control => application.UpdateControl();
     internal uint PointerReturnMs => application.PointerReturnMs;
-    /// macOS `suppressCommands`: a voice session whose Stop halted the actions and the microphone.
-    internal bool VoicePaused => voicePaused;
+    internal bool Muted => application.State.Muted;
     internal bool Voice => voice;
     internal bool Live => running && !stopping;
     internal (bool Enabled, double Level) Microphone
@@ -101,6 +145,7 @@ sealed partial class SessionController : IDisposable
         }
     }
     internal bool CanSubmit => Live && ready && taskSent;
+    internal bool Launching => running && !taskSent;
     internal bool Checking => commands?.Checking == true;
     internal bool ExitOnStop => exitOnStop;
     internal int Result => result;
@@ -127,14 +172,28 @@ sealed partial class SessionController : IDisposable
     internal void CloseCanvas(Guid id) => annotations.CloseCanvas(id);
     internal void RemoveCanvas(Guid id) => annotations.RemoveCanvas(id);
     internal void ClearCanvases() => annotations.Reset();
+    internal bool HasInk => annotations.DesktopMarkCount > 0;
+    internal void ClearInk() => annotations.ClearAll(Live);
+    internal void TuneInk(bool session) => annotations.Configure(Settings.InkSpeed, Settings.InkSmoothing, Settings.InkTools, session);
+    internal RealtimeAnnotations KeepAnnotations()
+    {
+        annotationsKept = true;
+        annotations.Detach();
+        return annotations;
+    }
 
     internal SessionController(string[] args, RealtimeHistory.Continuation? previous, bool probe,
-        RunSettings settings, ISessionHost host)
+        RunSettings settings, ISessionHost host, RealtimeAnnotations? kept = null)
     {
         this.host = host;
+        annotations = kept ?? new RealtimeAnnotations();
+        if (previous == null) annotations.TakeFeedback();
+        kept?.Attach();
         Settings = settings;
+        TuneInk(false);
         annotations.CanvasesChanged += host.RefreshComposer;
         effects = new EffectExecutor(this, host);
+        ListenToUsage();
         sound = probe ? _ => { } : NativeSound.Play;
         VoiceCues = new VoiceCues(played => sound(played),
             error => Post(() => Stop(StopCause.ControlError, false, error.Message, failure: error)));
@@ -169,7 +228,7 @@ sealed partial class SessionController : IDisposable
         watch = host.CreateTimer(15, () =>
         {
             try { CheckState(); }
-            catch (Exception error) { Stop(StopCause.ControlError, false, error.Message, failure: error); }
+            catch (Exception error) { ControlFailed(error); }
         });
     }
 
@@ -180,8 +239,12 @@ sealed partial class SessionController : IDisposable
         ? new RealtimeHistory(application, account, scope, retainHistoryItems: !pattern && Settings.RememberPrompts)
         : RealtimeHistory.Resume(application, previous, account, scope);
 
+    Func<ApplicationCore.ControlKind, double> quietPeriod = _ => 0;
+    VideoOptions video = VideoOptions.Default;
+
     internal string PhysicalActivity(ApplicationCore.ControlEvent input)
     {
+        input = input with { QuietMs = quietPeriod(input.Kind) };
         if (!Live || application.State.Connection is not ("connecting" or "ready")) return "ignored:not_running";
         try
         {
@@ -204,31 +267,55 @@ sealed partial class SessionController : IDisposable
                     diagnostics.Record("pointerInterruption");
                 }
             }
-            if (control.Takeover == 0) return "ignored:core";
-            TakeoverInput();
-            return "takeover";
+            switch (control.Takeover)
+            {
+                case ApplicationCore.Takeover.None:
+                    return "ignored:core";
+                case ApplicationCore.Takeover.Pointer or ApplicationCore.Takeover.Keyboard or ApplicationCore.Takeover.Click:
+                    YieldInput(control.Takeover);
+                    return "yield";
+                case ApplicationCore.Takeover.Everything:
+                    TakeoverInput();
+                    return "takeover";
+                default:
+                    throw new InvalidDataException("Unknown takeover");
+            }
         }
         catch (Exception error)
         {
-            Stop(StopCause.ControlError, false, error.Message, failure: error);
+            ControlFailed(error);
             return "failed";
         }
+    }
+
+    void YieldInput(ApplicationCore.Takeover activity)
+    {
+        if (commands?.Yield(activity) is not { } releaseKeys)
+        {
+            TakeoverInput();
+            return;
+        }
+        Runner.YieldInput(releaseKeys);
+        host.RestoreControls();
+        Runner.ResetDisplay();
+        host.RefreshSharing();
     }
 
     internal void TakeoverInput()
     {
         commands?.Takeover();
         Runner.ReleaseInput();
+        host.RestoreControls();
         Runner.ResetDisplay();
         inspection?.Interrupt();
-        annotations.Clear();
+        annotations.Pause();
         host.RefreshSharing();
     }
 
     void TraceVideoGate()
     {
-        latency?.Gate(voicePaused, submission.Control.Focused != 0);
-        diagnostics.Record("gate", new { voicePaused, composerFocused = submission.Control.Focused != 0 });
+        latency?.Gate(submission.Control.Focused != 0);
+        diagnostics.Record("gate", new { composerFocused = submission.Control.Focused != 0 });
     }
 
     internal void CheckState()
@@ -240,29 +327,35 @@ sealed partial class SessionController : IDisposable
             Runner.ResetPointerTracking();
         else if (!pattern)
         {
-            var position = Desktop.CursorPosition;
+            var position = CursorPosition();
             if (Runner.PointerMoved(position, Runner.ExpectedPosition) && !host.OwnsPointer(position))
+            {
                 PhysicalActivity(new(0, 0, Kind.Move, 0));
+                Runner.FollowPointer();
+            }
         }
         // Like macOS, an interactive session has no time limit; the synthetic tests keep theirs.
         else if (pattern && clock.Elapsed.TotalSeconds > 55)
             Stop(StopCause.ProbeTimeout, false, UICore.Text("windows.timedOut"));
-        if (commands?.Paused == true || stopping || switchedFrame != null || switchTarget != null) return;
+        if (link == null || commands?.Paused == true || stopping || switchedFrame != null || switchTarget != null) return;
         long stamp = Interlocked.Read(ref lastFrame);
         if (videoStarted != 0 && stamp == 0 && Stopwatch.GetElapsedTime(videoStarted).TotalSeconds >= 32)
-            Stop(StopCause.NoFirstFrame, false, UICore.Text("windows.noFirstFrame"));
-        if (stamp != 0 && (inspection != null ? !inspection.IsHealthy : Stopwatch.GetElapsedTime(stamp).TotalSeconds >= 2))
-            Stop(StopCause.VideoStalled, false, UICore.Text("windows.videoStalled"));
+            ConnectionLost(ConnectionCause.Local("noFirstFrame", StopCause.NoFirstFrame, UICore.Text("windows.noFirstFrame")));
+        else if (stamp != 0 && (inspection != null ? !inspection.IsHealthy : Stopwatch.GetElapsedTime(stamp).TotalSeconds >= 2))
+            ConnectionLost(ConnectionCause.Local("videoStalled", StopCause.VideoStalled, UICore.Text("windows.videoStalled")));
     }
 
     /// Ends the session; `notice` is what the window shows afterwards (macOS `finish`), null for
     /// an ordinary end or a stop by the user, which macOS ends without a notice.
     internal void Stop(StopCause source, bool success, string? notice, bool interrupted = false,
-        string? reason = null, Exception? failure = null, ApplicationCore.ServerFailure? serverFailure = null)
+        string? reason = null, Exception? failure = null, ApplicationCore.ServerFailure? serverFailure = null,
+        ComposerBar.Failure.Origin? failed = null, string? returned = null)
     {
         if (stopping) return;
         lastExitKind = SessionDiagnostics.ExitKind(source.ToString(), reason);
         stopping = true;
+        EndFollowing();
+        recordsPicture = submission.Control.Submit != 0;
         submission = new(default, 0);
         latency ??= LatencyRecorder.ForVideoFailure(failure, pattern, origin);
         var stopData = LatencyRecorder.StopData(source, success, interrupted, voice, reason, failure, serverFailure);
@@ -274,8 +367,10 @@ sealed partial class SessionController : IDisposable
         result = success ? 0 : 1;
         Console.Error.WriteLine(serverFailure == null ? notice ?? (success ? "Completed" : "Stopped")
             : $"ServerFailure: {serverFailure.LogCode} ({serverFailure.LogType})");
-        host.SetStatus(abnormal ?? notice ?? "", isError: !success, reconnectVoice: serverFailure?.ReconnectVoice == true,
-            copy: failure != null || serverFailure != null, diagnostics: diagnosticsReady);
+        host.SetStatus(abnormal ?? notice ?? "", isError: !success,
+            copy: failure != null || serverFailure != null, diagnostics: diagnosticsReady, keepsFailed: !exitOnStop);
+        if (!exitOnStop)
+            host.Fail(new() { Cause = failed, Message = success ? null : notice, Title = success ? null : abnormal, Text = Unsent(returned), Voice = voice });
         try { VoiceCues.SetMicrophone(false, peer); }
         catch (Exception error) { Console.Error.WriteLine(error.Message); }
         try { Runner.ReleaseInput(); }
@@ -292,14 +387,201 @@ sealed partial class SessionController : IDisposable
             catch (Exception error) { Console.Error.WriteLine(error.Message); }
         }
         try { VoiceCues.Play(application.Dispatch("disconnect", new() { ["source"] = source.ToString() }).VoiceCue); }
-        finally { shutdown.Cancel(); }
+        finally
+        {
+            reconnectTimer?.Dispose();
+            reconnectTimer = null;
+            EndNotices();
+            if (!KeepRecording(source)) shutdown.Cancel();
+            FinishSession();
+        }
     }
 
-    internal void Interrupt(StopCause cause) => Stop(cause, false, null, true);
+    double? recordingTail;
+    volatile bool finishing;
+    volatile bool recordsPicture;
+
+    void Record(IRealtimePeer connection)
+    {
+        recordingTail = null;
+        if (pattern) return;
+        connection.RecordingFailed += reason => Post(() => RecordingFailed(reason));
+        var details = DeviceProfile.App();
+        (details["voice"], details["multi_display"]) = (voice, Settings.MultiDisplay);
+        if (!voice) details["user_prompt"] = task;
+        try { recordingTail = SessionRecording.Start(Settings.Recording, details, connection); }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error.Message);
+            RecordingFailed(null);
+        }
+    }
+
+    void RecordingFailed(string? reason)
+    {
+        recordingTail = null;
+        if (!stopping) host.SetStatus(UICore.Text(reason == "space" ? "notice.recordingSpace" : "notice.recordingFailed"), isError: true);
+    }
+
+    bool KeepRecording(StopCause source)
+    {
+        if (source is StopCause.Quit or StopCause.WindowClose || !ready || recordingTail is not > 0 || peer is not { } connection) return false;
+        double seconds = recordingTail.Value;
+        try { connection.FinishRecording(seconds); }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error.Message);
+            return false;
+        }
+        finishing = true;
+        ledger?.End();
+        shutdown.CancelAfter(TimeSpan.FromSeconds(seconds));
+        return true;
+    }
+
+    internal void Interrupt(StopCause cause)
+    {
+        if (Waiting) CancelReconnect(cause);
+        else Stop(cause, false, null, true);
+    }
+
+    internal bool Waiting => Live && application.State.Connection == "waiting";
+    internal bool Reconnecting => Live && link is { Replaying: true } && !ready;
+    internal bool IceDisconnected => Live && link is { IceDisconnected: true };
+
+    internal string? ReconnectStatus =>
+        Waiting ? application.State.Reconnect?.Note ?? UICore.Text("reconnect.title") :
+        Reconnecting || IceDisconnected ? UICore.Text("reconnect.title") : null;
+
+    ulong NowNs => (ulong)(Time.GetTimestamp() * (1e9 / Time.TimestampFrequency));
+
+    internal void ConnectionLost(ConnectionCause cause)
+    {
+        if (stopping) return;
+        if (pattern)
+        {
+            Stop(cause.Source, cause.Success, cause.Notice, true, cause.Reason, cause.Failure, cause.ServerFailure);
+            return;
+        }
+        var request = new JsonObject
+        {
+            ["cause"] = cause.Category == null ? new JsonObject { ["kind"] = cause.Kind }
+                : new JsonObject { ["kind"] = cause.Kind, ["category"] = cause.Category },
+            ["nowNs"] = NowNs, ["jitter"] = Math.Clamp(Jitter(), 0, 1), ["editing"] = editorFocused,
+            ["preparing"] = cause.Preparing
+        };
+        diagnostics.Record("lost", new { kind = cause.Kind, category = cause.Category, source = cause.Source.ToString() });
+        ApplicationCore.Snapshot state;
+        try { state = application.Dispatch("lost", request); }
+        catch (Exception error)
+        {
+            Stop(StopCause.ControlError, false, error.Message, failure: error);
+            return;
+        }
+        if (state.Ignored) return;
+        lostCause = cause;
+        _ = effects.Apply(state);
+    }
+
+    internal void ScheduleReconnect()
+    {
+        var state = application.State;
+        var previous = link;
+        link = null;
+        ShowSlowConnection(false);
+        EndFollowing();
+        ready = false;
+        audioReady = false;
+        submission = new(default, 0);
+        try { VoiceCues.SetMicrophone(false, previous?.Peer); }
+        catch (Exception error) { Console.Error.WriteLine(error.Message); }
+        try { previous?.Commands?.Interrupt(); }
+        catch (Exception error) { Console.Error.WriteLine(error.Message); }
+        try { Runner.ReleaseInput(); }
+        catch (Exception error) { Console.Error.WriteLine(error.Message); }
+        inspection?.Interrupt();
+        annotations.Pause();
+        previous?.Lifetime.Cancel();
+        if (lostCause is { } cause)
+            Console.Error.WriteLine($"Connection lost ({cause.Kind} {cause.Category ?? cause.Source.ToString()}): {cause.Notice}");
+        ShowReconnect(state);
+        host.RefreshComposer();
+    }
+
+    void ShowReconnect(ApplicationCore.Snapshot state)
+    {
+        reconnectTimer?.Dispose();
+        reconnectTimer = null;
+        if (state.Connection != "waiting" || state.Reconnect is not { NextTickNs: { } next } reconnect) return;
+        Console.Error.WriteLine($"Reconnecting in {reconnect.Countdown} s (attempt {reconnect.Attempts}). Escape cancels.");
+        host.RefreshSharing();
+        var due = TimeSpan.FromTicks((long)(Math.Max(0, (double)next - NowNs) / 100));
+        reconnectTimer = Time.CreateTimer(_ => Post(Tick), null, due, Timeout.InfiniteTimeSpan);
+    }
+
+    void Tick()
+    {
+        if (!Waiting) return;
+        var state = application.Dispatch("tick", new() { ["nowNs"] = NowNs, ["editing"] = editorFocused });
+        if (state.Ignored) return;
+        if (state.Effects.Length == 0) ShowReconnect(state);
+        else _ = effects.Apply(state);
+    }
+
+    internal void Reconnect(ApplicationCore.Snapshot state)
+    {
+        reconnectTimer?.Dispose();
+        reconnectTimer = null;
+        lostCause = null;
+        restoring = null;
+        ready = false;
+        audioReady = false;
+        Interlocked.Exchange(ref lastFrame, 0);
+        videoStarted = 0;
+        switchTarget = null;
+        switchedFrame = null;
+        history = history.Reconnect(state.Generation);
+        ReleaseLedger();
+        diagnostics.Record("reconnect", new { attempt = state.Reconnect?.Attempts });
+        _ = Connect(new Link(true, shutdown.Token));
+        host.RefreshSharing();
+    }
+
+    internal void CancelReconnect(StopCause cause = StopCause.StopButton)
+    {
+        if (!Waiting) return;
+        Console.Error.WriteLine("Reconnect cancelled");
+        cancelCause = cause;
+        _ = effects.Apply(application.Dispatch("stop"));
+    }
+
+    internal StopCause TakeStopCause()
+    {
+        var cause = cancelCause ?? StopCause.StopButton;
+        cancelCause = null;
+        return cause;
+    }
+
+    internal void ConnectionEnded(ApplicationCore.Snapshot state)
+    {
+        var cause = lostCause ?? ConnectionCause.Transport(StopCause.PeerFailure, null);
+        lostCause = null;
+        var reconnect = state.Reconnect;
+        string? notice = reconnect?.Notice ?? cause.Notice;
+        if (state.Ending?.KeepsPending == true && ledger != null) ledger.KeepsPending = true;
+        keptForNextSession = KeepsForNextSession(submissionId);
+        string? returned = reconnect is { Outcome: "handback", Replay: { Text: { } text, FromVoice: false, Placeholder: false } replay } &&
+            !KeepsForNextSession(replay.SubmissionId) ? text : null;
+        diagnostics.Record("ended", new { outcome = reconnect?.Outcome, exhausted = reconnect?.Exhausted });
+        Stop(cause.Source, cause.Success, notice, true, cause.Reason, cause.Failure, cause.ServerFailure,
+            OriginOf(cause, reconnect?.Notice), returned);
+        if (state.Ending?.ReturnedText is { } refused) host.ReturnPrompt(refused);
+    }
 
     internal void RequestExit(StopCause cause)
     {
         exitOnStop = true;
+        if (finishing) shutdown.Cancel();
         Interrupt(cause);
     }
 
@@ -312,31 +594,69 @@ sealed partial class SessionController : IDisposable
             {
                 if (stopping) return;
                 try { action(); }
-                catch (Exception error) { Stop(StopCause.ControlError, false, error.Message, failure: error); }
+                catch (Exception error) { ControlFailed(error); }
             });
         }
         catch (InvalidOperationException) when (shutdown.IsCancellationRequested) { }
     }
 
-    async Task<string> Signal(string offer)
+    async Task<string> Signal(Link current, string offer)
     {
-        // The official endpoint gets the macOS offer and User-Agent (user decision 2026-12-16,
-        // core/SESSION-DIVERGENCES.md); any other gateway gets the Windows ones.
-        var platform = official ? "macos" : "windows";
-        var request = pattern ? RealtimeSessionInfo.Offer(offer, pattern, history.SessionFields(), platform: platform)
-            : RealtimeSessionInfo.Offer(offer, pattern, history.SessionFields(), Settings.Reasoning, Settings.OfferInk, platform: platform);
-        var answer = await SkydiveRealtimeSignal.Exchange(endpoint!, official, credentials, request, shutdown.Token);
-        session = answer.SessionId;
+        var answer = await Exchange(resume =>
+            SkydiveRealtimeSignal.Exchange(endpoint!, official, credentials, OfferRequest(offer, resume), current.Lifetime.Token));
+        SessionID = current.Session = answer.SessionId;
         return answer.Sdp;
+    }
+
+    internal JsonObject OfferRequest(string offer, JsonObject? resume = null, bool reserving = false)
+    {
+        // The official endpoint gets the macOS offer and User-Agent (user decision 2026-12-16); any other gateway gets the Windows ones.
+        var platform = official ? "macos" : "windows";
+        resume ??= history.SessionFields();
+        if (reserving && !running && !stopping) ChooseDisplay();
+        return pattern ? RealtimeSessionInfo.Offer(offer, pattern, resume, platform: platform)
+            : RealtimeSessionInfo.Offer(offer, pattern, resume, Settings.Reasoning, Settings.OfferInk,
+                platform: platform, screen: OfferScreen(),
+                customInstructions: Settings.Text("customInstructions"), saveFolder: Settings.Text("saveFolder"),
+                tools: Settings.InkTools, reserving: reserving);
+    }
+
+    JsonObject OfferScreen()
+    {
+        static JsonArray Pair(double width, double height) => new(width, height);
+        static JsonObject Sizes(Rectangle area)
+        {
+            var scale = RealtimeInspection.DisplayScale(area);
+            return new()
+            {
+                ["points"] = Pair(area.Width / scale, area.Height / scale),
+                ["native"] = Pair(area.Width, area.Height)
+            };
+        }
+        var screen = Sizes(Bounds);
+        screen["scale"] = video.Scale;
+        screen["displays"] = new JsonArray((display.Layout?.Displays ?? []).Select(item =>
+        {
+            var one = Sizes(item);
+            one["bounds"] = new JsonArray(item.Left, item.Top, item.Right, item.Bottom);
+            return (JsonNode)one;
+        }).ToArray());
+        return screen;
     }
 
     internal void Send(object value) => PeerSend(Tagged(JsonSerializer.SerializeToNode(value)!.AsObject()));
 
+    void SendOn(Link current, object value)
+    {
+        if (link == current) Send(value);
+    }
+
     /// Every control event out goes through here, so the trace (SKYDIVE_TRACE) sees it.
-    internal void PeerSend(string json)
+    internal void PeerSend(string json, bool history = false)
     {
         RealtimeTrace.Shared?.Control("out", json);
-        peer!.Send(json);
+        try { if (history) peer!.SendHistory(json); else peer!.Send(json); }
+        catch (Exception error) { throw new SendFailure(error); }
     }
 
     static string Tagged(JsonObject message)
@@ -349,64 +669,109 @@ sealed partial class SessionController : IDisposable
     {
         if (!ready || taskSent || stopping || commands!.Paused || Interlocked.Read(ref lastFrame) == 0) return;
         taskSent = true;
-        if (voice)
+        if (voice || StartRefused)
         {
             // macOS `observe(peer, voice: true)`: the session listens; there is no typed task.
             host.RefreshSharing();
             return;
         }
-        SendPrompt(task);
-        if (!pattern) host.PromptSent(task); // macOS empties the field once the task is sent
+        try { SendPrompt(task, submissionId); }
+        catch (SendFailure error)
+        {
+            taskSent = false;
+            ConnectionLost(ConnectionCause.Transport(StopCause.PeerFailure, error.Message, error));
+            return;
+        }
     }
 
     /// macOS `sendPrompt`: the typed text into the running session.
-    void SendPrompt(string text)
+    void SendPrompt(string text, string? id = null)
     {
-        var message = ApplicationCore.Text(text);
-        var json = Tagged(message);
+        id ??= NewSubmissionId();
+        bool approves = id.StartsWith(ApplicationCore.Startup.ApprovalId, StringComparison.Ordinal);
+        if (!IsStored(id)) SendNow(text, id, approves);
         sessionPrompts.Add(text);
-        latency?.Metrics.Submitted(message["event_id"]!.GetValue<string>(), Stopwatch.GetTimestamp());
-        PeerSend(json);
-        _ = effects.Apply(application.Dispatch("submit", new() { ["id"] = message["event_id"]!.GetValue<string>() }));
-        if (!pattern)
+        bool recorded = true, stored = true;
+        if (!pattern && !approves)
         {
-            history.RecordSelectedText(text);
-            // The last ten prompts, while prompts are remembered for an account.
-            if (Settings.RememberPrompts && account != null)
-            {
-                recentPrompts.Remove(text);
-                recentPrompts.Insert(0, text);
-                if (recentPrompts.Count > 10) recentPrompts.RemoveAt(10);
-            }
+            try { history.RecordSelectedText(text); }
+            catch (Exception) { recorded = false; }
+            stored = Prompts.Record(text);
+            FollowPrompts();
         }
         host.RefreshSharing();
+        if (!recorded) host.SetStatus(UICore.Text("notice.promptsFull"), isError: true);
+        else if (!stored) host.SetStatus(Prompts.Failure!.Message, isError: true, copy: true);
+    }
+
+    void SendNow(string text, string id, bool approves)
+    {
+        var message = ApplicationCore.Text(text, id, approves ? [] : annotations.Feedback());
+        message["event_id"] = id;
+        latency?.Metrics.Submitted(id, Stopwatch.GetTimestamp());
+        bool informed = message["text"]!.GetValue<string>() != text;
+        if (!SendStored(message, text, id)) PeerSend(message.ToJsonString());
+        if (informed) annotations.TakeFeedback();
+        _ = effects.Apply(application.Dispatch("submit", new()
+        {
+            ["id"] = id, ["text"] = text, ["submissionId"] = id, ["fromVoice"] = false
+        }));
     }
 
     async Task HandleMessage(string json, ulong generation, long received)
     {
+        JsonElement message;
+        JsonNode? node;
         try
         {
-            if (System.Text.Encoding.UTF8.GetByteCount(json) > 2_097_152) throw new InvalidDataException("Event too large");
-            var message = JsonSerializer.Deserialize<JsonElement>(json);
-            var state = application.Dispatch("server", new()
-            {
-                ["generation"] = generation, ["expectedSessionId"] = session, ["event"] = JsonNode.Parse(json)
-            });
-            if (!state.Ignored && latency != null)
-                latency.Metrics.Incoming(message, received, RealtimeInspection.CaptureTime(received).Milliseconds);
-            await effects.Apply(state, message);
+            ApplicationCore.ParseEvent(json, out message, out node);
         }
         catch (Exception error)
         {
-            if (stopping || generation != application.Generation) return;
-            try { commands?.Fail(); }
-            finally { Stop(StopCause.ServerEventError, false, error.Message, failure: error); }
+            EventFailed(generation, error);
+            return;
         }
+        if (RestoresAgain(node)) return;
+        ApplicationCore.Snapshot state;
+        try
+        {
+            state = application.Dispatch("server", new()
+            {
+                ["generation"] = generation, ["expectedSessionId"] = session, ["event"] = node,
+                ["outbox"] = ledger?.Outbox != null, ["storedText"] = StoredText(message)
+            });
+        }
+        catch (Exception error)
+        {
+            EventFailed(generation, error);
+            return;
+        }
+        try
+        {
+            if (!state.Ignored && latency != null)
+                latency.Metrics.Incoming(message, received, RealtimeInspection.CaptureTime(received).Milliseconds);
+            if (state.ServerFailure is { } failure && !state.Effects.Contains(ApplicationCore.Effect.Failure))
+                diagnostics.Record("serverError", new { serverCode = failure.LogCode, serverType = failure.LogType });
+            await effects.Apply(state, message);
+            ReleaseBlocked();
+        }
+        catch (Exception error)
+        {
+            EventFailed(generation, error, state.SafetyNotice);
+        }
+    }
+
+    void EventFailed(ulong generation, Exception error, string? blocked = null)
+    {
+        if (stopping || link == null || generation != application.Generation) return;
+        if (blocked != null) Stop(StopCause.ServerEventError, false, blocked, failure: error);
+        else ConnectionLost(ConnectionCause.Transport(StopCause.ServerEventError, error.Message, error));
     }
 
     internal void Preserve(string? exitKind)
     {
         if (exitKind != null) lastExitKind = exitKind;
+        history.KeepForReconnect();
         if (Settings.RememberPrompts) saved = history.MakeContinuation(exitKind) ?? saved;
     }
 
@@ -414,8 +779,10 @@ sealed partial class SessionController : IDisposable
     {
         ready = true;
         UpdateGate(Control);
-        verified.TrySetResult();
+        link?.Verified.TrySetResult();
         UpdateTasks();
+        ShowTasksNotice();
+        TrackStored();
         StartTask();
     }
 
@@ -427,17 +794,7 @@ sealed partial class SessionController : IDisposable
         VoiceCues.SetMicrophone(Control.Microphone != 0, peer);
     }
 
-    internal void PauseVoice()
-    {
-        UpdateGate(Control);
-        Runner.ReleaseInput();
-    }
-
-    internal void ResumeVoiceInput()
-    {
-        UpdateGate(Control);
-        host.Collapse();
-    }
+    internal void UpdateMicrophone() => UpdateGate(Control);
 
     void FinishTask(bool hangup, bool interrupted)
     {
@@ -447,6 +804,16 @@ sealed partial class SessionController : IDisposable
         _ = effects.Apply(state, finished: true);
         TaskEnded?.Invoke(!interrupted);
         host.RefreshComposer();
+    }
+
+    void ReportFailure(string? notice, bool needsNewFrame)
+    {
+        if (pattern) Stop(StopCause.ServerEventError, false, notice);
+        else
+        {
+            if (needsNewFrame) inspection?.RequestFreshFrame();
+            if (notice != null) host.SetStatus(notice, isError: true);
+        }
     }
 
     async Task NextFrame()
@@ -461,16 +828,29 @@ sealed partial class SessionController : IDisposable
         }
     }
 
-    /// Restarts capture on the clicked thumbnail's display and, like macOS `switchDisplay`, returns only
-    /// after the first frame of that display went out. Queued commands referred to the old display.
-    internal async Task SwitchDisplay(int tile, CancellationToken token)
+    internal Task SwitchDisplay(int tile, CancellationToken token) =>
+        display.Target(tile) is int index && follower != null ? follower.SelectAsync(index, token) : Task.CompletedTask;
+
+    void FollowDisplays()
     {
-        if (display.Target(tile) is not int index) return;
+        follower = new(host.CreateTimer, () => Runner.PointerBorrowed ? null : display.Pointed(),
+            () => Live && DisplayCurrent() && Control.Submit != 0 && commands is { Paused: false, Stopped: false, ActionStamp: 0 } && !Runner.Occupied, ChangeDisplay,
+            () => host.SetStatus(UICore.Text("notice.displaySwitchFailed"), isError: true));
+        follower.Begin(display.Followed, display.Followed > 1 ? display.Index : 0);
+    }
+
+    void EndFollowing()
+    {
+        follower?.Dispose();
+        follower = null;
+    }
+
+    async Task ChangeDisplay(int index, CancellationToken token)
+    {
         commands!.SkipPending("stale_context");
         if (commands.Stopped) throw new OperationCanceledException("Screen changed before confirmation");
         Runner.ReleaseInput();
         Runner.ResetDisplay();
-        annotations.Clear();
         var firstFrame = switchedFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
         switchTarget = index;
         application.UpdateControl(new(0, 0, Kind.Switching, 0));
@@ -479,6 +859,12 @@ sealed partial class SessionController : IDisposable
             sourceLifetime?.Cancel();
             await firstFrame.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
         }
+        catch (TimeoutException) when (!firstFrame.Task.IsCompleted)
+        {
+            switchTarget = restoredDisplay;
+            sourceLifetime?.Cancel();
+            throw;
+        }
         finally
         {
             switchedFrame = null;
@@ -486,43 +872,51 @@ sealed partial class SessionController : IDisposable
         }
     }
 
+    bool RestoreDisplay(Exception error)
+    {
+        if (switchedFrame is not { Task.IsCompleted: false } pending || switchTarget != null) return false;
+        switchTarget = restoredDisplay;
+        pending.TrySetException(error);
+        return true;
+    }
+
     bool AcceptDisplayFrame(RealtimeInspection capture, long generation, long stamp, long milliseconds, Size resolution)
     {
         if (capture != inspection || switchTarget != null || stopping ||
             !commands!.RecordFrame(milliseconds, resolution, generation)) return false;
         Interlocked.Exchange(ref lastFrame, stamp);
+        restoredDisplay = display.Index;
         switchedFrame?.TrySetResult();
+        if (follower == null) FollowDisplays();
         return true;
     }
 
     internal bool Submit(string text)
     {
-        if (!CanSubmit) return false;
+        if (!CanSubmit || !Fits(text)) return false;
         try
         {
-            commands!.Takeover();
-            if (commands.Stopped) return false;
             SendPrompt(text);
+            commands!.InterruptQueue();
         }
         catch (Exception error)
         {
-            Stop(StopCause.ControlError, false, error.Message, failure: error);
+            ReportUnsent(text, error.Message);
             return false;
         }
         return true;
     }
 
     TailRtcPeer? preparedVoice;
-    long preparedAt;
 
     internal async Task PrepareVoiceAsync()
     {
+        RefreshReservation();
         if (pattern || running || stopping || endpoint == null || preparedVoice != null) return;
-        var candidate = new TailRtcPeer(endpoint.IsLoopback, sendAudio: true);
-        preparedAt = Stopwatch.GetTimestamp();
+        var candidate = OpenPeer(sendAudio: true);
         preparedVoice = candidate;
         candidate.PrepareOffer(MeasureLatency);
-        await Task.Delay(TimeSpan.FromSeconds(8));
+        await Task.Delay(TimeSpan.FromSeconds(ApplicationCore.Startup.PreparedSeconds));
         if (preparedVoice == candidate) DiscardVoice();
     }
 
@@ -532,60 +926,91 @@ sealed partial class SessionController : IDisposable
         preparedVoice = null;
     }
 
-    TailRtcPeer TakeConnection()
+    TailRtcPeer OpenPeer(bool sendAudio) => new(endpoint?.IsLoopback == true, sendAudio: sendAudio)
     {
-        if (!pattern && voice && preparedVoice is { CanReuse: true } candidate &&
-            Stopwatch.GetElapsedTime(preparedAt) < TimeSpan.FromSeconds(8))
+        OfferLifetime = TimeSpan.FromSeconds(ApplicationCore.Startup.PreparedSeconds),
+        Limits = (ApplicationCore.Startup.CandidateSeconds, ApplicationCore.Startup.ChannelSeconds)
+    };
+
+    IRealtimePeer TakeConnection(bool replaying)
+    {
+        if (CreatePeer != null) return CreatePeer(!pattern && voice);
+        if (!replaying && !pattern && voice && preparedVoice is { CanReuse: true } candidate)
         {
             preparedVoice = null;
             return candidate;
         }
         DiscardVoice();
-        return new TailRtcPeer(endpoint?.IsLoopback == true, sendAudio: !pattern && voice);
+        return OpenPeer(!pattern && voice);
     }
 
-    internal void Begin(bool voiceSession, string prompt)
+    internal void Begin(bool voiceSession, string prompt, bool approval = false)
     {
+        approving = approval;
         voice = voiceSession;
         task = voice ? "" : prompt;
         PrepareDisplay();
         Start();
     }
 
-    /// macOS `stop`: while talking, Stop pauses the commands and the microphone; otherwise it ends. Either
-    /// way the composer opens again (macOS `expand`), so the pill's Stop leaves it expanded.
     internal void StopPressed()
     {
         if (!Live) return;
-        if (commands == null) Stop(StopCause.StopButton, false, null, true);
+        bool editing = editorFocused;
+        if (Waiting) CancelReconnect();
+        else if (commands == null) Stop(StopCause.StopButton, false, null, true);
         else _ = effects.Apply(application.Dispatch("stop"));
-        host.Expand();
+        if (editing) host.Expand();
     }
 
-    /// macOS `resumeVoice`.
-    internal void Resume()
+    internal void ToggleMute()
     {
-        if (Live) _ = effects.Apply(application.Dispatch("resume"));
+        if (Live) _ = effects.Apply(application.Dispatch("mute"));
     }
 
     internal void SetComposerFocus(bool focused)
     {
         if (editorFocused == focused) return;
         editorFocused = focused;
+        WaitForUser(HeldByUser);
+    }
+
+    internal void SetComposing(bool active)
+    {
+        composing = active;
+        WaitForUser(HeldByUser);
+    }
+
+    Kind HeldByUser => editorFocused || composing ? Kind.Focus : Kind.Blur;
+
+    internal void MenuChanged(bool open)
+    {
+        menuOpen = open;
+        WaitForUser(open ? Kind.MenuOpened : Kind.MenuClosed);
+    }
+
+    void WaitForUser(Kind kind)
+    {
         if (!Live || pattern || application.State.Connection is not ("connecting" or "ready")) return;
         try
         {
-            var control = application.UpdateControl(new(0, 0, focused ? Kind.Focus : Kind.Blur, 0));
+            var control = application.UpdateControl(new(0, 0, kind, 0));
             bool microphoneChanged = submission.Control.Microphone != control.Microphone;
             UpdateGate(control);
-            if (microphoneChanged && audioReady && CanSubmit) host.RefreshSharing();
-            if (control.Takeover != 0)
+            if (microphoneChanged && audioReady && CanSubmit) host.MicrophoneGateChanged();
+            if (control.Takeover != ApplicationCore.Takeover.None)
             {
                 Runner.ResetDisplay();
-                annotations.Clear();
+                annotations.Pause();
             }
         }
-        catch (Exception error) { Stop(StopCause.ControlError, false, error.Message, failure: error); }
+        catch (Exception error) { ControlFailed(error); }
+    }
+
+    void ControlFailed(Exception error)
+    {
+        if (error is SendFailure) ConnectionLost(ConnectionCause.Transport(StopCause.PeerFailure, error.Message, error));
+        else Stop(StopCause.ControlError, false, error.Message, failure: error);
     }
 
     void UpdateGate(ApplicationCore.Control control)
@@ -594,6 +1019,7 @@ sealed partial class SessionController : IDisposable
         var previous = submission;
         long resume = previous.Control.Submit == 0 && control.Submit != 0 ? Stopwatch.GetTimestamp() : previous.Resume;
         submission = new(control, resume);
+        if (resume != previous.Resume && videoStarted != 0 && !HasFrame) videoStarted = resume;
         inspection?.SetPaused(control.Submit == 0);
         if (control.Submit == 0) commands.Pause();
         else commands.Resume();
@@ -602,69 +1028,144 @@ sealed partial class SessionController : IDisposable
         TraceVideoGate();
     }
 
+    internal bool EnablePrompts(bool value, string text)
+    {
+        bool clearsText = value != Prompts.Enabled && Prompts.Enable(value, text);
+        FollowPrompts();
+        if (!value) ForgetSession();
+        return clearsText;
+    }
+
     /// macOS `SessionController.clearPrompts`.
-    internal void ClearPrompts()
+    internal bool ClearPrompts(string text)
+    {
+        bool clearsText = Prompts.Clear(text);
+        FollowPrompts();
+        ForgetSession();
+        ForgetTasks();
+        return clearsText;
+    }
+
+    void FollowPrompts() => Settings.Set("rememberPrompts", Prompts.Enabled);
+
+    void ForgetSession()
     {
         saved?.Clear();
         saved = null;
         resuming?.Clear(); // a resume that Start has not opened yet fails (macOS `notice.resumeInvalid`)
         history.Clear();
-        recentPrompts.Clear();
         ResumeNext = false;
+        ClearDenial();
     }
 
     internal bool DisplayCurrent() => display.Current();
 
-    void PrepareDisplay()
+    void PrepareDisplay() => ShowDisplay(ChooseDisplay());
+
+    int ChooseDisplay()
     {
+        video = Settings.Video;
         display.Begin();
-        SelectDisplay(host.SelectedDisplay);
+        int index = Settings.MultiDisplay ? display.Pointed() ?? host.SelectedDisplay : host.SelectedDisplay;
+        frame = display.Select(index, Settings.MultiDisplay, video.Scale);
+        return index;
     }
 
     void SelectDisplay(int index)
     {
-        frame = display.Select(index, Settings.MultiDisplay);
+        frame = display.Select(index, Settings.MultiDisplay, video.Scale);
+        ShowDisplay(index);
+    }
+
+    void ShowDisplay(int index)
+    {
         host.DisplaySelected(index);
-        annotations.DisplayOrigin = Bounds.Location;
+        annotations.ShowInk(Bounds);
     }
 
     /// macOS shows tasks in the menu and a notice when the history could not be read.
     internal void UpdateTasks()
     {
-        if (history.LastIssue != null && !pattern) host.SetStatus(UICore.Text("notice.tasksUnavailable"), isError: true);
+        if (history.LastIssue != null && !pattern) TasksFailed();
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll")]
     static extern nint GetConsoleWindow();
 
-    internal async void Start()
+    static bool HasConsole()
+    {
+        try { return GetConsoleWindow() != 0; }
+        catch (DllNotFoundException) { return false; }
+    }
+
+    void CancelFromConsole(object? sender, ConsoleCancelEventArgs cancel)
+    {
+        cancel.Cancel = true;
+        Post(() => Stop(StopCause.Cancelled, false, null, true));
+    }
+
+    internal void Start()
+    {
+        running = Settings.Store.RecordingBusy = true;
+        if (!pattern) quietPeriod = Settings.QuietPeriods();
+        hasConsole = HasConsole();
+        if (hasConsole) Console.CancelKeyPress += CancelFromConsole;
+        _ = Connect(new Link(false, shutdown.Token));
+    }
+
+    JsonObject StartFields()
+    {
+        var fields = new JsonObject
+        {
+            ["voice"] = voice, ["official"] = official, ["reconnectReasons"] = new JsonArray(), ["resendText"] = false
+        };
+        if (!voice && !string.IsNullOrEmpty(task))
+        {
+            submissionId = (approving ? ApplicationCore.Startup.ApprovalId : "") + NewSubmissionId();
+            fields["text"] = task;
+            fields["submissionId"] = submissionId;
+            fields["fromVoice"] = false;
+        }
+        return fields;
+    }
+
+    static string NewSubmissionId() => Guid.NewGuid().ToString();
+
+    async Task<ChatGPTSession> ReadCredentials(Task<ChatGPTSession> login)
+    {
+        try { return await login; }
+        catch (LoginFailure error)
+        {
+            throw new LocalFailure(error.Category, error.Message, error);
+        }
+    }
+
+    async Task Connect(Link current)
     {
         long startedAt = Stopwatch.GetTimestamp();
-        running = true;
-        void Cancel(object? sender, ConsoleCancelEventArgs cancel)
-        {
-            cancel.Cancel = true;
-            Post(() => Stop(StopCause.Cancelled, false, null, true));
-        }
-        bool hasConsole = GetConsoleWindow() != 0;
-        if (hasConsole) Console.CancelKeyPress += Cancel;
+        connections++;
+        link = current;
+        var token = current.Lifetime.Token;
+        bool preparing = true;
         try
         {
             if (signalError != null) throw new IOException(signalError);
-            await using var connection = TakeConnection();
-            var login = official ? ChatGPTSession.Read(shutdown.Token) : null;
+            await using var line = new PeerLine(TakeConnection(current.Replaying));
+            var native = line.Peer as TailRtcPeer;
+            var login = official ? ReadLogin(token) : null;
             if (login != null)
                 _ = login.ContinueWith(task => { _ = task.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
-            if (!pattern)
+            if (!pattern && !current.Replaying)
             {
                 WindowCapturePolicy.IncludeOwnWindows = Settings.IncludeUI;
-                host.Collapse();
+                annotations.RefreshSharing();
+                host.Leave(voice ? ComposerBar.Event.ShowVoice : ComposerBar.Event.Synchronize);
             }
             List<(string Stage, double Elapsed)> earlyTimings = [];
-            if (!pattern && voice)
+            if (!pattern && voice && native != null)
             {
                 if (MeasureLatency)
-                    connection.VoiceTiming = stage =>
+                    native.VoiceTiming = stage =>
                     {
                         double elapsed = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
                         Post(() =>
@@ -673,58 +1174,97 @@ sealed partial class SessionController : IDisposable
                             else earlyTimings.Add((stage, elapsed));
                         });
                     };
-                if (connection.Prepared) connection.VoiceTiming?.Invoke("reuse");
-                else connection.PrepareOffer(MeasureLatency);
+                if (native.Prepared) native.VoiceTiming?.Invoke("reuse");
+                else native.PrepareOffer(MeasureLatency);
             }
             if (login != null)
             {
-                if (!voice) connection.PrepareOffer(MeasureLatency);
-                credentials = await login;
-                shutdown.Token.ThrowIfCancellationRequested();
+                if (!voice) native?.PrepareOffer(MeasureLatency);
+                credentials = await ReadCredentials(login);
+                token.ThrowIfCancellationRequested();
+                if (current.Replaying && credentials.AccountID != account)
+                    throw new LocalFailure("authorization", UICore.Text("notice.draftInvalid"));
                 // History and checkpoints set aside for SKYDIVE_ACCOUNT_ID never go to another account.
                 if (configuredAccount != null && credentials.AccountID != configuredAccount)
                     throw new IOException(UICore.Text("notice.draftInvalid"));
-                // macOS `drafts.updateAccount`: prompts of another (or no) account are not offered again.
-                if (credentials.AccountID == null || credentials.AccountID != promptAccount)
+                if (!current.Replaying && (credentials.AccountID == null || credentials.AccountID != promptAccount))
                 {
-                    recentPrompts.Clear();
                     ResumeNext = false;
+                    annotations.Reset();
                 }
                 promptAccount = account = credentials.AccountID;
                 // macOS opens its history after reading the login, owned by the token's account.
-                try { history = OpenHistory(resuming); }
+                if (!current.Replaying) try { history = OpenHistory(resuming); }
                 catch (InvalidDataException) { throw new IOException(UICore.Text("notice.resumeInvalid")); }
+                if (!current.Replaying) await usage.Admit(credentials, token);
             }
+            async Task RenewOffer()
+            {
+                if (!line.Peer.Expired) return;
+                var timing = native?.VoiceTiming;
+                await line.Replace(() => TakeConnection(current.Replaying));
+                native = line.Peer as TailRtcPeer;
+                if (native != null)
+                {
+                    native.VoiceTiming = timing;
+                    native.PrepareOffer(MeasureLatency);
+                }
+            }
+            await RenewOffer();
+            if (current.Replaying && Environment.GetEnvironmentVariable("SKYDIVE_SIGNAL") != signalSetting)
+                throw new LocalFailure("authorization", UICore.Text("windows.signal"));
+            if (!current.Replaying) OpenLedger();
+            preparing = false;
             double loginMs = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
-            var generation = application.Dispatch("start", new() { ["voice"] = voice }).Generation;
+            ulong generation;
+            if (current.Replaying) generation = application.Generation;
+            else
+            {
+                generation = application.Dispatch("start", StartFields()).Generation;
+                history.Started(generation);
+            }
+            if (!taskSent && !voice && !StartRefused) StoreStarting(task, submissionId);
+            current.Generation = generation;
             lastExitKind = "appQuit";
-            diagnostics.Record("start", new { synthetic = pattern, voice });
-            history.Started(generation);
+            diagnostics.Record(current.Replaying ? "reconnect" : "start", new { synthetic = pattern, voice });
             if (!pattern)
             {
-                if (!host.ApplySharingPolicy()) throw new IOException("Cannot exclude the control window from capture");
-                if (!DisplayCurrent()) throw new IOException("Display changed before sharing");
-                annotations.DisplayOrigin = Bounds.Location;
-                if (!host.InputMonitored) throw new IOException("Cannot monitor user interruption");
+                if (!host.ApplySharingPolicy()) throw new LocalFailure("localDisplay", "Cannot exclude the control window from capture");
+                if (!DisplayCurrent()) throw new LocalFailure("localDisplay", "Display changed before sharing");
+                annotations.ShowInk(Bounds);
+                if (!host.InputMonitored) throw new LocalFailure("commandSetup", "Cannot monitor user interruption");
             }
-            host.SetStatus(pattern ? "Synthetic video only · Esc to stop" : UICore.Text("windows.connecting"));
+            host.SetStatus(pattern ? "Synthetic video only · Esc to stop"
+                : ReconnectStatus ?? UICore.Text("windows.connecting"));
             host.RefreshComposer();
             clock.Start();
             watch.Start();
+            await using var reserved = await TakeReservation(current.Replaying, token) is { } claim
+                ? new ReservedPeer(claim, line, RenewOffer, id => current.Session = id) : null;
+            token.ThrowIfCancellationRequested();
+            if (reserved == null && reservation != null) await RenewOffer();
+            var connection = (IRealtimePeer?)reserved ?? line.Peer;
             using var audio = new NativeAudio();
-            if (MeasureLatency)
+            if (MeasureLatency && native != null)
             {
-                latency = new LatencyRecorder(connection, pattern, host, diagnostics);
+                latency?.Dispose();
+                latency = new LatencyRecorder(native, pattern, host, diagnostics);
                 foreach (var timing in earlyTimings) latency.VoiceStartup(timing.Stage, timing.Elapsed);
                 if (!pattern && voice) latency.VoiceStartup("login", loginMs);
                 TraceVideoGate();
             }
             connection.KeyFrameRequested += NativeVideo.RequestKeyFrame;
+            NativeVideo.SetEstimate(0);
+            connection.BitrateEstimated += NativeVideo.SetEstimate;
             connection.Opus += audio.Push;
-            peer = connection;
-            void Fail(Exception error) => Post(() => Stop(StopCause.PeerFailure, false, error.Message, failure: error));
-            session = null;
-            commands = new NativeCommands(application, Send, Runner.Perform, NextFrame, () =>
+            current.Peer = connection;
+            void Fail(Exception error) => Post(() =>
+            {
+                if (link == current) ConnectionLost(error is MicrophoneFailure
+                    ? ConnectionCause.Local("microphoneStart", StopCause.SessionError, error.Message, error)
+                    : ConnectionCause.Transport(StopCause.PeerFailure, error.Message, error));
+            });
+            current.Commands = new NativeCommands(application, value => SendOn(current, value), Runner.Perform, NextFrame, () =>
             {
                 Post(() => Stop(StopCause.ProbeComplete, true, null));
             })
@@ -740,59 +1280,134 @@ sealed partial class SessionController : IDisposable
                 NowNtp = () => RealtimeInspection.CaptureTime(Stopwatch.GetTimestamp()).Milliseconds,
                 Timestamp = () => Stopwatch.GetElapsedTime(origin).TotalSeconds,
                 ReleaseInput = Runner.ReleaseInput,
-                ReviewCancelled = () => Post(() => Stop(StopCause.ReviewCancelled, false, UICore.Text("notice.confirmationInvalid"), true)),
+                ActionFailed = (notice, needsNewFrame) =>
+                {
+                    if (link == current) ReportFailure(notice, needsNewFrame);
+                },
+                ReviewCancelled = () => Post(() =>
+                {
+                    if (link == current) Stop(StopCause.ReviewCancelled, false, UICore.Text("notice.confirmationInvalid"), true);
+                }),
                 ConfirmAsync = Runner.Review,
                 IsAtTarget = Runner.IsAtTarget,
                 ResolveFrameSize = stamp => inspection != null && inspection.TryGetFrameSize(stamp, out var size)
                     ? size : pattern ? frame : null,
-                PreviewChanged = Runner.Preview
+                PreviewChanged = Runner.Preview,
+                DraftChanged = Runner.Sketch
             };
-            UpdateGate(application.UpdateControl(new(0, 0, editorFocused ? Kind.Focus : Kind.Blur, 0)));
+            if (menuOpen) application.UpdateControl(new(0, 0, Kind.MenuOpened, 0));
+            UpdateGate(application.UpdateControl(new(0, 0, HeldByUser, 0)));
             host.RefreshComposer();
             connection.Failed += Fail;
+            connection.IceChanged += connected => Post(() =>
+            {
+                if (link != current || current.IceDisconnected == !connected) return;
+                current.IceDisconnected = !connected;
+                diagnostics.Record("ice", new { connected });
+                Console.Error.WriteLine(connected ? "ICE connected" : "ICE disconnected");
+                host.RefreshSharing();
+            });
+            connection.SlowConnectionChanged += slow => Post(() =>
+            {
+                if (link == current) ShowSlowConnection(slow);
+            });
             connection.Message += json =>
             {
                 long received = Stopwatch.GetTimestamp();
                 RealtimeTrace.Shared?.Control("in", json);
-                Post(() => _ = HandleMessage(json, generation, received));
+                Post(() => { if (link == current) _ = HandleMessage(json, generation, received); });
             };
-            var token = shutdown.Token;
-            await connection.StartAsync(Signal, token).WaitAsync(token);
+            await connection.StartAsync(offer => Signal(current, offer), token).WaitAsync(token);
             token.ThrowIfCancellationRequested();
-            await verified.Task.WaitAsync(TimeSpan.FromSeconds(12), token);
+            await current.Verified.Task.WaitAsync(TimeSpan.FromSeconds(ApplicationCore.Startup.CreatedSeconds), Time, token);
             token.ThrowIfCancellationRequested();
+            connection.MicrophoneVolume = Settings.MicrophoneVolume;
             if (voice && !pattern)
             {
                 latency?.VoiceStartup("verified", Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
                 OpenMicrophone();
             }
+            Record(connection);
             videoStarted = Stopwatch.GetTimestamp();
             try
             {
-                await Stream(connection, token);
-                if (!stopping) Stop(StopCause.VideoClosed, false, UICore.Text("windows.videoClosed"));
+                await (StreamVideo ?? Stream)(connection, token);
+                if (link == current && !stopping)
+                    ConnectionLost(ConnectionCause.Local("videoClosed", StopCause.VideoClosed, UICore.Text("windows.videoClosed")));
             }
-            catch (OperationCanceledException) when (stopping) { }
-            if (ready) await Task.Delay(120);
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error) when (error is not LocalFailure)
+            {
+                throw new LocalFailure(error is UnauthorizedAccessException ? "capturePermission" : "capture", error.Message, error);
+            }
+            if (ready && stopping) await Task.Delay(120);
         }
-        catch (Exception error) { Stop(StopCause.SessionError, false, error.Message, failure: error); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) { Lose(current, error, preparing); }
         finally
         {
-            latency?.Dispose();
-            latency = null;
-            if (hasConsole) Console.CancelKeyPress -= Cancel;
-            audioReady = running = false;
-            peer = null;
-            if (!pattern && !exitOnStop)
+            if (link == current || link == null)
             {
-                // macOS `preserveSession`: a checkpoint is kept only while prompts are remembered.
-                if (Settings.RememberPrompts) saved = history.MakeContinuation(lastExitKind) ?? saved;
-                history.Close();
-                annotations.CompleteTask();
-                annotations.Disconnect();
+                latency?.Dispose();
+                latency = null;
             }
-            host.Ended(pattern || exitOnStop);
+            current.Peer = null;
+            connections--;
+            if (stopping) FinishSession();
         }
+    }
+
+    void Lose(Link current, Exception error, bool preparing)
+    {
+        if (stopping || link != current) return;
+        if (preparing && !current.Replaying)
+        {
+            Stop(StopCause.SessionError, false, error.Message, failure: error, failed: OriginOf(PreparingCause(error), null));
+            return;
+        }
+        if (error is SkydiveRealtimeSignal.Rejected { Answer.Event: { } refusal } && current.Generation == application.Generation)
+        {
+            try
+            {
+                var state = application.Dispatch("server", new() { ["generation"] = current.Generation, ["event"] = refusal });
+                _ = effects.Apply(state, JsonSerializer.SerializeToElement(refusal));
+            }
+            catch (Exception failure)
+            {
+                ConnectionLost(ConnectionCause.Transport(StopCause.SessionError, failure.Message, failure));
+            }
+            return;
+        }
+        ConnectionLost(error switch
+        {
+            SkydiveRealtimeSignal.Rejected { Answer: var answer } => (answer.ChannelAuth
+                ? ConnectionCause.Local("channelAuth", StopCause.SessionError, error.Message, error)
+                : ConnectionCause.Transport(StopCause.SessionError, error.Message, error)) with { ServerFailure = answer.Failure },
+            LocalFailure local => ConnectionCause.Local(local.Category, StopCause.SessionError, error.Message, error, preparing),
+            _ => ConnectionCause.Transport(StopCause.SessionError, error.Message, error, preparing)
+        });
+    }
+
+    void FinishSession()
+    {
+        if (ended || connections > 0) return;
+        ended = true;
+        reconnectTimer?.Dispose();
+        reconnectTimer = null;
+        link = null;
+        if (hasConsole) Console.CancelKeyPress -= CancelFromConsole;
+        audioReady = running = Settings.Store.RecordingBusy = false;
+        if (!pattern && !exitOnStop)
+        {
+            endedSession = Settings.RememberPrompts ? history.MakeContinuation(lastExitKind) : null;
+            saved = endedSession ?? saved;
+            history.Close();
+            annotations.Pause();
+            annotations.CompleteTask();
+            annotations.Disconnect();
+        }
+        ShowDenial();
+        host.Ended(pattern || exitOnStop);
     }
 
     async Task Stream(IRealtimePeer connection, CancellationToken token)
@@ -811,16 +1426,18 @@ sealed partial class SessionController : IDisposable
                 host.RefreshSharing();
             }
             var capture = inspection = pattern ? null
-                : new RealtimeInspection(frame, Bounds, display.DeviceName, display.Layout, Settings.CompositeCursor)
+                : new RealtimeInspection(frame, Bounds, display.DeviceName, display.Layout, Settings.CompositeCursor, video)
                 {
                     FrameSkipped = latency == null ? null : latency.FrameSkipped
                 };
             capture?.SetPaused(submission.Control.Submit == 0);
             var resolution = frame;
+            connection.SeekBitrate(CaptureCore.Ceiling(frame.Width, frame.Height, video, display.Refresh));
             var cancellation = source.Token;
             // `view` is the SVIEW payload the helper composed with the frame; one display sends none (as macOS).
             bool Push(byte[] data, long stamp, byte[]? view)
             {
+                if (finishing) return recordsPicture && !cancellation.IsCancellationRequested && connection.TryPush(data, stamp);
                 var fence = submission;
                 if (cancellation.IsCancellationRequested || !fence.Control.Frame(stamp, fence.Resume)) return false;
                 long generation = commands!.FrameGeneration;
@@ -863,6 +1480,7 @@ sealed partial class SessionController : IDisposable
                 if (switchTarget == null) return;
             }
             catch (OperationCanceledException) when (switchTarget != null && !token.IsCancellationRequested) { }
+            catch (Exception error) when (!token.IsCancellationRequested && RestoreDisplay(error)) { }
             finally
             {
                 capture?.Stop();
@@ -883,7 +1501,7 @@ sealed partial class SessionController : IDisposable
         SessionDiagnostics.Result result;
         try
         {
-            string?[] prompts = [task, .. recentPrompts, .. sessionPrompts];
+            string?[] prompts = [task, .. RecentPrompts, .. sessionPrompts];
             var body = await Task.Run(() => diagnostics.Report(DeviceProfile.Collect(), DeviceProfile.App(),
                 [.. DeviceProfile.PrivateTerms(account), .. prompts], DateTimeOffset.UtcNow));
             result = await SessionDiagnostics.Upload(diagnosticsClient, DiagnosticsEndpoint, body, CancellationToken.None);
@@ -901,12 +1519,14 @@ sealed partial class SessionController : IDisposable
     public void Dispose()
     {
         DiscardVoice();
+        reservation?.Dispose();
         latency?.Dispose();
         diagnostics.Dispose();
         watch.Dispose();
         Runner.Dispose();
-        annotations.Dispose();
+        if (!annotationsKept) annotations.Dispose();
         history.Close();
+        ledger?.Dispose();
         nack.Dispose();
         application.Dispose();
         shutdown.Dispose();

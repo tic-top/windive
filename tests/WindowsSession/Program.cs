@@ -36,7 +36,21 @@ static void RunApplicationFixtures()
             if (value is not JsonObject state || !expected.All(pair =>
                 state.TryGetPropertyValue(pair.Key, out var actual) && Same(actual, pair.Value)))
                 throw new Exception($"{Path.GetFileName(file)}: {request} gave {response}");
-            if (state["effects"] != null) _ = ApplicationCore.Decode(response);
+            if (state["effects"] is JsonArray effectNames)
+            {
+                _ = ApplicationCore.Decode(response);
+                if (step["now"] is { } now && effectNames.Any(name => name!.GetValue<string>() == "history"))
+                    application.Invoke(new()
+                    {
+                        ["version"] = 1, ["op"] = "domain", ["domain"] = "history", ["now"] = now.DeepClone(),
+                        ["generation"] = request["generation"]?.DeepClone(),
+                        ["request"] = new JsonObject
+                        {
+                            ["op"] = "receiveBound", ["event"] = request["event"]?.DeepClone(),
+                            ["expectedSessionId"] = request["expectedSessionId"]?.DeepClone()
+                        }
+                    });
+            }
             calls++;
         }
     }
@@ -84,7 +98,43 @@ static void RunApplicationFixtures()
 
 RunApplicationFixtures();
 RunReservationFixtures();
+RecordingChecks.Run(Environment.GetEnvironmentVariable("SKYDIVE_CORE_FIXTURES") ??
+    Path.Combine(SourceDirectory(), "../../core/tests/fixtures"));
+CaptureChecks.Run(Environment.GetEnvironmentVariable("SKYDIVE_CORE_FIXTURES") ??
+    Path.GetFullPath(Path.Combine(SourceDirectory(), "../../core/tests/fixtures")));
 RunPanelFixture();
+RunClearanceFixture();
+
+static void RunClearanceFixture()
+{
+    var root = Environment.GetEnvironmentVariable("SKYDIVE_CORE_FIXTURES") ??
+        Path.GetFullPath(Path.Combine(SourceDirectory(), "../../core/tests/fixtures"));
+    var fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "clearance", "clearance.json")))!;
+    var names = fixture["state"]!.AsArray().Select(name => name!.GetValue<string>()).ToArray();
+    var rules = fixture["rules"]!.AsArray();
+    var contacts = fixture["contacts"]!.AsObject();
+    Check(contacts.Select(pair => (ApplicationCore.PointerContact)pair.Value!.GetValue<uint>()).ToHashSet()
+        .SetEquals(Enum.GetValues<ApplicationCore.PointerContact>()));
+    var reached = new HashSet<ApplicationCore.PointerClearance>();
+    foreach (var (name, code) in contacts)
+        for (int bits = 0; bits < 1 << names.Length; bits++)
+        {
+            var state = names.Select((key, index) => (key, on: (bits >> index & 1) != 0)).ToDictionary(pair => pair.key, pair => pair.on);
+            var rule = rules.Single(rule => rule!["contact"]!.GetValue<string>() == name &&
+                rule["when"]!.AsObject().All(pair => state[pair.Key] == pair.Value!.GetValue<bool>()))!;
+            var expected = (ApplicationCore.PointerClearance)fixture["actions"]![rule["action"]!.GetValue<string>()]!.GetValue<uint>();
+            var action = ApplicationCore.Clearance((ApplicationCore.PointerContact)code!.GetValue<uint>(),
+                state["visible"], state["focused"], state["over"]);
+            if (action != expected)
+                throw new InvalidDataException($"Clearance {name} {string.Join(", ", state)}: {action}, expected {expected}");
+            reached.Add(action);
+        }
+    Check(reached.SetEquals(Enum.GetValues<ApplicationCore.PointerClearance>()));
+    foreach (var step in fixture["ended"]!.AsArray())
+        Check(ApplicationCore.ClearanceEnded(step!["held"]!.GetValue<bool>(), step["idleMs"]!.GetValue<double>()) ==
+            step["ended"]!.GetValue<bool>());
+    Console.WriteLine($"PASS pointer clearance: {contacts.Count << names.Length} hover, press and held states");
+}
 
 static void RunPanelFixture()
 {
@@ -107,14 +157,14 @@ static void RunPanelFixture()
                 rule["when"]!.AsObject().All(pair => state[pair.Key] == pair.Value!.GetValue<bool>()))!;
             var expected = (ApplicationCore.PanelAction)fixture["actions"]![rule["action"]!.GetValue<string>()]!.GetValue<uint>();
             var action = ApplicationCore.Panel(intent, state["setupComplete"], state["working"], state["voiceOn"],
-                state["voiceStarting"], state["blocked"], state["expandedVisible"]);
+                state["voiceStarting"], state["expandedVisible"], state["focused"], state["hasDraft"], state["keepSession"]);
             if (action != expected)
                 throw new InvalidDataException($"Panel {name} {string.Join(", ", state)}: {action}, expected {expected}");
             reached.Add(action);
         }
     }
     Check(reached.SetEquals(Enum.GetValues<ApplicationCore.PanelAction>()));
-    Console.WriteLine($"PASS panel actions: {intents.Count << names.Length} tray, logo and outside-click states");
+    Console.WriteLine($"PASS panel actions: {intents.Count << names.Length} tray, logo, outside-click, shortcut, close, Esc and Dock icon states");
 }
 
 static void RunReservationFixtures()
@@ -125,40 +175,24 @@ static void RunReservationFixtures()
     var actions = new HashSet<ReservationCore.ActionType>();
     foreach (var file in Directory.GetFiles(Path.Combine(root, "reservation"), "*.json").Order(StringComparer.Ordinal))
     {
-        using var core = new ReservationCore();
-        var steps = JsonNode.Parse(File.ReadAllText(file))!.AsArray();
-        for (int index = 0; index < steps.Count; index++)
+        var fixture = JsonNode.Parse(File.ReadAllText(file))!;
+        using var core = new ReservationCore(fixture["enabled"]!.GetValue<bool>());
+        foreach (var step in fixture["steps"]!.AsArray())
         {
-            var step = steps[index]!;
-            var request = step["request"]!.ToJsonString();
-            var expected = step["response"]!.AsObject();
-            var replies = new string[step["count"]?.GetValue<int>() ?? 1];
-            if (replies.Length == 1) replies[0] = core.Call(request);
-            else Parallel.For(0, replies.Length, i => replies[i] = core.Call(request));
-            var decoded = replies.Select(reply => JsonNode.Parse(reply)).ToArray();
-            if (decoded.Count(reply => Same(reply, expected)) != 1 ||
-                decoded.Count(reply => Same(reply, step["others"])) != replies.Length - 1)
-                throw new InvalidDataException($"{Path.GetFileName(file)} reservation step {index}: {string.Join(", ", replies)}");
-            if (!expected.ContainsKey("error"))
-            {
-                foreach (var reply in replies)
-                {
-                    if (ReservationCore.DecodeAction(reply) is not { } action) continue;
-                    Check(action.Type switch
-                    {
-                        ReservationCore.ActionType.Prepare or ReservationCore.ActionType.ConnectOrdinary => true,
-                        ReservationCore.ActionType.Invalidate => action.Reason.HasValue,
-                        ReservationCore.ActionType.ConnectReserved => action.Handle is > 0,
-                        ReservationCore.ActionType.ConnectionReady => action.Path.HasValue,
-                        _ => throw new InvalidDataException("Unknown reservation action")
-                    });
-                    actions.Add(action.Type);
-                }
-            }
-            calls += replies.Length;
+            var expected = step!["response"]!.AsObject();
+            var reply = core.Call(step["request"]!.ToJsonString());
+            if (!Same(JsonNode.Parse(reply), expected))
+                throw new InvalidDataException($"{Path.GetFileName(file)} reservation step {calls}: {reply}");
+            if (!expected.ContainsKey("error") && ReservationCore.Decode(reply).Action is { } action) actions.Add(action.Type);
+            calls++;
         }
     }
     Check(actions.SetEquals(Enum.GetValues<ReservationCore.ActionType>()));
+    var unknown = """{"version":1,"action":{"type":"dial","generation":1},"release":[],"refreshAt":null}""";
+    bool refused = false;
+    try { ReservationCore.Decode(unknown); }
+    catch (InvalidDataException) { refused = true; }
+    Check(refused);
     Console.WriteLine($"PASS {calls} reservation fixture calls");
 }
 
@@ -270,6 +304,9 @@ Console.WriteLine($"PASS session fixtures ({sessionCalls} calls) and NACK fixtur
 int diagnosticsCalls = Replay("diagnostics", SessionDiagnostics.NewHandle, SessionDiagnostics.Invoke, SessionDiagnostics.FreeHandle);
 Check(diagnosticsCalls > 50);
 Console.WriteLine($"PASS diagnostics fixtures ({diagnosticsCalls} calls) through .NET JSON and the C ABI");
+int usageCalls = Replay("usage", UsageMonitor.NewHandle, UsageMonitor.Invoke, UsageMonitor.FreeHandle);
+Check(usageCalls > 100);
+Console.WriteLine($"PASS usage fixtures ({usageCalls} calls) through .NET JSON and the C ABI");
 TestDiagnostics();
 
 static void TestDiagnostics()
@@ -381,7 +418,8 @@ foreach (var step in JsonNode.Parse(File.ReadAllText(Path.Combine(
              Path.GetFullPath(Path.Combine(SourceDirectory(), "../../core/tests/fixtures")), "session", "account.json")))!["steps"]!.AsArray())
 {
     if (step!["request"]!["token"] is JsonValue token && token.TryGetValue<string>(out var text))
-        Check(RealtimeSessionInfo.AccountID(text) == step["response"]!["ok"]?.GetValue<string>());
+        Check((step["request"]!["op"]!.GetValue<string>() == "user" ? RealtimeSessionInfo.UserID(text) : RealtimeSessionInfo.AccountID(text)) ==
+            step["response"]!["ok"]?.GetValue<string>());
 }
 var offer = RealtimeSessionInfo.Offer("v=0", false, new());
 var computer = offer["session"]!["computer"]!;
@@ -390,6 +428,25 @@ Check(computer["platform"]!.GetValue<string>() == "windows" && computer["inspect
       computer["keyboard"]!["keys"]!.AsArray().Count == 21 &&
       computer["keyboard"]!["symbolic_hotkeys"]!.AsArray().Count == 2 && offer["session"]!["history"] == null &&
       offer["transport"]!["dcid"]!.GetValue<int>() == 0 && offer["transport"]!["sdp"]!.GetValue<string>() == "v=0");
+static JsonObject Screen() => new()
+{
+    ["points"] = new JsonArray(1920, 1080), ["native"] = new JsonArray(1920, 1080), ["displays"] = new JsonArray()
+};
+Check(offer["session"]!["context"] == null &&
+      RealtimeSessionInfo.Offer("v=0", true, new(), screen: Screen())["session"]!["context"] == null &&
+      RealtimeSessionInfo.Offer("v=0", false, new(), screen: Screen())["session"]!["context"]!.GetValue<string>()
+          .StartsWith("Screen ", StringComparison.Ordinal) &&
+      RealtimeSessionInfo.Offer("v=0", false, new(), screen: Screen(), tools: ["pen", "text1"])["session"]!["context"]!
+          .GetValue<string>().Contains("text1 SIZE", StringComparison.Ordinal) &&
+      !RealtimeSessionInfo.Offer("v=0", false, new(), screen: Screen(), tools: ["pen"])["session"]!["context"]!
+          .GetValue<string>().Contains("SIZE", StringComparison.Ordinal) &&
+      RealtimeSessionInfo.Offer("v=0", false, new(), customInstructions: "Reply in French.", saveFolder: @"C:\Work")
+          ["session"]!["context"]!.GetValue<string>() ==
+          "\nDefault save folder: \"C:\\\\Work\"\n\nUser's custom instructions:\nReply in French.");
+var accepted = ApplicationCore.Answer(200, false, """{"session":{"id":"one"},"transport":{"type":"webrtc","sdp":"v=0"}}""");
+Check(accepted is { SessionId: "one", Sdp: "v=0", Failure: null } &&
+      ApplicationCore.Answer(401, true, null).Failure is { LogCode: "http_401" } &&
+      ApplicationCore.Startup is { ExchangeSeconds: 20, AnswerBytes: 1048576 });
 var minimal = RealtimeSessionInfo.Offer("v=0", true, new());
 Check(minimal["session"]!["computer"]!["command_extensions"]!.AsArray().Count == 0 &&
       minimal["session"]!["computer"]!["inspect"] == null && minimal["session"]!["frame_telemetry"] == null);
@@ -553,6 +610,21 @@ Console.WriteLine("PASS session and NACK wrappers");
     Check(Pad1(4.1, Touch()) == Click);
     Check(Pad1(4.2, Touch((4, 50, 50), (5, 90, 50))) == null);
     Check(Pad1(4.3, Touch()) == Click);
+    Classify(Raw(RawInput.Mouse, PhysicalMouse, MouseBody(0x1)), 4.35);
+    Check(input.PrimaryPress);
+    Classify(Raw(RawInput.Mouse, PhysicalMouse, MouseBody(0x4)), 4.36);
+    Check(!input.PrimaryPress);
+    Pad1(4.4, Touch((14, 50, 50)));
+    Pad1(4.45, Touch());
+    Check(!input.PrimaryPress);
+    Classify(Raw(RawInput.Mouse, 0, MouseBody(0x1)), 4.5);
+    Check(input.PrimaryPress);
+    Classify(Raw(RawInput.Mouse, 0, MouseBody(0x1)), 4.55);
+    Check(!input.PrimaryPress);
+    Pad1(4.6, Touch((15, 50, 50), (16, 90, 50)));
+    Pad1(4.65, Touch());
+    Classify(Raw(RawInput.Mouse, 0, MouseBody(0x1)), 4.7);
+    Check(!input.PrimaryPress);
     // A two-finger scroll: the second finger, both moving, and the lift that ends it are clicks; the fingers
     // resting between moves are not.
     Check(Pad1(5.0, Touch((6, 50, 50))) == null);

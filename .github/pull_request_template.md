@@ -36,5 +36,4 @@ paste results here
 - [ ] Platform-neutral logic is in `core/`, once; no duplicate in Swift or C#
 - [ ] New core module has JSON fixtures replayed by cargo test, the Swift probe and a C# test
 - [ ] Swift and C# wrappers stay parallel (names of types, methods, files)
-- [ ] Any deliberate difference from the original Skydive is recorded in `core/*-DIVERGENCES.md`
 - [ ] No real-desktop screenshots, traces, tokens or account data added; no GitHub Actions workflow added

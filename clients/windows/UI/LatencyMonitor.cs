@@ -16,7 +16,7 @@ internal sealed class LatencyMonitor : ILatencyDisplay
 
     public void Dispose() => panel.Dispose();
 
-    internal sealed class PanelWindow : Form
+    internal sealed class PanelWindow : TopmostForm
     {
         readonly Label values = new() { AutoSize = true, ForeColor = Color.White, UseMnemonic = false };
         protected override bool ShowWithoutActivation => true;
@@ -25,7 +25,6 @@ internal sealed class LatencyMonitor : ILatencyDisplay
         {
             Text = "OpenSkydive  ·  Latency";
             FormBorderStyle = FormBorderStyle.FixedToolWindow;
-            TopMost = true;
             ShowInTaskbar = false;
             AutoSize = true;
             AutoSizeMode = AutoSizeMode.GrowAndShrink;

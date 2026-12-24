@@ -33,6 +33,7 @@
 use serde_json::{Value, json};
 
 use super::geometry::{self, Rect, Size};
+use super::scale::scaled_video_size;
 use super::state::{Composite, Frame, GeometryError, Inspect, Inspection, Remap, RemapError};
 use crate::commands::value::{Object, integer, number, string, unsigned};
 
@@ -125,10 +126,11 @@ fn stateless(request: &Value) -> Result<Value, Bad> {
     let op = string(request.get("op")).ok_or(Bad)?;
     let optional = |value: Option<Size>| value.map_or(Value::Null, size_json);
     Ok(match op {
-        "videoSize" => optional(geometry::video_size(
+        "videoSize" => optional(scaled_video_size(
             size(request.get("points"))?,
             size(request.get("native"))?,
             if request.get("strip").is_none() { 0.0 } else { float(request, "strip")? },
+            request.get("scale").and_then(Value::as_str),
         )),
         "detailSize" => {
             let multi = match (request.get("active"), request.get("composite")) {

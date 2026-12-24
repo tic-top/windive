@@ -2,12 +2,6 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-if (args is ["--ledger-crash-fixture", var database])
-{
-    HistoryLedgerProbe.WriteAndExit(database);
-    return;
-}
-
 // The history state machine is the shared Rust core. This test replays the
 // language-neutral fixtures in core/tests/fixtures/history (the same files the
 // Rust tests and the macOS `--history-probe` check) through .NET's JSON codec
@@ -41,11 +35,6 @@ static bool Same(JsonNode? a, JsonNode? b) => (a, b) switch
 
 var directory = Environment.GetEnvironmentVariable("SKYDIVE_HISTORY_FIXTURES") ??
     Path.GetFullPath(Path.Combine(SourceDirectory(), "../../core/tests/fixtures/history"));
-if (args is ["--ledger-failure-probe"] or ["--ledger-storage-probe"])
-{
-    HistoryLedgerProbe.Run(directory, failuresOnly: args[0] == "--ledger-failure-probe");
-    return;
-}
 var files = Directory.GetFiles(directory, "*.json").OrderBy(file => file, StringComparer.Ordinal).ToArray();
 Check(files.Length > 0);
 int calls = 0;
@@ -145,7 +134,7 @@ history.Receive(Json(new { type = "session.closed" }));
 Check(history.Receive(Created("first")).Count == 0);
 
 Console.WriteLine($"PASS {files.Length} shared history fixtures, {calls} calls replayed through .NET JSON and the C ABI; wrapper API");
-HistoryLedgerProbe.Run(directory);
+TaskLedgerProbe.Run(Path.Combine(directory, "../tasks"));
 
 sealed class FixtureClock : TimeProvider
 {

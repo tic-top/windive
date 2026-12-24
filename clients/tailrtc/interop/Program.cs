@@ -121,6 +121,7 @@ try
     Console.WriteLine("PASS windive-rtc ↔ SIPSorcery loopback: DataChannel 0, session.created, bidirectional Opus, TailOpus tone, H.264 STIME/SVIEW");
     await CheckWindowsPeer(Path.GetFullPath(args[0]), frame, token);
     await CheckWindowsAudio(Path.GetFullPath(args[0]), token);
+    await HistoryCheck.Run(Path.GetFullPath(args[0]), token);
     return 0;
 }
 finally

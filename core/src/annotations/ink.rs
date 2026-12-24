@@ -5,19 +5,39 @@
 //! `"x,y"` strings in frame pixels; `+n`/`-n` are relative to the pen.
 
 use serde_json::{Map, Value, json};
+use unicode_segmentation::UnicodeSegmentation;
 
-use super::board::{Context, Copy, LINGER, Pen, Surface};
-use super::{Area, Unsupported, color, label_text};
+use super::backing::Backing;
+use super::board::{Context, Mark, Motion, Pen, Surface};
+use super::motion::{distance, smooth};
+use super::pacing::TRAVEL_SPEED;
+use super::stroke::Stroke;
+use super::tuning::TOOLS;
+use super::{Area, Unsupported, color, note_text, selection};
 use crate::commands::value::{number, string, without_nulls};
 
-const TOOLS: [&str; 11] = ["pen", "pen2", "pen3", "pen4", "pen5", "pen6", "pen7", "text1", "eraser", "bg", "selection"];
-const COPY_PIXELS: f64 = 2_097_152.0;
-const PASTE_BYTES: u64 = 16 * 1024 * 1024;
+pub(super) const TEXT: &str = "text1";
+const PEN_WIDTH: f64 = 8.36;
+const WIDE_WIDTH: f64 = 30.0;
+const TEXT_SIZE: f64 = 18.0;
+const LINE_WIDTH: std::ops::RangeInclusive<f64> = 0.5..=16384.0;
+const TEXT_POINTS: std::ops::RangeInclusive<f64> = 1.0..=1024.0;
+const MARKER_ALPHA: f64 = 0.6;
+const MARKER_ALPHA_LIMIT: f64 = 0.8;
+const BLOCK_REACH: f64 = 0.45;
+const LINE_HEIGHT: f64 = 1.08;
+const COLUMN: f64 = 4.0;
+
+pub(super) fn inside(coordinate: f64, limit: i64) -> f64 {
+    coordinate.clamp(0.0, (limit as f64).next_down())
+}
+
+type Drawn = (Map<String, Value>, Motion, Option<Stroke>);
 
 impl Pen {
     /// Moves the pen to `"x,y"` (each axis absolute or `+`/`-` relative) and
     /// returns the frame pixel, which must be inside the frame.
-    fn step(&mut self, value: &str, area: &Area) -> Result<(f64, f64), Unsupported> {
+    pub(super) fn step(&mut self, value: &str, area: &Area, reaches_edge: bool) -> Result<(f64, f64), Unsupported> {
         if value.len() > 48 {
             return Err(Unsupported);
         }
@@ -32,11 +52,14 @@ impl Pen {
                 return Err(Unsupported);
             }
             let value: f64 = part.parse().map_err(|_| Unsupported)?;
-            let coordinate = value + if relative { previous.unwrap_or(0.0) } else { 0.0 };
-            if !(coordinate >= 0.0 && coordinate <= limit as f64 - 1.0) {
+            if relative && value.is_finite() && limit > 0 {
+                return Ok(inside(value + previous.unwrap_or(0.0), limit));
+            }
+            let end = limit as f64;
+            if value < 0.0 || value > end || (value == end && !reaches_edge) {
                 return Err(Unsupported);
             }
-            Ok(coordinate)
+            Ok(value)
         };
         let vertex = (
             axis(pair[0], self.position.map(|p| p.0), area.width)?,
@@ -47,7 +70,7 @@ impl Pen {
     }
 }
 
-fn has(fields: &Map<String, Value>, key: &str) -> bool {
+pub(super) fn has(fields: &Map<String, Value>, key: &str) -> bool {
     fields.contains_key(key)
 }
 
@@ -64,7 +87,9 @@ pub(super) fn apply(
     cx: &mut Context,
 ) -> Result<bool, Unsupported> {
     let fields = without_nulls(raw);
-    let Some(tool) = string(fields.get("tool")).filter(|tool| TOOLS.contains(tool)) else { return Ok(false) };
+    let Some(tool) = string(fields.get("tool")).and_then(|name| TOOLS.into_iter().find(|tool| *tool == name)) else {
+        return Ok(false);
+    };
     let gesture = match fields.get("gesture") {
         None => "stroke",
         Some(Value::String(gesture)) => gesture.as_str(),
@@ -76,11 +101,11 @@ pub(super) fn apply(
         .and_then(|points| points.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
         .filter(|points| points.len() <= 2048)
         .ok_or(Unsupported)?;
-    if tool != "text1" && has(&fields, "text") {
+    if tool != TEXT && has(&fields, "text") {
         return Err(Unsupported);
     }
     if tool == "selection" {
-        select(&fields, gesture, &points, area, surface, cx)?;
+        selection::apply(&fields, gesture, &points, area, surface, cx)?;
         return Ok(true);
     }
     if surface.tools.get("selection").is_some_and(|pen| pen.held) {
@@ -94,8 +119,11 @@ pub(super) fn apply(
         {
             return Err(Unsupported);
         }
-        surface.background = fields.get("color").map(color).transpose()?;
-        surface.hide = gesture == "off";
+        surface.backing = match (gesture, fields.get("color")) {
+            ("off", _) => Backing::Off,
+            (_, Some(value)) => Backing::Given(color(value)?),
+            (_, None) => Backing::Automatic,
+        };
         return Ok(true);
     }
     let mut pen = surface.tools.get(tool).cloned().unwrap_or_default();
@@ -112,19 +140,24 @@ pub(super) fn apply(
     }
     if let Some(value) = fields.get("speed") {
         let speed = positive(value)?;
-        if tool == "text1" || !(1.0..=10000.0).contains(&speed) {
+        if tool == TEXT || !(1.0..=10000.0).contains(&speed) {
             return Err(Unsupported);
         }
         pen.speed = speed;
     }
-    let mut vertices = points.iter().map(|point| pen.step(point, &area)).collect::<Result<Vec<_>, _>>()?;
+    let mut vertices = points.iter().map(|point| pen.step(point, &area, tool == "eraser")).collect::<Result<Vec<_>, _>>()?;
     match (tool, gesture) {
-        ("text1", "stroke") => {
+        (TEXT, "stroke") => {
+            if vertices.is_empty() && !has(&fields, "color") && !has(&fields, "size") && !has(&fields, "drawing_id") {
+                extend(&fields, &mut pen, surface, cx)?;
+                surface.tools.insert(tool.to_owned(), pen);
+                return Ok(true);
+            }
             if vertices.len() != 1 {
                 return Err(Unsupported);
             }
         }
-        ("text1", _) => return Ok(false),
+        (TEXT, _) => return Ok(false),
         ("bg", "move") => {
             if vertices.is_empty() || has(&fields, "size") || has(&fields, "color") {
                 return Err(Unsupported);
@@ -151,7 +184,11 @@ pub(super) fn apply(
         }
         _ => return Ok(false),
     }
-    if pen.held
+    let continues = pen.held;
+    if !continues {
+        pen.tangent = None;
+    }
+    if continues
         && let Some(start) = start
         && !vertices.is_empty()
     {
@@ -159,38 +196,120 @@ pub(super) fn apply(
     }
     pen.held = matches!(gesture, "hold" | "down" | "move");
     if !vertices.is_empty() && (gesture != "lift" || vertices.len() == 2) {
-        let (mut value, motion, expires) = stroke(tool, &fields, &vertices, &pen, area, cx.now)?;
+        if !continues && surface.full() {
+            surface.tools.clear();
+            return Err(Unsupported);
+        }
+        let (mut value, mut motion, stroke) = stroke(tool, &fields, &vertices, &pen, area, cx)?;
+        surface.deselect(cx);
         value.insert("ink".into(), json!(true));
         value.insert("erases".into(), json!(tool == "eraser"));
         if let Some(Value::Object(label)) = value.get_mut("label") {
-            label.insert("background".into(), json!(surface.background));
-            label.insert("hideBackground".into(), json!(surface.hide));
+            surface.backing.dress(label, pen.color.is_some(), &cx.palette);
+            let after = label_above(&value, pen.label, surface);
+            value.insert("after".into(), json!(after));
         }
-        pen.ready = motion;
-        surface.append(value, expires, 0, cx);
+        if let Some(start) = start
+            && stroke.is_some()
+        {
+            let travel = distance(area.map(start), area.map(vertices[0]));
+            motion.travel = travel / (TRAVEL_SPEED * area.scale().0 * cx.tuning.speed);
+        }
+        let key = surface.append(value, Some(motion), 0, cx);
+        if let Some(mut stroke) = stroke {
+            pen.tangent = stroke.path.tangent;
+            stroke.continues = continues;
+            surface.paint(key, stroke);
+        }
+        if tool == TEXT {
+            pen.label = Some(key);
+        }
+    }
+    if continues && !pen.held {
+        surface.lift(tool);
     }
     surface.tools.insert(tool.to_owned(), pen);
     Ok(true)
 }
 
-/// A mark, the end of its playback when that is still ahead, its expiry.
-type Stroke = (Map<String, Value>, Option<f64>, f64);
+fn label_above(value: &Map<String, Value>, last: Option<u64>, surface: &Surface) -> Option<u64> {
+    let id = value.get("id").and_then(Value::as_str);
+    let (replaced, kept): (Vec<&Mark>, Vec<&Mark>) =
+        surface.marks.iter().partition(|mark| id.is_some() && mark.id.as_deref() == id);
+    let candidates = last.into_iter().chain(replaced.iter().filter_map(|mark| mark.after));
+    candidates.into_iter().find(|key| {
+        kept.iter().any(|mark| mark.key == *key && follows(&mark.value, value, surface.regions.displacement(*key)))
+    })
+}
 
-/// The mark of an ink gesture, the end of its playback when that is still
-/// ahead, and its desktop expiry (playback end + 6 s).
+pub(super) fn follows(above: &Map<String, Value>, below: &Map<String, Value>, moved: (f64, f64)) -> bool {
+    let place = |mark: &Map<String, Value>| {
+        let (at, label) = (mark.get("at")?, mark.get("label")?);
+        label.get("width")?;
+        Some((at.get(0)?.as_f64()?, at.get(1)?.as_f64()?, label.get("size")?.as_f64()?))
+    };
+    let (Some((ax, ay, above)), Some((bx, by, below))) = (place(above), place(below)) else { return false };
+    let (ax, ay) = (ax + moved.0, ay + moved.1);
+    let gap = by - ay;
+    gap > 0.0 && gap < above + BLOCK_REACH * (above + below) && (bx - ax).abs() <= BLOCK_REACH * above.min(below)
+}
+
+pub(super) fn written<'a>(pen: &Pen, surface: &'a Surface) -> Option<&'a str> {
+    let label = pen.label?;
+    surface.marks.iter().find(|mark| mark.key == label)?.value["label"]["text"].as_str()
+}
+
+fn extend(
+    fields: &Map<String, Value>,
+    pen: &mut Pen,
+    surface: &mut Surface,
+    cx: &mut Context,
+) -> Result<(), Unsupported> {
+    let before = written(pen, surface).ok_or(Unsupported)?;
+    let whole = format!("{before}{}", fields.get("text").and_then(Value::as_str).ok_or(Unsupported)?);
+    rewrite(&whole, pen, surface, cx)
+}
+
+pub(super) fn rewrite(
+    whole: &str,
+    pen: &mut Pen,
+    surface: &mut Surface,
+    cx: &mut Context,
+) -> Result<(), Unsupported> {
+    let label = pen.label.ok_or(Unsupported)?;
+    let previous = surface.marks.iter().position(|mark| mark.key == label).ok_or(Unsupported)?;
+    let mut value = surface.marks[previous].value.clone();
+    let before = value["label"]["text"].as_str().ok_or(Unsupported)?;
+    let text = note_text(Some(&json!(whole)))?.to_owned();
+    if text == before {
+        return Ok(());
+    }
+    let written = surface.marks[previous].motion.map_or(before.graphemes(true).count(), |motion| motion.drawn as usize);
+    let motion = Motion::text(TEXT, written, text.graphemes(true).count());
+    value["label"]["text"] = json!(text);
+    let (dx, dy) = surface.regions.displacement(label);
+    if let Some([x, y]) = value["at"].as_array_mut().map(Vec::as_mut_slice) {
+        *x = json!(x.as_f64().ok_or(Unsupported)? + dx);
+        *y = json!(y.as_f64().ok_or(Unsupported)? + dy);
+    }
+    pen.label = Some(surface.replace(Some(label), value, Some(motion), 0, cx));
+    Ok(())
+}
+
 fn stroke(
-    tool: &str,
+    tool: &'static str,
     fields: &Map<String, Value>,
     vertices: &[(f64, f64)],
     pen: &Pen,
     area: Area,
-    now: f64,
-) -> Result<Stroke, Unsupported> {
+    cx: &Context,
+) -> Result<Drawn, Unsupported> {
+    let palette = cx.palette;
     let Some(&last) = vertices.last() else { return Err(Unsupported) };
     if !area.valid() {
         return Err(Unsupported);
     }
-    let (sx, sy) = area.scale();
+    let (sx, _) = area.scale();
     if !matches!(fields.get("style"), None | Some(Value::Object(_))) {
         return Err(Unsupported);
     }
@@ -200,43 +319,46 @@ fn stroke(
         mark.insert("id".into(), json!(id));
     }
     let marker = tool == "bg";
-    let tint = match pen.color {
-        Some(tint) => tint,
-        None => color(&json!(if marker { "yellow" } else { "red" }))?,
+    let base = match (tool, pen.color) {
+        ("eraser", _) => [0.0, 0.0, 0.0, 1.0],
+        ("bg", Some([r, g, b, a])) => [r, g, b, a.min(MARKER_ALPHA_LIMIT)],
+        ("bg", None) => [palette.accent[0], palette.accent[1], palette.accent[2], MARKER_ALPHA],
+        (_, Some(tint)) => tint,
+        (_, None) => palette.accent,
     };
-    let base = if marker { [tint[0], tint[1], tint[2], tint[3].min(0.35)] } else { tint };
-    if tool == "text1" {
-        let text = label_text(fields.get("text"))?;
-        let size = pen.size.unwrap_or(17.0) * sy;
+    if tool == TEXT {
+        let text = note_text(fields.get("text"))?;
+        let size = pen.size.unwrap_or(TEXT_SIZE) * sx;
         if !(size.is_finite() && size > 0.0) {
             return Err(Unsupported);
         }
         let (x, y) = area.map(last);
         mark.insert("shape".into(), json!("label"));
+        let size = size.clamp(*TEXT_POINTS.start(), *TEXT_POINTS.end());
+        let x = x.min(area.bounds_width - (COLUMN * size).min(area.bounds_width));
         mark.insert("at".into(), json!([x, y]));
-        mark.insert("label".into(), json!({"text": text, "size": size.clamp(10.0, 48.0), "color": base}));
+        let label = json!({"text": text, "size": size, "color": base, "width": area.bounds_width - x,
+                           "lineHeight": LINE_HEIGHT});
+        mark.insert("label".into(), label);
         mark.insert("stroke".into(), Value::Null);
         mark.insert("fill".into(), Value::Null);
         mark.insert("width".into(), json!(0.0));
-        return Ok((mark, None, now + LINGER));
+        return Ok((mark, Motion::text(tool, 0, text.graphemes(true).count()), None));
     }
-    let wide = marker || tool == "eraser";
-    let width = pen.size.unwrap_or(if wide { 16.0 } else { 3.0 });
+    let width = pen.size.unwrap_or(if marker || tool == "eraser" { WIDE_WIDTH } else { PEN_WIDTH });
     if width <= 0.0 {
         return Err(Unsupported);
     }
-    let line = (width * sx.min(sy)).max(1.0).min(if wide { 64.0 } else { 12.0 });
+    let line = (width * sx).clamp(*LINE_WIDTH.start(), *LINE_WIDTH.end());
     let points: Vec<(f64, f64)> = vertices.iter().map(|&vertex| area.map(vertex)).collect();
     let speed = pen.speed * sx;
     if !(speed.is_finite() && speed > 0.0) {
         return Err(Unsupported);
     }
-    let begin = now.max(pen.ready.unwrap_or(now));
-    let seconds: f64 = points.windows(2).map(|pair| (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1) / speed).sum();
-    if !seconds.is_finite() {
+    let path = smooth(&points, pen.tangent, cx.tuning.smoothing);
+    if !path.length.is_finite() {
         return Err(Unsupported);
     }
-    let end = begin + seconds;
     if points.iter().all(|point| *point == points[0]) {
         let (x, y) = points[points.len() - 1];
         mark.insert("shape".into(), json!("ellipse"));
@@ -251,118 +373,9 @@ fn stroke(
         mark.insert("fill".into(), Value::Null);
         mark.insert("width".into(), json!(line));
     }
-    let playing = end > now;
-    mark.insert(
-        "motion".into(),
-        if playing { json!({"start": begin, "end": end, "speed": speed}) } else { Value::Null },
-    );
-    Ok((mark, playing.then_some(end), end + LINGER))
-}
-
-/// The lasso: `stroke`/`hold`/`lift` build a closed selection in surface
-/// points; `copy` and `cut` hand the host a clip to rasterise (`cut` also
-/// erases it); `paste` draws the copy at a point or where it came from.
-fn select(
-    fields: &Map<String, Value>,
-    gesture: &str,
-    points: &[&str],
-    area: Area,
-    surface: &mut Surface,
-    cx: &mut Context,
-) -> Result<(), Unsupported> {
-    if ["color", "size", "speed"].iter().any(|key| has(fields, key))
-        || !area.valid()
-        || surface.tools.iter().any(|(name, pen)| name != "selection" && pen.held)
-    {
-        return Err(Unsupported);
-    }
-    let (width, height) = (area.bounds_width, area.bounds_height);
-    let mut pen = surface.tools.get("selection").cloned().unwrap_or_default();
-    let vertices = points
-        .iter()
-        .map(|point| pen.step(point, &area).map(|vertex| area.map(vertex)))
-        .collect::<Result<Vec<_>, _>>()?;
-    match gesture {
-        "stroke" | "hold" | "lift" => {
-            let ready = if gesture == "lift" { pen.held && vertices.len() <= 1 } else { !vertices.is_empty() };
-            if !ready {
-                return Err(Unsupported);
-            }
-            let mut polygon = if pen.held { surface.selection.clone() } else { Vec::new() };
-            polygon.extend(vertices);
-            pen.held = gesture == "hold";
-            if polygon.len() > 2048 || !(pen.held || (polygon.len() >= 4 && polygon.first() == polygon.last())) {
-                return Err(Unsupported);
-            }
-            surface.selection = polygon;
-            surface.selection_effect(cx);
-        }
-        "copy" | "cut" => {
-            if pen.held || !vertices.is_empty() || surface.selection.is_empty() {
-                return Err(Unsupported);
-            }
-            let fold = |pick: fn(&(f64, f64)) -> f64, min: bool| {
-                surface.selection.iter().map(pick).fold(if min { f64::INFINITY } else { f64::NEG_INFINITY }, |a, b| {
-                    if min { a.min(b) } else { a.max(b) }
-                })
-            };
-            let (left, top) = (fold(|p| p.0, true), fold(|p| p.1, true));
-            let (right, bottom) = (fold(|p| p.0, false), fold(|p| p.1, false));
-            if right <= left || bottom <= top {
-                return Err(Unsupported);
-            }
-            let (x, y) = (left.floor(), top.floor());
-            let (w, h) = (right.ceil() - x, bottom.ceil() - y);
-            if w * h > COPY_PIXELS {
-                return Err(Unsupported);
-            }
-            *cx.serial += 1;
-            let key = *cx.serial;
-            let clip: Vec<Value> = surface.selection.iter().map(|(x, y)| json!([x, y])).collect();
-            cx.out.effects.push(json!({"op": "copy", "surface": cx.target, "copy": key, "rect": [x, y, w, h],
-                                       "clip": clip}));
-            if gesture == "cut" {
-                let mut erase = Map::new();
-                erase.insert("shape".into(), json!("polygon"));
-                erase.insert("points".into(), Value::Array(clip));
-                erase.insert("stroke".into(), Value::Null);
-                erase.insert("fill".into(), json!([0.0, 0.0, 0.0, 1.0]));
-                erase.insert("width".into(), json!(0.0));
-                erase.insert("ink".into(), json!(true));
-                erase.insert("erases".into(), json!(true));
-                surface.append(erase, cx.now + LINGER, 0, cx);
-            }
-            surface.copy = Some(Copy { key, origin: (x, y), size: (w, h), bytes: (w * h * 4.0) as u64 });
-            surface.selection.clear();
-            surface.selection_effect(cx);
-        }
-        "paste" => {
-            let Some(copy) = surface.copy.clone().filter(|_| !pen.held && vertices.len() <= 1) else {
-                return Err(Unsupported);
-            };
-            let (x, y) = vertices.first().copied().unwrap_or(copy.origin);
-            let (w, h) = copy.size;
-            if !(x < width && y < height && x + w > 0.0 && y + h > 0.0) {
-                return Err(Unsupported);
-            }
-            let pasted: u64 = surface.marks.iter().map(|mark| mark.image).sum();
-            if pasted + copy.bytes > PASTE_BYTES {
-                return Err(Unsupported);
-            }
-            let mut image = Map::new();
-            image.insert("shape".into(), json!("image"));
-            image.insert("rect".into(), json!([x, y, w, h]));
-            image.insert("copy".into(), json!(copy.key));
-            image.insert("stroke".into(), Value::Null);
-            image.insert("fill".into(), Value::Null);
-            image.insert("width".into(), json!(0.0));
-            image.insert("ink".into(), json!(true));
-            surface.append(image, cx.now + LINGER, copy.bytes, cx);
-            surface.selection.clear();
-            surface.selection_effect(cx);
-        }
-        _ => return Err(Unsupported),
-    }
-    surface.tools.insert("selection".into(), pen);
-    Ok(())
+    let mut stroke = Stroke::new(path, line, base, area.bounds_height, speed * cx.tuning.speed);
+    stroke.marker = marker || tool == "eraser";
+    stroke.held = pen.held;
+    let motion = Motion::stroke(tool, &stroke, 0.0);
+    Ok((mark, motion, Some(stroke)))
 }

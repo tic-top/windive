@@ -1,4 +1,5 @@
 use super::{Application, Connection, Review, Voice};
+use crate::commands::scope::{Activity, Scope};
 use serde::{Deserialize, Serialize};
 
 #[repr(C)]
@@ -35,6 +36,8 @@ impl Snapshot {
     }
 }
 
+const EVERYTHING: u32 = 4;
+
 #[derive(PartialEq)]
 struct Held {
     device: u64,
@@ -48,24 +51,43 @@ pub(super) struct Control {
     overflow: [bool; 2],
     revision: u64,
     now: u64,
-    quiet_until: u64,
+    quiet_until: [u64; 3],
     focused: bool,
+    menu: bool,
     switching: bool,
-    pub(super) cleared: bool,
+    pub(super) reported: u32,
 }
 
 pub(crate) fn quiet_ns(ms: f64) -> u64 {
-    let nanos = (ms * 1_000_000.0).ceil();
-    if (0.0..u64::MAX as f64).contains(&nanos) {
-        ((ms / 1000.0 * 1_000_000.0) as u64).saturating_mul(1000)
-    } else {
-        0
-    }
+    if valid_quiet(ms) { ((ms / 1000.0 * 1_000_000.0) as u64).saturating_mul(1000) } else { 0 }
+}
+
+pub(crate) fn valid_quiet(ms: f64) -> bool {
+    (0.0..u64::MAX as f64).contains(&(ms * 1_000_000.0).ceil())
 }
 
 impl Control {
     fn buttons_down(&self) -> bool {
         self.overflow[1] || self.held.iter().any(|item| item.button)
+    }
+
+    fn keys_down(&self) -> bool {
+        self.overflow[0] || self.held.iter().any(|item| !item.button)
+    }
+
+    fn quiet_until(&self, scope: Scope) -> u64 {
+        let conflicting = Activity::ALL.into_iter().filter(|activity| activity.conflicts(scope));
+        conflicting.map(|activity| self.quiet_until[activity.index()]).max().unwrap_or(0)
+    }
+
+    fn permits(&self, scope: Scope, now: u64) -> bool {
+        !(self.keys_down() && Activity::Keyboard.conflicts(scope)
+            || self.buttons_down() && Activity::Click.conflicts(scope)
+            || now < self.quiet_until(scope))
+    }
+
+    fn user_busy(&self) -> bool {
+        self.focused || self.menu
     }
 
     pub(super) fn start(generation: u64) -> Self {
@@ -97,10 +119,10 @@ impl Control {
                 self.held.retain(|item| item.device != event.device);
                 return before != self.held.len();
             }
-            8 | 9 => {
-                if self.focused == (event.kind == 8) { return false }
-                self.focused = event.kind == 8;
-                if !self.focused { return false }
+            8 | 9 | 16 | 17 => {
+                let waiting = if event.kind < 10 { &mut self.focused } else { &mut self.menu };
+                let begins = matches!(event.kind, 8 | 16);
+                if std::mem::replace(waiting, begins) == begins || !begins { return false }
             }
             10 | 11 => {
                 self.switching = event.kind == 10;
@@ -123,55 +145,73 @@ impl Application {
     pub(super) fn pulse(&mut self, activity: &str) -> bool {
         let kind = match activity { "pointer" => 1, "keyboard" => 12, _ => 13 };
         let event = Event { kind, ..Event::default() };
-        self.control.cleared = false;
-        self.control_events(self.generation, self.control.now, &[event]).is_some_and(|state| state.takeover != 0)
+        self.control.reported = 0;
+        self.control_events(self.generation, self.control.now, &[event]).is_some_and(|state| state.takeover == EVERYTHING)
     }
 
-    pub(super) fn accepts_input(&self, now: Option<u64>) -> bool {
+    pub(super) fn permits(&self, scope: Scope, now: Option<u64>) -> bool {
         let control = &self.control;
-        self.connection == Connection::Ready && self.voice != Voice::Paused && !control.focused
-            && !control.switching && control.overflow == [false; 2] && control.held.is_empty()
-            && now.unwrap_or(control.now) >= control.quiet_until
+        self.connection == Connection::Ready && !control.user_busy()
+            && !control.switching && control.permits(scope, now.unwrap_or(control.now))
     }
 
     pub(crate) fn control_events(&mut self, generation: u64, now: u64, events: &[Event]) -> Option<Snapshot> {
         if self.generation != generation || !matches!(self.connection, Connection::Connecting | Connection::Ready)
-            || events.iter().any(|event| !(1..=15).contains(&event.kind)) {
+            || events.iter().any(|event| !(1..=17).contains(&event.kind)) {
             return None;
         }
         self.control.now = self.control.now.max(now);
-        let mut takeover = false;
+        let mut takeover = 0;
         let mut record = 0;
         for event in events {
             if !self.control.update(event) {
                 continue;
             }
             let activity = match event.kind {
-                7 | 8 | 14 | 15 => 0,
-                1 if !self.control.buttons_down() => 1,
-                2 | 3 | 12 => 2,
-                _ => 3,
+                8 | 16 => None,
+                1 if !self.control.buttons_down() => Some(Activity::Pointer),
+                2 | 3 | 12 | 14 => Some(Activity::Keyboard),
+                _ => Some(Activity::Click),
             };
-            if activity != 0 {
-                if self.voice != Voice::Paused && !self.control.focused {
-                    record = activity;
+            if let Some(activity) = activity.filter(|_| !matches!(event.kind, 7 | 14 | 15)) {
+                if !self.control.user_busy() {
+                    record = activity as u32;
                 }
-                if self.review == Review::Pending && activity == 1 { continue }
-                self.control.quiet_until = self.control.quiet_until.max(now.saturating_add(quiet_ns(event.quiet_ms)));
+                if self.review == Review::Pending && activity == Activity::Pointer { continue }
+                let quiet_until = &mut self.control.quiet_until[activity.index()];
+                *quiet_until = (*quiet_until).max(now.saturating_add(quiet_ns(event.quiet_ms)));
             }
-            self.commands.freshness.interrupt(event.now_ntp);
-            self.control.invalidate();
-            takeover |= !self.control.cleared || event.kind == 8;
-            self.control.cleared = true;
-            self.end_execution();
+            let contained = activity.filter(|activity| {
+                self.review == Review::None && !self.running.is_some_and(|scope| activity.conflicts(scope))
+            });
+            match contained {
+                Some(activity) => {
+                    self.commands.freshness.interrupt_by(activity, event.now_ntp);
+                    if self.running.is_none() { self.control.invalidate() }
+                }
+                None => {
+                    self.commands.freshness.interrupt(event.now_ntp);
+                    self.control.invalidate();
+                    self.end_execution();
+                }
+            }
+            let level = contained.map_or(EVERYTHING, |activity| activity as u32);
+            if level > self.control.reported || matches!(event.kind, 8 | 16) {
+                takeover = takeover.max(level);
+            }
+            self.control.reported = self.control.reported.max(level);
         }
+        let scope = self.running.unwrap_or(Scope::Everything);
         Some(Snapshot {
             revision: self.control.revision,
-            quiet_until_ns: self.control.quiet_until,
-            allowed: self.accepts_input(None).into(),
-            submit: (!self.control.focused && self.voice != Voice::Paused).into(),
-            microphone: (matches!(self.voice, Voice::Starting | Voice::Listening) && !self.control.focused).into(),
-            takeover: takeover.into(),
+            quiet_until_ns: self.control.quiet_until(scope),
+            allowed: self.permits(scope, None).into(),
+            submit: (!self.control.user_busy()).into(),
+            microphone: (matches!(self.voice, Voice::Starting | Voice::Listening)
+                && !self.control.focused
+                && (self.connection == Connection::Ready || !self.reconnect.replaying))
+                .into(),
+            takeover,
             record,
             focused: self.control.focused.into(),
             switching: self.control.switching.into(),

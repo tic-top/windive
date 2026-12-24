@@ -63,10 +63,10 @@ extension SessionDiagnostics {
         try controller.dispatch("start", ["voice": false])
         controller.diagnostics.record("action", ["action": "input", "executeMs": 2.5, "text": "synthetic secret"])
         try controller.handle(["type": "session.created", "session": ["id": "diagnostics"]], expectedSessionID: "diagnostics")
-        try controller.handle(["type": "error", "error": ["code": "service_unavailable", "message": "Try later"]],
+        try controller.handle(["type": "error", "error": ["code": "forbidden", "message": "Not available"]],
                               expectedSessionID: "diagnostics")
         guard controller.view.canSendDiagnostics,
-              controller.view.notice == "会话异常结束：SD · service_unavailable · Try later" else { throw failure }
+              controller.view.notice == "会话异常结束：This account doesn’t have Skydive access" else { throw failure }
 
         Stub.replies = [(503, "{}"), (429, "{}"), (201, #"{"id":"rpt_mac1"}"#), (415, "{}")]
         Stub.received = []

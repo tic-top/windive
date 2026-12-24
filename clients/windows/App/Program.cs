@@ -42,7 +42,7 @@ if (args.Contains("--wgc"))
     Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
     return GraphicsCapture.Run(args);
 }
-if (args.Contains("--rtc-loopback") || args.Contains("--realtime") || args.SequenceEqual(["--windows-probe"]) ||
+if (args.Contains("--rtc-loopback") || args.Contains("--realtime") || args.SequenceEqual(["--windows-probe"]) || args.SequenceEqual(["--ink-benchmark"]) ||
     args.Length is 2 or 3 && args[0] == "--ui-snapshots")
     return Realtime.Run(args);
 // Started as the app, like macOS: the setup, then the control window with an empty task.

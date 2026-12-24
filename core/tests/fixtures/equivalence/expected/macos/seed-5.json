@@ -693,6 +693,11 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": []
+    },
+    {
+     "down": true,
      "key": "v",
      "mods": [
       "cmd"
@@ -701,6 +706,10 @@
     {
      "down": false,
      "key": "v"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 15,

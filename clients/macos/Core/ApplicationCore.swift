@@ -2,20 +2,32 @@ import Foundation
 import SkydiveCore
 
 final class ApplicationCore {
-    enum PanelIntent: UInt32, CaseIterable { case tray = 1, logo, outside }
-    enum PanelAction: UInt32 { case none, show, collapse, hide, disconnectAndHide }
-    enum Handback: UInt32 { case restore, noCursor, displayChanged, outsideDisplay, userMoved }
+    enum PanelIntent: UInt32, CaseIterable { case tray = 1, logo, outside, shortcut, close, escape, dock }
+    enum PanelAction: UInt32 { case none, show, collapse, hide, disconnectAndHide, hintClose, clearDraft, leaveInput, stop }
+    enum Handback: UInt32 { case restore, noCursor, displayChanged, outsideDisplay }
 
     static func panel(_ intent: PanelIntent, setupComplete: Bool, working: Bool, voiceOn: Bool,
-                      voiceStarting: Bool, blocked: Bool, expandedVisible: Bool) -> PanelAction {
-        let action = skydive_control_panel(intent.rawValue, setupComplete, working, voiceOn, voiceStarting, blocked,
-                                           expandedVisible)
+                      voiceStarting: Bool, expandedVisible: Bool, focused: Bool, hasDraft: Bool,
+                      keepSession: Bool) -> PanelAction {
+        let action = skydive_control_panel(intent.rawValue, setupComplete, working, voiceOn, voiceStarting,
+                                           expandedVisible, focused, hasDraft, keepSession)
         guard let result = PanelAction(rawValue: action) else { preconditionFailure("Unsupported panel action") }
         return result
     }
 
-    static func handback(hasCursor: Bool, sameScreen: Bool, inside: Bool, dx: Double, dy: Double) -> Handback {
-        let action = skydive_control_handback(hasCursor, sameScreen, inside, dx, dy)
+    enum PointerContact: UInt32, CaseIterable { case hover, press, held }
+    enum Clearance: UInt32 { case deliver, passThrough, refuse }
+
+    static func clearance(_ contact: PointerContact, visible: Bool, focused: Bool, over: Bool) -> Clearance {
+        let action = skydive_control_clearance(contact.rawValue, visible, focused, over)
+        guard let result = Clearance(rawValue: action) else { preconditionFailure("Unsupported pointer clearance") }
+        return result
+    }
+
+    static func clearanceEnded(held: Bool, idleMs: Double) -> Bool { skydive_control_clearance_ended(held, idleMs) }
+
+    static func handback(hasCursor: Bool, sameScreen: Bool, inside: Bool) -> Handback {
+        let action = skydive_control_handback(hasCursor, sameScreen, inside)
         guard let result = Handback(rawValue: action) else { preconditionFailure("Unsupported handback status") }
         return result
     }
@@ -23,6 +35,7 @@ final class ApplicationCore {
     enum ControlKind: UInt32 {
         case move = 1, keyDown, keyUp, buttonDown, buttonUp, scroll, deviceRemoved, focus, blur
         case switching, switched, keyboardPulse, clickPulse, reconcileKeyboard, reconcileButtons
+        case menuOpened, menuClosed
     }
 
     static var nowNS: UInt64 { DispatchTime.now().uptimeNanoseconds }
@@ -40,8 +53,15 @@ final class ApplicationCore {
             return control
         }
         control = result
-        if result.takeover != 0 { operation = nil }
+        if takeover == .everything { operation = nil }
         return result
+    }
+
+    enum Takeover: UInt32, CaseIterable { case none, pointer, keyboard, click, everything }
+
+    var takeover: Takeover {
+        guard let takeover = Takeover(rawValue: UInt32(control.takeover)) else { preconditionFailure("Unsupported takeover") }
+        return takeover
     }
 
     func permits(_ revision: UInt64) -> Bool {
@@ -50,8 +70,8 @@ final class ApplicationCore {
     }
 
     enum Effect: String, CaseIterable {
-        case bind, preserve, observe, history, ready, commands, safety, inspect, label, receipt, tasks, historyRequest
-        case takeover, closed, failure, pause, resume, disconnect
+        case bind, preserve, observe, refused, history, ready, commands, safety, inspect, label, receipt, tasks, historyRequest
+        case takeover, closed, failure, microphone, disconnect, wait, reconnect, lost
     }
 
     enum Action: String {
@@ -62,15 +82,68 @@ final class ApplicationCore {
         case created(String)
         case mismatch
         case closed
-        case failure(code: String?, message: String?)
+        case failure(ServerFailure)
         case other
     }
 
-    struct ServerFailure: Decodable {
+    struct ServerFailure: Decodable, Equatable {
         let notice: String
         let logCode: String?
         let logType: String?
-        let reconnectVoice: Bool
+    }
+
+    struct Refusal {
+        let text: String?
+        let notice: String
+
+        init?(_ fields: [String: Any]) {
+            guard let notice = fields["notice"] as? String else { return nil }
+            text = fields["text"] as? String
+            self.notice = notice
+        }
+    }
+
+    struct Ending {
+        let keepsPending: Bool
+        let returnedText: String?
+
+        init(_ fields: [String: Any]) throws {
+            guard let keepsPending = fields["keepsPending"] as? Bool else { throw CoreJSON.Invalid() }
+            self.keepsPending = keepsPending
+            returnedText = fields["returnedText"] as? String
+        }
+    }
+
+    struct Reconnect {
+        enum Outcome: String { case reconnect, terminal, handback }
+
+        let outcome: Outcome?
+        let notice: String?
+        let note: String?
+        let closeReason: String?
+        let nextTickNs: UInt64?
+        let attempts: Int
+        let replaying: Bool
+        let typedText: String?
+        let submissionID: String?
+
+        init(_ fields: [String: Any]) throws {
+            guard let attempts = fields["attempts"] as? Int, let replaying = fields["replaying"] as? Bool
+            else { throw CoreJSON.Invalid() }
+            outcome = try (fields["outcome"] as? String).map {
+                guard let outcome = Outcome(rawValue: $0) else { throw CoreJSON.Invalid() }
+                return outcome
+            }
+            notice = fields["notice"] as? String
+            note = fields["note"] as? String
+            closeReason = fields["closeReason"] as? String
+            nextTickNs = fields["nextTickNs"] as? UInt64
+            self.attempts = attempts
+            self.replaying = replaying
+            let replay = fields["replay"] as? [String: Any]
+            typedText = replay?["fromVoice"] as? Bool == false ? replay?["text"] as? String : nil
+            submissionID = replay?["submissionId"] as? String
+        }
     }
 
     enum VoiceSound: String, Decodable { case start, end }
@@ -93,18 +166,24 @@ final class ApplicationCore {
         let awaitingFrame: Bool
         let finishTask: Bool
         let checking: Bool
-        let safetyFailure: String?
+        let safetyNotice: String?
         let serverFailure: ServerFailure?
+        let refusal: Refusal?
+        let ending: Ending?
         let ignored: Bool
         let working: Bool
         let voiceOn: Bool
         let voiceStarting: Bool
-        let suppressCommands: Bool
+        let muted: Bool
+        let ready: Bool
         let label: String?
         let reply: [String: Any]?
         let effects: [Effect]
         let exitKind: String?
         let voiceCue: VoiceCue?
+        let waiting: Bool
+        let connecting: Bool
+        let reconnect: Reconnect?
 
         init(_ fields: [String: Any]) throws {
             guard fields["version"] as? Int == 1, let generation = fields["generation"] as? UInt64,
@@ -114,7 +193,7 @@ final class ApplicationCore {
                   let checking = fields["checking"] as? Bool, let finishTask = fields["finishTask"] as? Bool,
                   let working = fields["working"] as? Bool, let voiceOn = fields["voiceOn"] as? Bool,
                   let voiceStarting = fields["voiceStarting"] as? Bool,
-                  let suppressCommands = fields["suppressCommands"] as? Bool,
+                  let muted = fields["muted"] as? Bool,
                   let names = fields["effects"] as? [String] else { throw CoreJSON.Invalid() }
             self.generation = generation
             self.operation = operation
@@ -128,15 +207,16 @@ final class ApplicationCore {
             self.awaitingFrame = execution == "awaitingFrame"
             self.finishTask = finishTask
             self.checking = checking
-            safetyFailure = fields["safetyFailure"] as? String
-            if let failure = fields["serverFailure"] as? [String: Any] {
-                serverFailure = try JSONDecoder().decode(ServerFailure.self, from: JSONSerialization.data(withJSONObject: failure))
-            } else { serverFailure = nil }
+            safetyNotice = fields["safetyNotice"] as? String
+            serverFailure = try (fields["serverFailure"] as? [String: Any]).map(ApplicationCore.serverFailure)
+            ending = try (fields["ending"] as? [String: Any]).map(Ending.init)
+            refusal = (fields["refusal"] as? [String: Any]).flatMap(Refusal.init)
             self.ignored = ignored
             self.working = working
             self.voiceOn = voiceOn
             self.voiceStarting = voiceStarting
-            self.suppressCommands = suppressCommands
+            self.muted = muted
+            ready = fields["connection"] as? String == "ready"
             let info = fields["info"] as? [String: Any]
             label = info?["label"] as? String
             reply = fields["reply"] as? [String: Any]
@@ -144,6 +224,9 @@ final class ApplicationCore {
             if let cue = fields["voiceCue"] as? [String: Any] {
                 voiceCue = try JSONDecoder().decode(VoiceCue.self, from: JSONSerialization.data(withJSONObject: cue))
             } else { voiceCue = nil }
+            waiting = fields["connection"] as? String == "waiting"
+            connecting = fields["connection"] as? String == "connecting"
+            reconnect = try (fields["reconnect"] as? [String: Any]).map(Reconnect.init)
             effects = try names.map { name in
                 guard let effect = Effect(rawValue: name) else { throw CoreJSON.Invalid() }
                 return effect
@@ -179,8 +262,10 @@ final class ApplicationCore {
         return (url, official)
     }
 
-    static func text(_ text: String) throws -> [String: Any] {
-        let response = try call(nil, ["op": "text", "version": 1, "text": text])
+    static func text(_ text: String, submissionID: String? = nil, feedback: [String] = []) throws -> [String: Any] {
+        var request: [String: Any] = ["op": "text", "version": 1, "text": text, "feedback": feedback]
+        request["submissionId"] = submissionID
+        let response = try call(nil, request)
         if response["error"] as? String == "textTooLong" {
             throw OpenSkydiveError.message(UICore.text("notice.textTooLong"))
         }
@@ -194,6 +279,54 @@ final class ApplicationCore {
         return event
     }
 
+    private static func serverFailure(_ fields: Any?) throws -> ServerFailure {
+        guard let fields = fields as? [String: Any] else { throw CoreJSON.Invalid() }
+        return try JSONDecoder().decode(ServerFailure.self, from: JSONSerialization.data(withJSONObject: fields))
+    }
+
+    struct Startup: Decodable {
+        let preparedSeconds: Double
+        let candidateSeconds: Int
+        let exchangeSeconds: Double
+        let channelSeconds: Int
+        let createdSeconds: Int
+        let answerBytes: Int
+        let reservation: Bool
+        let reservedChannelSeconds: Int
+        let approvalId: String
+    }
+
+    static let startup: Startup = {
+        do {
+            guard let fields = try call(nil, ["op": "startup", "version": 1])["ok"] as? [String: Any]
+            else { throw CoreJSON.Invalid() }
+            return try JSONDecoder().decode(Startup.self, from: JSONSerialization.data(withJSONObject: fields))
+        } catch { preconditionFailure("Startup limits: \(error)") }
+    }()
+
+    enum Answer: Equatable {
+        case accepted(sessionID: String, sdp: String)
+        case rejected(ServerFailure, event: NSDictionary?, channelAuth: Bool)
+    }
+
+    static func answer(status: Int?, official: Bool, body: Data) throws -> Answer {
+        let request: [String: Any] = ["op": "answer", "version": 1, "status": status ?? NSNull(), "official": official,
+                                      "body": String(data: body, encoding: .utf8) ?? NSNull()]
+        guard let result = try call(nil, request)["ok"] as? [String: Any] else { throw CoreJSON.Invalid() }
+        if let id = result["sessionId"] as? String, let sdp = result["sdp"] as? String {
+            return .accepted(sessionID: id, sdp: sdp)
+        }
+        guard let channelAuth = result["channelAuth"] as? Bool else { throw CoreJSON.Invalid() }
+        return .rejected(try serverFailure(result["failure"]), event: result["event"] as? NSDictionary, channelAuth: channelAuth)
+    }
+
+    static func eventFault(bytes: Int, json: Any?) throws -> String? {
+        let typed = (json as? [String: Any])?["type"] is String
+        guard let result = try call(nil, ["op": "eventFault", "version": 1, "bytes": bytes, "json": json != nil,
+                                          "typed": typed])["ok"] as? [String: Any] else { throw CoreJSON.Invalid() }
+        return result["notice"] as? String
+    }
+
     static func handshake(_ event: [String: Any], expectedSessionID: String?) throws -> Handshake {
         guard let type = event["type"] as? String else { throw CoreJSON.Invalid() }
         var header: [String: Any] = ["type": type]
@@ -201,7 +334,8 @@ final class ApplicationCore {
             header["session"] = ["id": id]
         }
         if let error = event["error"] as? [String: Any] {
-            header["error"] = ["code": error["code"] as? String, "message": error["message"] as? String].compactMapValues { $0 }
+            header["error"] = ["code": error["code"] as? String, "message": error["message"] as? String,
+                               "type": error["type"] as? String].compactMapValues { $0 }
         }
         let response = try call(nil, ["op": "handshake", "version": 1, "event": header,
                                       "expectedSessionId": expectedSessionID ?? NSNull()])
@@ -212,7 +346,7 @@ final class ApplicationCore {
             return .created(id)
         case "mismatch": return .mismatch
         case "closed": return .closed
-        case "failure": return .failure(code: result["code"] as? String, message: result["message"] as? String)
+        case "failure": return .failure(try serverFailure(result["failure"]))
         case "other": return .other
         default: throw CoreJSON.Invalid()
         }
@@ -286,6 +420,12 @@ final class ApplicationCore {
                       NSDictionary(dictionary: result.filter { expected.keys.contains($0.key) }).isEqual(to: expected)
                 else { throw OpenSkydiveError.message("Application \(file.lastPathComponent) step \(index): \(response)") }
                 if result["effects"] != nil { _ = try Snapshot(result) }
+                if let now = step["now"], (result["effects"] as? [String])?.contains("history") == true {
+                    let receive: [String: Any] = ["op": "receiveBound", "event": request["event"] ?? NSNull(),
+                                                  "expectedSessionId": request["expectedSessionId"] ?? NSNull()]
+                    _ = try call(application.handle, ["version": 1, "op": "domain", "domain": "history", "now": now,
+                                                      "generation": request["generation"] ?? NSNull(), "request": receive])
+                }
                 calls += 1
             }
         }

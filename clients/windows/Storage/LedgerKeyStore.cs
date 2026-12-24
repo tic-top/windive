@@ -2,9 +2,23 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
-internal sealed class LedgerKeyStore(string directory)
+internal sealed class LedgerKeyStore(string directory, Func<byte[], string, bool, byte[]>? transform = null)
 {
-    const int UiForbidden = 1;
+    readonly Func<byte[], string, bool, byte[]> transform = transform ?? Protect;
+    const string Suffix = ".dpapi";
+    const int UiForbidden = 1, InvalidData = 13, BadData = unchecked((int)0x80090005);
+
+    internal byte[] LoadOrCreate(string accountTag)
+    {
+        try { return Load(accountTag); }
+        catch (LedgerStorageException error)
+        {
+            var path = KeyPath(accountTag);
+            if (error.Reason == "keyDamaged") File.Delete(path);
+            else if (File.Exists(path)) throw;
+            return Create(accountTag);
+        }
+    }
 
     internal byte[] Load(string accountTag)
     {
@@ -12,15 +26,15 @@ internal sealed class LedgerKeyStore(string directory)
         try
         {
             using var file = File.OpenRead(path);
-            if (file.Length is < 1 or > 4096) throw new LedgerStorageException("keyUnavailable");
+            if (file.Length is < 1 or > 4096) throw new LedgerStorageException("keyDamaged");
             var stored = new byte[file.Length];
             file.ReadExactly(stored);
-            var key = Transform(stored, accountTag, protect: false);
+            var key = transform(stored, accountTag, false);
             if (key.Length == 32) return key;
             CryptographicOperations.ZeroMemory(key);
-            throw new LedgerStorageException("keyUnavailable");
+            throw new LedgerStorageException("keyDamaged");
         }
-        catch (IOException) { throw new LedgerStorageException("keyUnavailable"); }
+        catch (IOException error) when (error is not LedgerStorageException) { throw new LedgerStorageException("keyUnavailable"); }
         catch (UnauthorizedAccessException) { throw new LedgerStorageException("keyUnavailable"); }
     }
 
@@ -32,7 +46,7 @@ internal sealed class LedgerKeyStore(string directory)
         var key = RandomNumberGenerator.GetBytes(32);
         try
         {
-            var stored = Transform(key, accountTag, protect: true);
+            var stored = transform(key, accountTag, true);
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 file.Write(stored);
@@ -54,14 +68,19 @@ internal sealed class LedgerKeyStore(string directory)
         finally { File.Delete(temporary); }
     }
 
+    internal static void Forget(string directory)
+    {
+        foreach (var file in Directory.GetFiles(directory).Where(name => name.EndsWith(Suffix, StringComparison.Ordinal))) File.Delete(file);
+    }
+
     string KeyPath(string accountTag)
     {
         if (accountTag.Length != 64 || accountTag.Any(c => c is not (>= '0' and <= '9' or >= 'a' and <= 'f')))
             throw new LedgerStorageException("invalidRequest");
-        return Path.Combine(Path.GetFullPath(directory), accountTag + ".dpapi");
+        return Path.Combine(Path.GetFullPath(directory), accountTag + Suffix);
     }
 
-    static byte[] Transform(byte[] bytes, string accountTag, bool protect)
+    static byte[] Protect(byte[] bytes, string accountTag, bool protect)
     {
         var entropy = Encoding.UTF8.GetBytes("openskydive-ledger-v4/account/" + accountTag);
         var inputPin = GCHandle.Alloc(bytes, GCHandleType.Pinned);
@@ -73,8 +92,12 @@ internal sealed class LedgerKeyStore(string directory)
         {
             bool ok = protect ? CryptProtectData(ref input, IntPtr.Zero, ref context, IntPtr.Zero, IntPtr.Zero, UiForbidden, out output)
                 : CryptUnprotectData(ref input, IntPtr.Zero, ref context, IntPtr.Zero, IntPtr.Zero, UiForbidden, out output);
-            if (!ok || output.Length is < 1 or > 4096 || output.Pointer == IntPtr.Zero)
-                throw new LedgerStorageException("keyUnavailable");
+            if (!ok)
+            {
+                int code = Marshal.GetLastPInvokeError();
+                throw new LedgerStorageException(!protect && IsDamage(code) ? "keyDamaged" : "keyUnavailable", code);
+            }
+            if (output.Length is < 1 or > 4096 || output.Pointer == IntPtr.Zero) throw new LedgerStorageException("keyUnavailable");
             var data = new byte[output.Length];
             Marshal.Copy(output.Pointer, data, 0, data.Length);
             return data;
@@ -92,6 +115,8 @@ internal sealed class LedgerKeyStore(string directory)
         }
     }
 
+    internal static bool IsDamage(int code) => code is InvalidData or BadData;
+
     [StructLayout(LayoutKind.Sequential)]
     struct DataBlob(int length, IntPtr pointer)
     {
@@ -100,13 +125,13 @@ internal sealed class LedgerKeyStore(string directory)
     }
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    [DllImport("crypt32.dll", ExactSpelling = true)]
+    [DllImport("crypt32.dll", ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     static extern bool CryptProtectData(ref DataBlob input, IntPtr description, ref DataBlob entropy,
         IntPtr reserved, IntPtr prompt, int flags, out DataBlob output);
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    [DllImport("crypt32.dll", ExactSpelling = true)]
+    [DllImport("crypt32.dll", ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     static extern bool CryptUnprotectData(ref DataBlob input, IntPtr description, ref DataBlob entropy,
         IntPtr reserved, IntPtr prompt, int flags, out DataBlob output);

@@ -1,0 +1,16 @@
+[
+  {"request": {"version": 1, "now": 100, "event": {"type": "enable", "device": "built-in"}}, "response": {"version": 1, "revision": 1, "phase": "starting", "wakeAt": null, "action": {"type": "start", "revision": 1, "device": "built-in"}}},
+  {"request": {"version": 1, "now": 110, "event": {"type": "startFailed", "revision": 1}}, "response": {"version": 1, "revision": 1, "phase": "retrying", "wakeAt": 610, "action": null}},
+  {"request": {"version": 1, "now": 609, "event": {"type": "tick", "device": "built-in"}}, "response": {"version": 1, "revision": 1, "phase": "retrying", "wakeAt": 610, "action": null}},
+  {"request": {"version": 1, "now": 610, "event": {"type": "tick", "device": "usb"}}, "response": {"version": 1, "revision": 2, "phase": "starting", "wakeAt": null, "action": {"type": "start", "revision": 2, "device": "usb"}}},
+  {"request": {"version": 1, "now": 620, "event": {"type": "startFailed", "revision": 2}}, "response": {"version": 1, "revision": 3, "phase": "failed", "wakeAt": null, "action": {"type": "fail"}}},
+  {"request": {"version": 1, "now": 621, "event": {"type": "tick", "device": "usb"}}, "response": {"version": 1, "revision": 3, "phase": "failed", "wakeAt": null, "action": null}},
+  {"request": {"version": 1, "now": 622, "event": {"type": "defaultChanged", "device": "built-in"}}, "response": {"version": 1, "revision": 3, "phase": "failed", "wakeAt": null, "action": null}},
+  {"request": {"version": 1, "now": 623, "event": {"type": "disable"}}, "response": {"version": 1, "revision": 4, "phase": "off", "wakeAt": null, "action": {"type": "stop"}}},
+  {"request": {"version": 1, "now": 700, "event": {"type": "enable", "device": "built-in"}}, "response": {"version": 1, "revision": 5, "phase": "starting", "wakeAt": null, "action": {"type": "start", "revision": 5, "device": "built-in"}}},
+  {"request": {"version": 1, "now": 710, "event": {"type": "startFailed", "revision": 5}}, "response": {"version": 1, "revision": 5, "phase": "retrying", "wakeAt": 1210, "action": null}},
+  {"request": {"version": 1, "now": 800, "event": {"type": "defaultChanged", "device": "usb"}}, "response": {"version": 1, "revision": 6, "phase": "starting", "wakeAt": null, "action": {"type": "start", "revision": 6, "device": "usb"}}},
+  {"request": {"version": 1, "now": 810, "event": {"type": "startFailed", "revision": 6}}, "response": {"version": 1, "revision": 6, "phase": "retrying", "wakeAt": 1310, "action": null}},
+  {"request": {"version": 1, "now": 1310, "event": {"type": "tick", "device": "usb"}}, "response": {"version": 1, "revision": 7, "phase": "starting", "wakeAt": null, "action": {"type": "start", "revision": 7, "device": "usb"}}},
+  {"request": {"version": 1, "now": 1311, "event": {"type": "started", "revision": 7}}, "response": {"version": 1, "revision": 7, "phase": "running", "wakeAt": null, "action": null}}
+]

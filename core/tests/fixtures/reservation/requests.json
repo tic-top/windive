@@ -1,0 +1,6 @@
+{"enabled":true,"steps":[
+  {"request":{"version":2,"now":0,"event":{"type":"cancel"}},"response":{"error":"unsupportedVersion"}},
+  {"request":{"version":1,"now":0,"event":{"type":"stunError"}},"response":{"error":"badRequest"}},
+  {"request":{"version":1,"now":0,"event":{"type":"cancel","extra":true}},"response":{"error":"badRequest"}},
+  {"request":{"version":1,"event":{"type":"cancel"}},"response":{"error":"badRequest"}}
+]}

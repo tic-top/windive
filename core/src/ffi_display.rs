@@ -114,6 +114,16 @@ pub unsafe extern "C" fn skydive_display_layout(
     }
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn skydive_display_outline(tile: Rect) -> f64 {
+    display::outline(tile)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn skydive_display_fit(tile: Rect, width: f64, height: f64) -> Rect {
+    display::fit(tile, width, height)
+}
+
 /// # Safety
 /// `layout` null or valid with `tiles` readable for `layout.count` rects.
 unsafe fn arranged<'a>(layout: *const Layout, tiles: *const Rect) -> Option<(&'a Layout, &'a [Rect])> {

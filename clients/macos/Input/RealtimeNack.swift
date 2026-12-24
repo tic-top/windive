@@ -21,6 +21,14 @@ final class RealtimeNack {
             }
         }
 
+        var quietPeriod: UICore.SettingID {
+            switch self {
+            case .pointer: .pointerQuietPeriod
+            case .keyboard: .keyboardQuietPeriod
+            case .click: .clickQuietPeriod
+            }
+        }
+
         init?(_ type: NSEvent.EventType) {
             switch type {
             case .mouseMoved:

@@ -1,0 +1,26 @@
+{
+ "name": "status-menu",
+ "source": "Client behavior specification",
+ "steps": [
+  {"request": {"op": "statusMenu", "setupComplete": false, "visible": false, "active": false, "keepSession": false}, "expect": {"ok": {"composer": {"action": "continueSetup", "title": "Continue Setup…", "enabled": true}, "stop": {"title": "Stop Skydive", "enabled": false}}}},
+  {"request": {"op": "statusMenu", "setupComplete": false, "visible": false, "active": false, "keepSession": true}, "expect": {"ok": {"composer": {"action": "continueSetup", "title": "Continue Setup…", "enabled": true}, "stop": {"title": "Stop Skydive", "enabled": false}}}},
+  {"request": {"op": "statusMenu", "setupComplete": false, "visible": false, "active": true, "keepSession": false}, "expect": {"ok": {"composer": {"action": "continueSetup", "title": "Continue Setup…", "enabled": true}, "stop": {"title": "Stop Skydive", "enabled": true}}}},
+  {"request": {"op": "statusMenu", "setupComplete": false, "visible": false, "active": true, "keepSession": true}, "expect": {"ok": {"composer": {"action": "continueSetup", "title": "Continue Setup…", "enabled": true}, "stop": {"title": "Stop Skydive", "enabled": true}}}},
+  {"request": {"op": "statusMenu", "setupComplete": false, "visible": true, "active": false, "keepSession": false}, "expect": {"ok": {"composer": {"action": "continueSetup", "title": "Continue Setup…", "enabled": true}, "stop": {"title": "Stop Skydive", "enabled": false}}}},
+  {"request": {"op": "statusMenu", "setupComplete": false, "visible": true, "active": false, "keepSession": true}, "expect": {"ok": {"composer": {"action": "continueSetup", "title": "Continue Setup…", "enabled": true}, "stop": {"title": "Stop Skydive", "enabled": false}}}},
+  {"request": {"op": "statusMenu", "setupComplete": false, "visible": true, "active": true, "keepSession": false}, "expect": {"ok": {"composer": {"action": "continueSetup", "title": "Continue Setup…", "enabled": true}, "stop": {"title": "Stop Skydive", "enabled": true}}}},
+  {"request": {"op": "statusMenu", "setupComplete": false, "visible": true, "active": true, "keepSession": true}, "expect": {"ok": {"composer": {"action": "continueSetup", "title": "Continue Setup…", "enabled": true}, "stop": {"title": "Stop Skydive", "enabled": true}}}},
+  {"request": {"op": "statusMenu", "setupComplete": true, "visible": false, "active": false, "keepSession": false}, "expect": {"ok": {"composer": {"action": "show", "title": "Show Composer", "enabled": true}, "stop": {"title": "Stop Skydive", "enabled": false}}}},
+  {"request": {"op": "statusMenu", "setupComplete": true, "visible": false, "active": false, "keepSession": true}, "expect": {"ok": {"composer": {"action": "show", "title": "Show Composer", "enabled": true}, "stop": {"title": "Stop Skydive", "enabled": false}}}},
+  {"request": {"op": "statusMenu", "setupComplete": true, "visible": false, "active": true, "keepSession": false}, "expect": {"ok": {"composer": {"action": "show", "title": "Show Composer", "enabled": true}, "stop": {"title": "Stop Skydive", "enabled": true}}}},
+  {"request": {"op": "statusMenu", "setupComplete": true, "visible": false, "active": true, "keepSession": true}, "expect": {"ok": {"composer": {"action": "show", "title": "Show Composer", "enabled": true}, "stop": {"title": "Stop Skydive", "enabled": true}}}},
+  {"request": {"op": "statusMenu", "setupComplete": true, "visible": true, "active": false, "keepSession": false}, "expect": {"ok": {"composer": {"action": "hide", "title": "Hide Composer", "enabled": true}, "stop": {"title": "Stop Skydive", "enabled": false}}}},
+  {"request": {"op": "statusMenu", "setupComplete": true, "visible": true, "active": false, "keepSession": true}, "expect": {"ok": {"composer": {"action": "hide", "title": "Hide Composer", "enabled": true}, "stop": {"title": "Stop Skydive", "enabled": false}}}},
+  {"request": {"op": "statusMenu", "setupComplete": true, "visible": true, "active": true, "keepSession": false}, "expect": {"ok": {"composer": {"action": "stopAndHide", "title": "Stop Skydive and Hide Composer", "enabled": true}, "stop": {"title": "Stop Skydive", "enabled": true}}}},
+  {"request": {"op": "statusMenu", "setupComplete": true, "visible": true, "active": true, "keepSession": true}, "expect": {"ok": {"composer": {"action": "hide", "title": "Hide Composer", "enabled": true}, "stop": {"title": "Stop Skydive", "enabled": true}}}},
+  {"request": {"op": "statusMenu", "setupComplete": true, "visible": true, "active": true, "keepSession": false, "quitting": true}, "expect": {"ok": {"composer": {"action": "stopAndHide", "title": "Stop Skydive and Hide Composer", "enabled": false}, "stop": {"title": "Stop Skydive", "enabled": false}, "settings": {"title": "Settings…", "enabled": false}, "about": {"title": "About OpenSkydive", "enabled": false}, "quit": {"title": "Quit OpenSkydive", "enabled": false}}}},
+  {"request": {"op": "about", "version": "0.4.0", "build": "77"}, "expect": {"ok": {"version": "0.4.0", "build": "77"}}},
+  {"request": {"op": "about"}, "expect": {"ok": {"version": "Development", "build": "Unversioned"}}},
+  {"request": {"op": "about", "version": "", "build": null}, "expect": {"ok": {"version": "Development", "build": "Unversioned"}}}
+ ]
+}

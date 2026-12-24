@@ -1,14 +1,29 @@
 {
  "name": "stop",
- "source": "OpenSkydiveApp.swift:1634-1643 (handleEscape), 1690-1693 (⇧⌘. hot key); Windows Ctrl+Shift+. (KEYMAP.md cmd → ctrl)",
+ "source": "Client behavior specification",
  "steps": [
-  {"request": {"op": "escape", "at": 10.0}, "expect": {"ok": {"stop": false, "previous": 10.0}}},
-  {"request": {"op": "escape", "at": 10.6, "previous": 10.0}, "expect": {"ok": {"stop": true, "previous": null}}},
-  {"request": {"op": "escape", "at": 12.0, "previous": null}, "expect": {"ok": {"stop": false, "previous": 12.0}}},
-  {"request": {"op": "escape", "at": 13.0, "previous": 12.0}, "expect": {"ok": {"stop": false, "previous": 13.0}}},
-  {"request": {"op": "escape", "at": 13.999, "previous": 13.0}, "expect": {"ok": {"stop": true}}},
-  {"request": {"op": "escape", "at": 5.0, "previous": 13.0}, "expect": {"ok": {"stop": false, "previous": 5.0}}},
+  {"request": {"op": "escape", "active": true, "at": 10.0}, "expect": {"ok": {"stop": false, "previous": 10.0}}},
+  {"request": {"op": "escape", "active": true, "at": 10.6, "previous": 10.0}, "expect": {"ok": {"stop": true, "previous": null}}},
+  {"request": {"op": "escape", "active": true, "at": 12.0, "previous": null}, "expect": {"ok": {"stop": false, "previous": 12.0}}},
+  {"request": {"op": "escape", "active": true, "at": 13.0, "previous": 12.0}, "expect": {"ok": {"stop": true, "previous": null}}},
+  {"request": {"op": "escape", "active": true, "at": 13.001, "previous": 12.0}, "expect": {"ok": {"stop": false, "previous": 13.001}}},
+  {"request": {"op": "escape", "active": true, "at": 5.0, "previous": 13.0}, "expect": {"ok": {"stop": false, "previous": 5.0}}},
+  {"request": {"op": "escape", "active": false, "at": 20.0}, "expect": {"ok": {"stop": false, "previous": null}}},
+  {"request": {"op": "escape", "active": false, "at": 20.5, "previous": 20.0}, "expect": {"ok": {"stop": false, "previous": null}}},
+  {"request": {"op": "escape", "active": true, "at": 30.0, "previous": null, "composing": true}, "expect": {"ok": {"stop": false, "previous": null}}},
+  {"request": {"op": "escape", "active": true, "at": 30.5, "previous": 30.0, "composing": true}, "expect": {"ok": {"stop": false, "previous": null}}},
+  {"request": {"op": "escape", "active": true, "at": 30.5, "previous": 30.0, "composing": false}, "expect": {"ok": {"stop": true, "previous": null}}},
+  {"request": {"op": "escape", "active": true, "at": 30.0, "composing": 1}, "expect": {"error": "badRequest"}},
+  {"request": {"op": "escape", "active": false, "drawings": true, "at": 13.0}, "expect": {"ok": {"stop": false, "previous": 13.0}}},
+  {"request": {"op": "escape", "active": false, "drawings": true, "at": 13.5, "previous": 13.0}, "expect": {"ok": {"stop": true, "previous": null}}},
+  {"request": {"op": "escape", "active": false, "drawings": true, "at": 13.5, "previous": 13.0, "composing": true}, "expect": {"ok": {"stop": false, "previous": null}}},
+  {"request": {"op": "escape", "active": false, "drawings": true, "typing": true, "at": 13.5, "previous": 13.0}, "expect": {"ok": {"stop": false, "previous": null}}},
+  {"request": {"op": "escape", "active": true, "drawings": true, "typing": true, "at": 13.5, "previous": 13.0}, "expect": {"ok": {"stop": false, "previous": null}}},
+  {"request": {"op": "escape", "active": true, "typing": true, "at": 40.0}, "expect": {"ok": {"stop": false, "previous": null}}},
+  {"request": {"op": "escape", "active": true, "typing": false, "at": 40.3, "previous": null}, "expect": {"ok": {"stop": false, "previous": 40.3}}},
+  {"request": {"op": "escape", "active": true, "typing": false, "at": 40.6, "previous": 40.3}, "expect": {"ok": {"stop": true, "previous": null}}},
+  {"request": {"op": "escape", "active": true, "drawings": 1, "at": 13.5}, "expect": {"error": "badRequest"}},
   {"request": {"op": "escape"}, "expect": {"error": "badRequest"}},
-  {"request": {"op": "escape", "at": 1.0, "previous": "x"}, "expect": {"error": "badRequest"}}
+  {"request": {"op": "escape", "active": true, "at": 1.0, "previous": "x"}, "expect": {"error": "badRequest"}}
  ]
 }

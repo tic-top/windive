@@ -1,0 +1,8 @@
+[
+  {"request":{"version":1,"op":"eventFault","bytes":65536,"json":true,"typed":true},"expect":{"notice":null}},
+  {"request":{"version":1,"op":"eventFault","bytes":65537,"json":true,"typed":true},"expect":{"notice":"Skydive event exceeds 65,536 bytes."}},
+  {"request":{"version":1,"op":"eventFault","bytes":65537,"json":false,"typed":false},"expect":{"notice":"Skydive event exceeds 65,536 bytes."}},
+  {"request":{"version":1,"op":"eventFault","bytes":2,"json":false,"typed":false},"expect":{"notice":"Skydive event contains invalid JSON."}},
+  {"request":{"version":1,"op":"eventFault","bytes":2,"json":true,"typed":false},"expect":{"notice":"Skydive event does not match the v1 protocol."}},
+  {"request":{"version":1,"op":"eventFault","bytes":2,"json":true},"expect":{"error":"badRequest"}}
+]

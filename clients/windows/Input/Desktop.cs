@@ -195,21 +195,22 @@ static class Desktop
         public bool Active => releases.Count > 0;
         internal bool HasKey(ushort key) => releases.Any(input => input.Type == 1 && input.Data.Keyboard.Key == key);
         public bool Dragging => releases.Any(item => item.Type == 0);
-        readonly Func<Input, bool> submit;
+        readonly Func<Input[], bool> submit;
         readonly bool simulate;
-        public HeldInput() { submit = input => SendInput(1, [input], Marshal.SizeOf<Input>()) == 1; }
-        HeldInput(Func<Input, bool> submit) { this.submit = submit; simulate = true; }
+        public HeldInput() { submit = inputs => SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>()) == inputs.Length; }
+        HeldInput(Func<Input[], bool> submit) { this.submit = submit; simulate = true; }
 
         /// Dry-run held input: every record goes to `record` instead of `SendInput`.
         internal static HeldInput Recording(Action<Sent> record) =>
-            new(input => { record(Describe(input)); return true; });
+            new(inputs => { foreach (var input in inputs) record(Describe(input)); return true; });
 
         public static void Probe()
         {
             var events = new List<string>();
             bool blocked = true;
-            using var held = new HeldInput(input =>
+            using var held = new HeldInput(inputs =>
             {
+                var input = inputs.Single();
                 if (input.Type == 0)
                 {
                     if (blocked && input.Data.Mouse.Flags == 4) { blocked = false; return false; }
@@ -233,7 +234,8 @@ static class Desktop
                 throw new InvalidDataException("Release order mismatch");
             held.Apply(JsonSerializer.SerializeToElement(new { type = "hold", keys = new[] { "shift" } }));
             blocked = true;
-            try { held.Apply(JsonSerializer.SerializeToElement(new { type = "click", button = "left" })); }
+            held.Strokes(JsonSerializer.SerializeToElement(new { type = "click", button = "left" }))[0].Press[0]();
+            try { held.Lift(); }
             catch (IOException) when (held.Dragging) { }
             if (!held.Dragging) throw new InvalidDataException("Lost pending mouse release");
             held.Dispose();
@@ -241,19 +243,45 @@ static class Desktop
                 throw new InvalidDataException("Click cleanup mismatch");
         }
 
-        /// Applies the held kinds (click, double_click, hold, drag) and returns true; other kinds
-        /// return false for `PerformAtPointer` to send. Which keys may be pressed while others are
-        /// held is the core's decision (`CommandCore.Settle`, before `Translate`): a keypress with no
-        /// chords left (every key already down) sends nothing.
-        internal static bool Empty(JsonElement action) =>
-            action.GetProperty("type").GetString() == "keypress" && action.TryGetProperty("chords", out var chords) &&
-            chords.GetArrayLength() == 0;
-
-        internal bool TryApply(JsonElement action)
+        void CheckButton(uint flag)
         {
-            var type = action.GetProperty("type").GetString();
-            if (type is "click" or "double_click" or "hold" or "drag") { Apply(action); return true; }
-            return Empty(action);
+            if (Dragging || !simulate && GetAsyncKeyState(flag == 2 ? 1 : flag == 8 ? 2 : 4) < 0)
+                throw new InvalidDataException("Already dragging");
+        }
+
+        internal Stroke.Play[] Strokes(JsonElement action)
+        {
+            if (!simulate && Stopped) throw new OperationCanceledException();
+            var strokes = PlanStrokes(action);
+            if (strokes.Any(stroke => stroke.Keys[0].Down[0].Type == 0))
+            {
+                if (releases.Count >= 4) throw new InvalidDataException("Held input limit");
+                CheckButton(strokes[0].Keys[0].Down[0].Data.Mouse.Flags);
+            }
+            return [.. strokes.Select(stroke => new Stroke.Play(stroke.Kind,
+                [.. stroke.Keys.Select(key => (Action)(() => Press(key.Down, key.Up)))]))];
+        }
+
+        void Press(Input[] down, Input up)
+        {
+            if (!submit(down)) throw new IOException("Input blocked by Windows");
+            releases.Push(up);
+        }
+
+        internal void Lift()
+        {
+            if (!releases.TryPeek(out var up)) return;
+            if (!submit([up])) throw new IOException("Release blocked by Windows");
+            releases.Pop();
+        }
+
+        internal void ReleaseMouse()
+        {
+            var pending = releases.ToArray();
+            releases.Clear();
+            foreach (var up in pending.Reverse())
+                if (up.Type == 1 || !submit([up])) releases.Push(up);
+            if (Dragging) throw new IOException("Release blocked by Windows");
         }
 
         public void Apply(JsonElement action)
@@ -262,15 +290,12 @@ static class Desktop
             if (type == "release") { Dispose(); return; }
             if (!simulate && Stopped) throw new OperationCanceledException();
             if (releases.Count >= 4) throw new InvalidDataException("Held input limit");
-            var presses = new List<(Input Down, Input Up)>();
-            if (type is "drag" or "click" or "double_click")
+            var presses = new List<(Input[] Down, Input Up)>();
+            if (type == "drag")
             {
                 uint flag = Button(action.TryGetProperty("button", out var button) ? button.GetString() : "left");
-                if (Dragging || !simulate &&
-                    GetAsyncKeyState(flag == 2 ? 1 : flag == 8 ? 2 : 4) < 0)
-                    throw new InvalidDataException("Already dragging");
-                presses.Add((new Input { Data = new Payload { Mouse = new Mouse { Flags = flag } } },
-                             new Input { Data = new Payload { Mouse = new Mouse { Flags = flag * 2 } } }));
+                CheckButton(flag);
+                presses.Add(MouseButton(flag));
             }
             else if (type == "hold")
             {
@@ -285,36 +310,75 @@ static class Desktop
                 {
                     if (!simulate && GetAsyncKeyState(key) < 0 || releases.Any(item => item.Type == 1 && item.Data.Keyboard.Key == key))
                         throw new InvalidDataException("Key already held");
-                    uint flags = Extended(key) ? 1u : 0u;
-                    presses.Add((new Input { Type = 1, Data = new Payload { Keyboard = new Keyboard { Key = key, Flags = flags } } },
-                                 new Input { Type = 1, Data = new Payload { Keyboard = new Keyboard { Key = key, Flags = flags | 2 } } }));
+                    presses.Add(KeyboardKey(key, 0, Extended(key) ? 1u : 0u));
                 }
                 if (core) holds.Add(System.Text.Json.Nodes.JsonNode.Parse(neutral.GetRawText())!);
             }
             else throw new InvalidDataException("Unexpected held action");
-            for (int index = 0; index < (type == "double_click" ? 2 : 1); index++)
-            {
-                foreach (var (down, up) in presses)
-                {
-                    if (!submit(down)) throw new IOException("Hold blocked");
-                    releases.Push(up);
-                    if (type is "click" or "double_click")
-                    {
-                        if (!submit(up)) throw new IOException("Click release blocked");
-                        releases.Pop();
-                    }
-                }
-            }
+            foreach (var (down, up) in presses) Press(down, up);
         }
 
         public void Dispose()
         {
             var failed = new Stack<Input>();
             while (releases.TryPop(out var up))
-                if (!submit(up)) failed.Push(up);
+                if (!submit([up])) failed.Push(up);
             while (failed.TryPop(out var retry)) releases.Push(retry);
             if (!Active) holds.Clear();
             if (Active) throw new IOException("Release blocked by Windows");
+        }
+    }
+
+    static (Input[] Down, Input Up) MouseButton(uint flag) =>
+        ([new Input { Data = new Payload { Mouse = new Mouse { Flags = flag } } }],
+         new Input { Data = new Payload { Mouse = new Mouse { Flags = flag * 2 } } });
+
+    static (Input[] Down, Input Up) KeyboardKey(ushort key, ushort scan, uint flags)
+    {
+        Input Event(uint state) => new() { Type = 1, Data = new Payload { Keyboard = new Keyboard {
+            Key = key, Scan = scan, Flags = flags | state } } };
+        return ([Event(0)], Event(2));
+    }
+
+    static IEnumerable<(Input[] Down, Input Up)> Characters(string text)
+    {
+        for (int index = 0; index < text.Length; index++)
+        {
+            var first = KeyboardKey(0, text[index], 4);
+            if (index + 1 == text.Length || !char.IsSurrogatePair(text[index], text[index + 1]))
+            {
+                yield return first;
+                continue;
+            }
+            var second = KeyboardKey(0, text[++index], 4);
+            yield return ([.. first.Down, first.Up, .. second.Down], second.Up);
+        }
+    }
+
+    static (Stroke.Kind Kind, (Input[] Down, Input Up)[] Keys)[] PlanStrokes(JsonElement action)
+    {
+        var type = action.GetProperty("type").GetString();
+        switch (type)
+        {
+            case "click":
+            case "double_click":
+                uint flag = Button(action.TryGetProperty("button", out var button) ? button.GetString() : "left");
+                return [.. Enumerable.Range(0, type == "click" ? 1 : 2).Select(_ => (Stroke.Kind.Press, new[] { MouseButton(flag) }))];
+            case "type":
+                var kind = action.TryGetProperty("press", out var press) && press.GetBoolean() ? Stroke.Kind.Press : Stroke.Kind.Text;
+                return [.. Characters(action.GetProperty("text").GetString()!).Select(character => (kind, new[] { character }))];
+            case "keypress":
+                JsonElement[] chords = action.TryGetProperty("chords", out var list)
+                    ? list.EnumerateArray().ToArray() : [action.GetProperty("keys")];
+                if (chords.Length > 4) throw new InvalidDataException("Invalid chord");
+                return [.. chords.Select(chord =>
+                {
+                    var keys = chord.EnumerateArray().Select(item => Key(item.GetString())).ToArray();
+                    if (keys.Length is < 1 or > 8) throw new InvalidDataException("Invalid chord");
+                    return (Stroke.Kind.Press, keys.Select(key => KeyboardKey(key, 0, Extended(key) ? 1u : 0u)).ToArray());
+                })];
+            default:
+                throw new InvalidDataException("Unsupported stroke");
         }
     }
 
@@ -432,9 +496,11 @@ static class Desktop
         void Pointer(uint flags, int delta = 0, int horizontal = 0, int vertical = 0) =>
             inputs.Add(new Input { Data = new Payload { Mouse = new Mouse {
                 Flags = flags, Delta = unchecked((uint)delta), X = horizontal, Y = vertical } } });
-        void Press(ushort key, ushort scan, uint flags) =>
-            inputs.Add(new Input { Type = 1, Data = new Payload { Keyboard = new Keyboard {
-                Key = key, Scan = scan, Flags = flags } } });
+        void Strokes()
+        {
+            foreach (var (_, keys) in PlanStrokes(action))
+                inputs.AddRange([.. keys.SelectMany(key => key.Down), .. keys.Reverse().Select(key => key.Up)]);
+        }
 
         int Axis(string field, int extent, int target)
         {
@@ -467,36 +533,12 @@ static class Desktop
                 }
                 else if (type != "move")
                 {
-                    var button = action.TryGetProperty("button", out var value) ? value.GetString() : "left";
-                    uint down = Button(button);
-                    for (int index = 0; index < (type == "click" ? 1 : 2); index++)
-                    {
-                        Pointer(down);
-                        Pointer(down * 2);
-                    }
+                    Strokes();
                 }
                 break;
             case "type":
-                var text = action.GetProperty("text").GetString()!;
-                if (text.Length > 4096) throw new InvalidDataException("Text too long");
-                foreach (char unit in text)
-                {
-                    Press(0, unit, 4);
-                    Press(0, unit, 6);
-                }
-                break;
             case "keypress":
-                // `chords` (the core keymap: pressed in order) or `keys` (one chord).
-                JsonElement[] chords = action.TryGetProperty("chords", out var list)
-                    ? list.EnumerateArray().ToArray() : [action.GetProperty("keys")];
-                if (chords.Length is < 1 or > 4) throw new InvalidDataException("Invalid chord");
-                foreach (var chord in chords)
-                {
-                    var keys = chord.EnumerateArray().Select(item => Key(item.GetString())).ToArray();
-                    if (keys.Length is < 1 or > 8) throw new InvalidDataException("Invalid chord");
-                    foreach (var key in keys) Press(key, 0, Extended(key) ? 1u : 0u);
-                    foreach (var key in keys.Reverse()) Press(key, 0, Extended(key) ? 3u : 2u);
-                }
+                Strokes();
                 break;
             case "wait":
             case "finish":

@@ -59,6 +59,11 @@
      {"kind": "text", "title": "Last session ended unexpectedly · resume only if you choose"},
      {"kind": "text", "title": "Resuming can share 1 session history items"},
      {"kind": "button", "id": "clearPrompts"}, {"kind": "button", "id": "settings"}]}}},
+  {"request": {"op": "menu", "rememberTasks": true, "previousTasks": [{"title": "Book a table", "state": "done"}]},
+   "expect": {"ok": {"canResume": false, "items": [
+     {"kind": "list", "id": "previousTasks", "title": "Previous tasks", "entries": ["done · Book a table"]},
+     {"kind": "button", "id": "clearPrompts", "title": "Clear prompts and session history"},
+     {"kind": "button", "id": "settings"}]}}},
   {"request": {"op": "menu", "canvases": [{"open": true}]}, "expect": {"error": "badRequest"}}
  ]
 }

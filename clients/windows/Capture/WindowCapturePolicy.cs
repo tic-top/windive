@@ -16,6 +16,13 @@ static class WindowCapturePolicy
     internal static bool ApplyToOwnedWindow(uint process, Func<uint, bool> apply, Func<uint?> read) =>
         process == Environment.ProcessId && apply(ExcludeFromCapture) && read() == ExcludeFromCapture;
 
+    internal static bool Allows(bool included, Func<bool> exclude, Action include)
+    {
+        if (!included) return exclude();
+        include();
+        return true;
+    }
+
 #if WINDOWS
     [DllImport("user32.dll")]
     static extern uint GetWindowThreadProcessId(nint window, out uint process);
@@ -25,6 +32,8 @@ static class WindowCapturePolicy
 
     [DllImport("user32.dll")]
     static extern bool GetWindowDisplayAffinity(nint window, out uint affinity);
+
+    internal static uint? Affinity(Form form) => GetWindowDisplayAffinity(form.Handle, out var applied) ? applied : null;
 
     public static bool Exclude(Form form)
     {
@@ -39,10 +48,8 @@ static class WindowCapturePolicy
     /// `Exclude`, or with `IncludeOwnWindows` the default affinity, so the window is in the video.
     public static bool Share(Form form)
     {
-        if (!IncludeOwnWindows) return Exclude(form);
         if (form is null || form.IsDisposed || form.Disposing || !form.IsHandleCreated || form.InvokeRequired) return false;
-        var window = form.Handle;
-        return SetWindowDisplayAffinity(window, 0) && GetWindowDisplayAffinity(window, out var applied) && applied == 0;
+        return Allows(IncludeOwnWindows, () => Exclude(form), () => SetWindowDisplayAffinity(form.Handle, 0));
     }
 #endif
 }

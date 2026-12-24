@@ -159,6 +159,7 @@ fn open(history: &mut History, request: &Value) -> Outcome {
     if let Some(seed) = seed {
         opened.seed_transfer_ids(seed);
     }
+    opened.keep_running(history);
     *history = opened;
     Ok(Value::Null)
 }
@@ -173,6 +174,10 @@ fn on_history(history: &mut History, op: &str, request: &Value, now: f64) -> Out
                 return Ok(json!({"replies": replies, "closed": history.closed}));
             }
             Ok(Value::Array(history.receive(event, now)?))
+        }
+        "stream" => {
+            let (replies, more) = history.stream()?;
+            Ok(json!({"replies": replies, "more": more}))
         }
         "applyTask" => Ok(json!(history.apply_task(text(request, "type")?, request.get("taskId"))?)),
         "recordSelectedText" => {
@@ -197,6 +202,16 @@ fn on_history(history: &mut History, op: &str, request: &Value, now: f64) -> Out
             history.close();
             Ok(Value::Null)
         }
+        "showStored" => {
+            let tasks = serde_json::from_value(request["tasks"].clone()).map_err(|_| bad("invalid tasks"))?;
+            history.show_stored(tasks);
+            Ok(Value::Null)
+        }
+        "leaveStore" => {
+            let forget = request["forget"].as_bool().ok_or_else(|| bad("forget"))?;
+            history.leave_store(request.get("event").filter(|event| !event.is_null()), forget);
+            Ok(Value::Null)
+        }
         "state" => Ok(Value::Null),
         "makeContinuation" => {
             match history.make_continuation(
@@ -219,17 +234,18 @@ fn on_history(history: &mut History, op: &str, request: &Value, now: f64) -> Out
 
 fn stateless(op: &str, request: &Value) -> Outcome {
     match op {
-        "ledgerScope" | "ledgerQuery" | "ledgerCommit" => Ok(super::ledger::call(op, request)),
-        "ledgerFormat" => Ok(super::ledger_format::contract()),
-        "ledgerRowAAD" => {
-            super::ledger_format::row_aad(text(request, "slot")?).ok_or_else(|| bad("invalid ledger slot"))
-        }
         "encodeReply" => {
             let mut reply =
                 request.get("reply").filter(|reply| reply.is_object()).ok_or(Failure::InvalidRequest)?.clone();
             if !matches!(
                 reply["type"].as_str(),
-                Some("memory.history.page" | "memory.attachment.request" | "memory.attachment.unavailable")
+                Some(
+                    "memory.history.page"
+                        | "memory.history.stream"
+                        | "memory.attachment.request"
+                        | "memory.attachment.chunk"
+                        | "memory.attachment.unavailable"
+                )
             ) {
                 return Err(Failure::InvalidRequest.into());
             }

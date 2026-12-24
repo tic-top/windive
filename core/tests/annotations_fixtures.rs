@@ -118,3 +118,28 @@ fn malformed_requests_are_errors_not_crashes() {
         assert_eq!(call(&request)["error"], "badRequest", "{request}");
     }
 }
+
+#[test]
+fn moving_more_ink_than_a_surface_holds_changes_nothing() {
+    let handle = skydive_annotations_new();
+    let ink = |points: &[&str]| {
+        let fields = json!({"tool": "selection", "gesture": "stroke", "points": points});
+        let frame = json!({"width": 8000, "height": 3000, "bounds": [0, 0, 8000, 3000]});
+        call_on(
+            handle,
+            &json!({"op": "perform", "command": {"type": "computer.ink", "fields": fields}, "frame": frame}),
+        )
+    };
+    let lasso = ["0,0", "1448,0", "1448,1448", "0,1448", "0,0"];
+    for index in 0..48 {
+        ink(&lasso);
+        assert_eq!(ink(&["700,700", "3700,700"])["ok"]["handled"], true, "move {index}");
+    }
+    ink(&lasso);
+    let before = call_on(handle, &json!({"op": "state"}));
+    let refused = ink(&["700,700", "3700,700"])["ok"].clone();
+    assert_eq!((&refused["refused"], &refused["effects"]), (&json!("unsupported"), &json!([])));
+    assert_eq!(call_on(handle, &json!({"op": "state"})), before);
+    assert_eq!(call_on(handle, &json!({"op": "counts"}))["ok"]["desktop"], 96);
+    unsafe { skydive_annotations_free(handle) };
+}

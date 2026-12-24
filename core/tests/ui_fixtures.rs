@@ -69,7 +69,7 @@ fn ui_fixtures_through_the_abi() {
 fn every_id_the_clients_name_exists() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let pattern = regex::Regex::new(
-        r#""((?:app|status|setup|composer|menu|settings|confirm|notice|failure|windows)\.[A-Za-z.]+)""#,
+        r#""((?:app|status|setup|composer|menu|settings|confirm|notice|failure|windows|shortcut|account)\.[A-Za-z.]+)""#,
     )
     .unwrap();
     let mut total = 0;

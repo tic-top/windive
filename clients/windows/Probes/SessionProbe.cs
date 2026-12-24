@@ -24,15 +24,24 @@ sealed partial class SessionController
     {
         running = true;
         ready = taskSent = connected;
-        application.Dispatch("start", new() { ["voice"] = false });
+        voice = false;
+        StartProbeSession();
     }
+
+    void StartProbeSession()
+    {
+        application.Dispatch("start", StartFields());
+        history = OpenHistory(null);
+    }
+
+    internal void SetupProbeTaskSent() => taskSent = true;
 
     internal void SetupProbeVoice()
     {
         application.Dispatch("disconnect");
         voice = true;
         taskSent = false;
-        application.Dispatch("start", new() { ["voice"] = true });
+        StartProbeSession();
     }
 
     internal void SetupProbeListening()
@@ -49,10 +58,13 @@ sealed partial class SessionController
     {
         running = true;
         SetupProbeVoice();
-        history.Started(application.Generation);
         history.BindSession("synthetic");
         SetupProbeListening();
         HandleMessage("""{"type":"error","error":{"code":"service_unavailable","message":"Try later"}}""",
+            application.Generation, System.Diagnostics.Stopwatch.GetTimestamp()).GetAwaiter().GetResult();
+        if (stopping || application.State.Connection != "ready")
+            throw new InvalidDataException("A stray server error closed the voice connection");
+        HandleMessage("""{"type":"error","error":{"code":"forbidden","message":"Try later"}}""",
             application.Generation, System.Diagnostics.Stopwatch.GetTimestamp()).GetAwaiter().GetResult();
         if (!stopping || !shutdown.IsCancellationRequested || application.State.Connection != "idle")
             throw new InvalidDataException("Server failure did not close the old voice connection");
@@ -61,6 +73,16 @@ sealed partial class SessionController
     }
 
     internal void SubmitProbeTask() => application.Dispatch("submit");
+
+    internal void SetupProbeSignalError(string? error) => signalError = error;
+
+    internal bool ProbeSubmitFailure()
+    {
+        var (wasRunning, wasReady, wasSent) = (running, ready, taskSent);
+        running = ready = taskSent = true;
+        try { return CanSubmit && !Submit(new string('a', 8193)) && !stopping && commands is { Stopped: false }; }
+        finally { (running, ready, taskSent) = (wasRunning, wasReady, wasSent); }
+    }
 
     /// A session the user started whose core `start` has not been dispatched yet (login read, history opened).
     internal void SetupProbeConnecting(bool voiceSession)
@@ -91,8 +113,9 @@ sealed partial class SessionController
 
     internal static void SetupProbePrompts(params string[] prompts)
     {
-        recentPrompts.Clear();
-        recentPrompts.AddRange(prompts);
+        Prompts.Dispose();
+        Prompts = new();
+        foreach (var prompt in prompts) Prompts.Record(prompt);
     }
 
     internal RealtimeInspection SetupProbeDisplaySwitch(Func<long> clock, Action<string> skipped, Action submitted)

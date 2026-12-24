@@ -48,7 +48,8 @@ internal sealed class RealtimeInspection
     static extern void skydive_string_free(IntPtr text);
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport(Core, CallingConvention = CallingConvention.Cdecl)]
-    static extern CoreSize skydive_video_size(CoreSize points, CoreSize native, double strip);
+    static extern CoreSize skydive_scaled_video_size(CoreSize points, CoreSize native, double strip,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? scale);
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport(Core, CallingConvention = CallingConvention.Cdecl)]
     static extern CoreSize skydive_detail_size(CoreSize points, CoreSize native, CoreSize active, CoreSize composite);
@@ -104,13 +105,13 @@ internal sealed class RealtimeInspection
     DisplayLayout? lastDetailLayout;
 
     public RealtimeInspection(Size video, Rectangle bounds, string? deviceName = null, DisplayLayout? layout = null,
-                              bool compositeCursor = false)
-        : this(video, bounds, deviceName, Stopwatch.GetTimestamp, DisplayScale(bounds), layout, compositeCursor) { }
+                              bool compositeCursor = false, VideoOptions? options = null)
+        : this(video, bounds, deviceName, Stopwatch.GetTimestamp, DisplayScale(bounds), layout, compositeCursor, options) { }
 
     /// `scale` is the display's pixels per logical point (dpi / 96). `layout` composes the other
     /// displays as thumbnails; `compositeCursor` draws one arrow instead of capturing the system cursor.
     internal RealtimeInspection(Size video, Rectangle bounds, string? deviceName, Func<long> clock, double scale = 1,
-                                DisplayLayout? layout = null, bool compositeCursor = false)
+                                DisplayLayout? layout = null, bool compositeCursor = false, VideoOptions? options = null)
     {
         if (bounds.Width is < 2 or > 16384 || bounds.Height is < 2 or > 16384 ||
             video.Width is < 2 or > 8192 || video.Height is < 2 or > 8192 ||
@@ -121,7 +122,7 @@ internal sealed class RealtimeInspection
             throw new ArgumentException("Invalid display name", nameof(deviceName));
         if (layout != null && (layout.Active != video || layout.ActiveBounds != bounds))
             throw new ArgumentException("Layout does not match the display", nameof(layout));
-        source = new(bounds, deviceName, Layout: layout, CompositeCursor: compositeCursor);
+        source = new(bounds, deviceName, Layout: layout, CompositeCursor: compositeCursor, Tuning: options?.HelperArguments);
         Video = video;
         Scale = scale is > 0 and < 16 ? scale : throw new ArgumentOutOfRangeException(nameof(scale));
         Detail = DetailSize(bounds.Size, scale);
@@ -173,11 +174,11 @@ internal sealed class RealtimeInspection
     /// Ordinary video size for a display of `native` pixels (original 768 blocks, at least 41%
     /// of the logical points).
     /// `strip` reserves the thumbnail strip of several displays (`DisplayCore.Strip`).
-    public static Size VideoSize(Size native, double scale = 1, int strip = 0)
+    public static Size VideoSize(Size native, double scale = 1, int strip = 0, string? choice = null)
     {
         if (native.Width is < 2 or > 16384 || native.Height is < 2 or > 16384)
             throw new ArgumentOutOfRangeException(nameof(native));
-        var size = skydive_video_size(Points(native, scale), native, strip).Rounded;
+        var size = skydive_scaled_video_size(Points(native, scale), native, strip, choice).Rounded;
         return size.Width >= 2 ? size : throw new ArgumentOutOfRangeException(nameof(native));
     }
 
@@ -526,7 +527,7 @@ internal sealed class RealtimeInspection
         catch (OperationCanceledException) when (linked.IsCancellationRequested && !token.IsCancellationRequested &&
                                                   !session.IsCancellationRequested)
         {
-            return ("skipped", "user_input");
+            return ("interrupted", "user_input");
         }
         finally
         {

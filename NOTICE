@@ -25,6 +25,8 @@ TailRemote by LewisOrton and contributors, and a modified capture pool.
 Upstream: https://github.com/LewisOrton/tailremote/tree/1337acd67440b6a2463724e3be6c0294875066b2
 Windive changes on 2026-12-17 include asynchronous output polling, encoder
 selection and timing, quantization settings and color metadata handling.
+On 2026-12-23 Windive aligned H.264 and HEVC keyframe intervals, set a
+maximum quantizer of 39 and adjusted the CBR buffer on bitrate changes.
 See clients/windows/third_party/tailremote/README.md for details and
 clients/windows/third_party/tailremote/LICENSE for the full terms.
 Windows packages include the license in licenses/TailRemote-AGPL-3.0.txt.

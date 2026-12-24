@@ -1,0 +1,2635 @@
+{
+ "cases": [
+  {
+   "name": "attachments_commit_with_the_update",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "n",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "referenced_item_ids": [
+           "session1/window0/item000001"
+          ]
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "observation",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "attachments": [
+           {
+            "id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+            "media_type": "image/jpeg",
+            "byte_count": 40000
+           },
+           {
+            "id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+            "media_type": "audio/wav",
+            "byte_count": 5
+           }
+          ]
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "x1"
+     },
+     "replies": [
+      {
+       "type": "memory.attachment.request",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "update_id": "u1"
+      }
+     ],
+     "state": {
+      "revision": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.chunk",
+       "event_id": "e",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "index": 0,
+       "count": 2,
+       "data": {
+        "$join": [
+         {
+          "$repeat": [
+           "ampq",
+           10922
+          ]
+         },
+         "amo="
+        ]
+       }
+      },
+      "transferId": "t1"
+     },
+     "replies": [],
+     "state": {
+      "revision": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.chunk",
+       "event_id": "e",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "index": 1,
+       "count": 2,
+       "data": {
+        "$join": [
+         {
+          "$repeat": [
+           "ampq",
+           2410
+          ]
+         },
+         "amo="
+        ]
+       }
+      },
+      "transferId": "x2"
+     },
+     "replies": [
+      {
+       "type": "memory.attachment.request",
+       "transfer_id": "x2",
+       "attachment_id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a"
+      }
+     ],
+     "state": {
+      "revision": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.chunk",
+       "event_id": "e",
+       "transfer_id": "x2",
+       "attachment_id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+       "index": 0,
+       "count": 1,
+       "data": "UklGRnc="
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "committed": "u1"
+     },
+     "state": {
+      "revision": 1,
+      "items": 1
+     },
+     "blobs": [
+      "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+      "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46"
+     ],
+     "rows": {
+      "item/session1/window0/item000001": {
+       "attachments": [
+        {
+         "id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+         "media_type": "image/jpeg",
+         "byte_count": 40000
+        },
+        {
+         "id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+         "media_type": "audio/wav",
+         "byte_count": 5
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "cited_attachment_is_served_in_blocks",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "n",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "referenced_item_ids": [
+           "session1/window0/item000001"
+          ]
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "observation",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "attachments": [
+           {
+            "id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+            "media_type": "image/jpeg",
+            "byte_count": 40000
+           },
+           {
+            "id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+            "media_type": "audio/wav",
+            "byte_count": 5
+           }
+          ]
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "x1"
+     },
+     "replies": [
+      {
+       "type": "memory.attachment.request",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "update_id": "u1"
+      }
+     ],
+     "state": {
+      "revision": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.chunk",
+       "event_id": "e",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "index": 0,
+       "count": 2,
+       "data": {
+        "$join": [
+         {
+          "$repeat": [
+           "ampq",
+           10922
+          ]
+         },
+         "amo="
+        ]
+       }
+      },
+      "transferId": "t1"
+     },
+     "replies": [],
+     "state": {
+      "revision": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.chunk",
+       "event_id": "e",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "index": 1,
+       "count": 2,
+       "data": {
+        "$join": [
+         {
+          "$repeat": [
+           "ampq",
+           2410
+          ]
+         },
+         "amo="
+        ]
+       }
+      },
+      "transferId": "x2"
+     },
+     "replies": [
+      {
+       "type": "memory.attachment.request",
+       "transfer_id": "x2",
+       "attachment_id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a"
+      }
+     ],
+     "state": {
+      "revision": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.chunk",
+       "event_id": "e",
+       "transfer_id": "x2",
+       "attachment_id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+       "index": 0,
+       "count": 1,
+       "data": "UklGRnc="
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "committed": "u1"
+     },
+     "state": {
+      "revision": 1,
+      "items": 1
+     },
+     "blobs": [
+      "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+      "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46"
+     ],
+     "rows": {
+      "item/session1/window0/item000001": {
+       "attachments": [
+        {
+         "id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+         "media_type": "image/jpeg",
+         "byte_count": 40000
+        },
+        {
+         "id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+         "media_type": "audio/wav",
+         "byte_count": 5
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.request",
+       "event_id": "e",
+       "transfer_id": "q",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46"
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "read": {
+       "attachmentId": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "transferId": "q"
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "attachment",
+      "transferId": "q",
+      "attachmentId": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+      "data": {
+       "$join": [
+        {
+         "$repeat": [
+          "ampq",
+          13333
+         ]
+        },
+        "ag=="
+       ]
+      }
+     },
+     "replies": [
+      {
+       "type": "memory.attachment.chunk",
+       "transfer_id": "q",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "index": 0,
+       "count": 2,
+       "data": {
+        "$join": [
+         {
+          "$repeat": [
+           "ampq",
+           10922
+          ]
+         },
+         "amo="
+        ]
+       }
+      },
+      {
+       "index": 1,
+       "count": 2,
+       "data": {
+        "$join": [
+         {
+          "$repeat": [
+           "ampq",
+           2410
+          ]
+         },
+         "amo="
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "attachment",
+      "transferId": "q",
+      "attachmentId": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+      "data": "UklGRnc="
+     },
+     "replies": [
+      {
+       "type": "memory.attachment.unavailable",
+       "transfer_id": "q",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "attachment",
+      "transferId": "q",
+      "attachmentId": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+      "data": null
+     },
+     "replies": [
+      {
+       "type": "memory.attachment.unavailable"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.request",
+       "event_id": "e",
+       "transfer_id": "q",
+       "attachment_id": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "transferId": "t1"
+     },
+     "ok": null,
+     "replies": [
+      {
+       "type": "memory.attachment.unavailable",
+       "transfer_id": "q",
+       "attachment_id": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "uncited_attachment_is_unavailable",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "n",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "referenced_item_ids": [
+           "session1/window0/item000001"
+          ]
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "observation",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "attachments": [
+           {
+            "id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+            "media_type": "image/jpeg",
+            "byte_count": 40000
+           },
+           {
+            "id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+            "media_type": "audio/wav",
+            "byte_count": 5
+           }
+          ]
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "x1"
+     },
+     "replies": [
+      {
+       "type": "memory.attachment.request",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "update_id": "u1"
+      }
+     ],
+     "state": {
+      "revision": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.chunk",
+       "event_id": "e",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "index": 0,
+       "count": 2,
+       "data": {
+        "$join": [
+         {
+          "$repeat": [
+           "ampq",
+           10922
+          ]
+         },
+         "amo="
+        ]
+       }
+      },
+      "transferId": "t1"
+     },
+     "replies": [],
+     "state": {
+      "revision": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.chunk",
+       "event_id": "e",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "index": 1,
+       "count": 2,
+       "data": {
+        "$join": [
+         {
+          "$repeat": [
+           "ampq",
+           2410
+          ]
+         },
+         "amo="
+        ]
+       }
+      },
+      "transferId": "x2"
+     },
+     "replies": [
+      {
+       "type": "memory.attachment.request",
+       "transfer_id": "x2",
+       "attachment_id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a"
+      }
+     ],
+     "state": {
+      "revision": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.chunk",
+       "event_id": "e",
+       "transfer_id": "x2",
+       "attachment_id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+       "index": 0,
+       "count": 1,
+       "data": "UklGRnc="
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "committed": "u1"
+     },
+     "state": {
+      "revision": 1,
+      "items": 1
+     },
+     "blobs": [
+      "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+      "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46"
+     ],
+     "rows": {
+      "item/session1/window0/item000001": {
+       "attachments": [
+        {
+         "id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+         "media_type": "image/jpeg",
+         "byte_count": 40000
+        },
+        {
+         "id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+         "media_type": "audio/wav",
+         "byte_count": 5
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 1,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [
+         "n"
+        ],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "state": {
+      "items": 1,
+      "files": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.request",
+       "event_id": "e",
+       "transfer_id": "q",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46"
+      },
+      "transferId": "t1"
+     },
+     "ok": null,
+     "replies": [
+      {
+       "type": "memory.attachment.unavailable",
+       "transfer_id": "q",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "dropped_manifest_deletes_blob",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "n",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "referenced_item_ids": [
+           "session1/window0/item000001"
+          ]
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "observation",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "attachments": [
+           {
+            "id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+            "media_type": "image/jpeg",
+            "byte_count": 40000
+           },
+           {
+            "id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+            "media_type": "audio/wav",
+            "byte_count": 5
+           }
+          ]
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "x1"
+     },
+     "replies": [
+      {
+       "type": "memory.attachment.request",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "update_id": "u1"
+      }
+     ],
+     "state": {
+      "revision": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.chunk",
+       "event_id": "e",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "index": 0,
+       "count": 2,
+       "data": {
+        "$join": [
+         {
+          "$repeat": [
+           "ampq",
+           10922
+          ]
+         },
+         "amo="
+        ]
+       }
+      },
+      "transferId": "t1"
+     },
+     "replies": [],
+     "state": {
+      "revision": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.chunk",
+       "event_id": "e",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "index": 1,
+       "count": 2,
+       "data": {
+        "$join": [
+         {
+          "$repeat": [
+           "ampq",
+           2410
+          ]
+         },
+         "amo="
+        ]
+       }
+      },
+      "transferId": "x2"
+     },
+     "replies": [
+      {
+       "type": "memory.attachment.request",
+       "transfer_id": "x2",
+       "attachment_id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a"
+      }
+     ],
+     "state": {
+      "revision": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.chunk",
+       "event_id": "e",
+       "transfer_id": "x2",
+       "attachment_id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+       "index": 0,
+       "count": 1,
+       "data": "UklGRnc="
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "committed": "u1"
+     },
+     "state": {
+      "revision": 1,
+      "items": 1
+     },
+     "blobs": [
+      "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+      "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46"
+     ],
+     "rows": {
+      "item/session1/window0/item000001": {
+       "attachments": [
+        {
+         "id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+         "media_type": "image/jpeg",
+         "byte_count": 40000
+        },
+        {
+         "id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+         "media_type": "audio/wav",
+         "byte_count": 5
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 1,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "observation",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 2,
+          "attachments": [
+           {
+            "id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+            "media_type": "audio/wav",
+            "byte_count": 5
+           }
+          ]
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "blobs": [
+      "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a"
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u3",
+        "base_revision": 2,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [
+         "n"
+        ],
+        "upsert_items": [],
+        "delete_item_ids": [
+         "session1/window0/item000001"
+        ]
+       }
+      },
+      "transferId": "t1"
+     },
+     "blobs": [],
+     "state": {
+      "items": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "attachment_unavailable_discards_update",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "n",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "referenced_item_ids": [
+           "session1/window0/item000001"
+          ]
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "observation",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "attachments": [
+           {
+            "id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+            "media_type": "image/jpeg",
+            "byte_count": 40000
+           },
+           {
+            "id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+            "media_type": "audio/wav",
+            "byte_count": 5
+           }
+          ]
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "x1"
+     },
+     "replies": [
+      {
+       "type": "memory.attachment.request",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "update_id": "u1"
+      }
+     ],
+     "state": {
+      "revision": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.unavailable",
+       "event_id": "e",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46"
+      },
+      "transferId": "t1"
+     },
+     "error": "attachmentUnavailable",
+     "state": {
+      "revision": 0,
+      "open": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "digest_must_match",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "n",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "referenced_item_ids": [
+           "session1/window0/item000001"
+          ]
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "observation",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "attachments": [
+           {
+            "id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+            "media_type": "image/jpeg",
+            "byte_count": 40000
+           },
+           {
+            "id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+            "media_type": "audio/wav",
+            "byte_count": 5
+           }
+          ]
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "x1"
+     },
+     "replies": [
+      {
+       "type": "memory.attachment.request",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "update_id": "u1"
+      }
+     ],
+     "state": {
+      "revision": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.chunk",
+       "event_id": "e",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "index": 0,
+       "count": 2,
+       "data": {
+        "$join": [
+         {
+          "$repeat": [
+           "ampq",
+           10922
+          ]
+         },
+         "amo="
+        ]
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.attachment.chunk",
+       "event_id": "e",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "index": 1,
+       "count": 2,
+       "data": "a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s="
+      },
+      "transferId": "t1"
+     },
+     "error": "invalidAttachment"
+    }
+   ]
+  },
+  {
+   "name": "second_update_during_transfer",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "n",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "referenced_item_ids": [
+           "session1/window0/item000001"
+          ]
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "observation",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "attachments": [
+           {
+            "id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+            "media_type": "image/jpeg",
+            "byte_count": 40000
+           },
+           {
+            "id": "4fe1a9f10cbae92f6f2f32026f41e5a281fd0dce6abcf5059d21dcd76249682a",
+            "media_type": "audio/wav",
+            "byte_count": 5
+           }
+          ]
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "x1"
+     },
+     "replies": [
+      {
+       "type": "memory.attachment.request",
+       "transfer_id": "x1",
+       "attachment_id": "ccb809e403fb65d5f8b9bec3461c6471fed1201cfa6334a196029f63a2a73b46",
+       "update_id": "u1"
+      }
+     ],
+     "state": {
+      "revision": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "error": "overlappingUpdate"
+    }
+   ]
+  },
+  {
+   "name": "reference_kinds_need_a_citing_file",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "image_header",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "error": "uncitedItem"
+    }
+   ]
+  },
+  {
+   "name": "reference_kinds_with_citation",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "n",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "referenced_item_ids": [
+           "session1/window0/item000001",
+           "session1/window0/item000002"
+          ]
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "image_header",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": "x"
+         },
+         {
+          "id": "session1/window0/item000002",
+          "kind": "system_prompt",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "state": {
+      "items": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "item_revision_must_grow",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 1,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "error": "staleItem"
+    }
+   ]
+  },
+  {
+   "name": "item_kind_is_fixed",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 1,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "assistant_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 2,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "error": "staleItem"
+    }
+   ]
+  },
+  {
+   "name": "item_update_replaces",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 1,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 2,
+          "text": "new"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "rows": {
+      "item/session1/window0/item000001": {
+       "text": "new",
+       "revision": 2
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "sealed_body_required",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "reasoning",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": ""
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "error": "invalidItem"
+    }
+   ]
+  },
+  {
+   "name": "plain_text_only_for_user",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "command",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": "x",
+          "text": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "error": "invalidItem"
+    }
+   ]
+  },
+  {
+   "name": "cited_item_cannot_vanish",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "n",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "referenced_item_ids": [
+           "session1/window0/item000001"
+          ]
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 1,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": [
+         "session1/window0/item000001"
+        ]
+       }
+      },
+      "transferId": "t1"
+     },
+     "error": "brokenReference"
+    }
+   ]
+  },
+  {
+   "name": "oversize_item_keeps_the_task_and_later_updates",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "complete"
+     }
+    },
+    {
+     "request": {
+      "op": "created",
+      "session": {
+       "id": "s",
+       "history": {
+        "id": "00000001-0000-4000-8000-000000000000",
+        "number": 1,
+        "resume": false,
+        "retention_days": 30,
+        "remaining_items": 0
+       },
+       "state_revision": 0
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "n",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "referenced_item_ids": [
+           "session1/window0/item000001"
+          ]
+         },
+         {
+          "id": "m",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "referenced_item_ids": []
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "reasoning",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": {
+           "$repeat": [
+            "a",
+            8388608
+           ]
+          }
+         },
+         {
+          "id": "session1/window0/item000002",
+          "kind": "reasoning",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "committed": "u1"
+     },
+     "state": {
+      "revision": 1,
+      "items": 1,
+      "files": 1,
+      "tasks": [
+       {
+        "id": 1
+       }
+      ],
+      "open": true
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 1,
+        "next_task_id": 3,
+        "upsert_tasks": [
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "later",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "referenced_item_ids": [
+           "session1/window0/item000001"
+          ]
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "committed": "u2"
+     },
+     "state": {
+      "revision": 2,
+      "files": 1
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 1,
+        "next_task_id": 3,
+        "upsert_tasks": [
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "later",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "referenced_item_ids": [
+           "session1/window0/item000001"
+          ]
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "duplicate": "u2"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000002-0000-4000-8000-000000000000"
+     },
+     "ok": {
+      "id": "00000002-0000-4000-8000-000000000000",
+      "number": 2,
+      "resume": false
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "complete"
+     },
+     "ok": {
+      "history": {
+       "resume": false
+      },
+      "state_snapshot": {
+       "revision": 2,
+       "tasks": [
+        {
+         "id": 1
+        },
+        {
+         "id": 2
+        }
+       ],
+       "files": [
+        {
+         "id": "m"
+        }
+       ],
+       "items": [
+        {
+         "id": "session1/window0/item000002"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "smaller_revision_brings_an_oversize_item_back",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "reasoning",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": {
+           "$repeat": [
+            "a",
+            8388608
+           ]
+          }
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "state": {
+      "items": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 1,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "n",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "referenced_item_ids": [
+           "session1/window0/item000001"
+          ]
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "reasoning",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 2,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "state": {
+      "items": 1,
+      "files": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "items_cited_only_by_a_dropped_note_go_with_it",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "n",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "referenced_item_ids": [
+           "session1/window0/item000001",
+           "session1/window0/item000002"
+          ]
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "reasoning",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": {
+           "$repeat": [
+            "a",
+            8388608
+           ]
+          }
+         },
+         {
+          "id": "session1/window0/item000002",
+          "kind": "system_prompt",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "committed": "u1"
+     },
+     "state": {
+      "revision": 1,
+      "items": 0,
+      "files": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 1,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000002",
+          "kind": "system_prompt",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 2,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "committed": "u2"
+     },
+     "state": {
+      "revision": 2,
+      "items": 0,
+      "files": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u3",
+        "base_revision": 2,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "n",
+          "ciphertext": "c",
+          "revision": 2,
+          "referenced_task_ids": [],
+          "referenced_item_ids": [
+           "session1/window0/item000002"
+          ]
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000002",
+          "kind": "system_prompt",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 3,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "committed": "u3"
+     },
+     "state": {
+      "revision": 3,
+      "items": 1,
+      "files": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "stored_items_left_uncited_do_not_block_later_updates",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "n",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "referenced_item_ids": [
+           "session1/window0/item000001",
+           "session1/window0/item000002"
+          ]
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "reasoning",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": "x"
+         },
+         {
+          "id": "session1/window0/item000002",
+          "kind": "system_prompt",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "committed": "u1"
+     },
+     "state": {
+      "revision": 1,
+      "items": 2,
+      "files": 1
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 1,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "reasoning",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 2,
+          "ciphertext": {
+           "$repeat": [
+            "a",
+            8388608
+           ]
+          }
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "committed": "u2"
+     },
+     "state": {
+      "revision": 2,
+      "items": 0,
+      "files": 0
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u3",
+        "base_revision": 2,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000002",
+          "kind": "system_prompt",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 2,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "ok": {
+      "committed": "u3"
+     },
+     "state": {
+      "revision": 3,
+      "items": 0,
+      "files": 0
+     }
+    }
+   ]
+  }
+ ]
+}

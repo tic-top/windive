@@ -15,6 +15,8 @@ handle: `endpoint` and `response` (`status`, `body`).
   lines, literal and pattern redaction, device and app fields.
 - `redaction.json`: path, URL query, JWT, bearer, `sk-`, UUID and long token
   redaction on a macOS report.
+- `safety.json`: a stopped safety check reports only its fixed text, while the notice
+  keeps the explanation.
 - `outcome.json`: which session ends offer a report.
 - `truncation.json`: the 10-sample cap, the size limit keeping start and stop,
   and `tooLarge`.

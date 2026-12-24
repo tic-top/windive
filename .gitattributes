@@ -1,3 +1,4 @@
 # The equivalence check compares these byte for byte on every OS.
 core/tests/fixtures/equivalence/** text eol=lf
 *.sh text eol=lf
+*.patch -whitespace

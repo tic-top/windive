@@ -65,9 +65,6 @@ internal static class Motion
         return preset < 0 ? 1 : preset;
     }
 
-    /// <summary>Preset at session start: SKYDIVE_CURSOR_SPEED (deliberate, balanced, fast).</summary>
-    public static int Configured => Preset(Environment.GetEnvironmentVariable("SKYDIVE_CURSOR_SPEED"));
-
     /// <summary>Plans a move in pixels; pointsPerPixel turns the distance into desktop points.</summary>
     public static Plan Create(Point start, Point target, double pointsPerPixel, int preset, bool holding)
     {

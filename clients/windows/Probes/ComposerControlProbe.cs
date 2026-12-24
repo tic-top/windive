@@ -30,7 +30,51 @@ sealed partial class Realtime
         }
         if (failures.Count > 0) throw new InvalidDataException("Composer controls:\n" + string.Join("\n", failures));
         ProbeKeyboardCue();
+        ProbeInputGrowth();
         Console.WriteLine($"PASS composer controls: {steps} hover, press, drag, release and typing steps on the real windows");
+    }
+
+    static void ProbeInputGrowth()
+    {
+        const double frame = 1 / 60.0;
+        MotionClock.ProbeTime = 100;
+        try
+        {
+            using var window = new Realtime(["--realtime"], null, probe: true);
+            Place(window);
+            window.prompt.Text = "hi";
+            Point Middle() => window.speak.Location + window.speak.Size / 2;
+            var places = new List<Point>();
+            void Follow(double seconds)
+            {
+                for (double end = MotionClock.Now + seconds; MotionClock.Now < end;)
+                {
+                    MotionClock.ProbeTime += frame;
+                    window.RenderMotion();
+                    Application.DoEvents();
+                    if (places.Count == 0 || places[^1] != Middle()) places.Add(Middle());
+                }
+            }
+            Follow(1);
+            var rest = Middle();
+            bool still = !window.growing;
+            places.Clear();
+            window.prompt.Select(window.prompt.TextLength, 0);
+            window.prompt.EditKey(Keys.Shift | Keys.Enter);
+            places.Add(Middle());
+            bool started = window.growing;
+            Follow(1.5);
+            Point end = new(window.capsule.Width - Px(window, 6) - window.speak.Width / 2, window.capsule.Height - Px(window, 18));
+            bool Near(Point a, Point b) => Math.Abs(a.X - b.X) <= 1 && Math.Abs(a.Y - b.Y) <= 1;
+            bool forward = places.Zip(places.Skip(1)).All(step => step.Second.X >= step.First.X && step.Second.Y >= step.First.Y);
+            int between = places.Count(place => place.X > rest.X && place.X < end.X && place.Y > rest.Y && place.Y < end.Y);
+            if (!still || !started || !Near(places[0], rest) || !forward || between < 5 || !Near(places[^1], end) || end.Y <= rest.Y ||
+                window.growing)
+                throw new InvalidDataException($"Input growth: still {still}, started {started}, growing {window.growing}, " +
+                    $"from {rest} to {end}, capsule {window.capsule.Size}, the button went through {string.Join(" ", places)}");
+            Console.WriteLine($"PASS input growth: a new line moves the button from {rest} to {end} through {places.Count} places at 60 frames a second without going back, then it settles");
+        }
+        finally { MotionClock.ProbeTime = null; }
     }
 
     static void ProbeKeyboardCue()
@@ -75,24 +119,22 @@ sealed partial class Realtime
             this.window = window;
             bool On(string name) => state[name]?.GetValue<bool>() == true;
             var session = window.controller;
-            if (On("working")) session.SetupProbeTask();
+            if (On("working") && On("voiceOn")) session.SetupProbeVoiceWorking();
+            else if (On("working")) session.SetupProbeTask();
             else if (On("voiceStarting")) session.SetupProbeConnecting(voiceSession: true);
-            else if (On("suppressCommands"))
-            {
-                session.SetupProbeVoiceWorking();
-                session.StopPressed();
-            }
             else if (On("voiceOn"))
             {
                 session.SetupProbeConnecting(voiceSession: true);
                 session.SetupProbeVoice();
                 session.SetupProbeListening();
+                if (On("muted")) session.ToggleMute();
             }
+            SessionController.SetupProbePrompts([.. state["prompts"]?.AsArray().Select(prompt => prompt!.GetValue<string>()) ?? []]);
             window.perform = action => actions.Add(JsonNamingPolicy.CamelCase.ConvertName(action.ToString()));
             Place(window);
             window.UpdateComposer();
             if (!On("compact")) return;
-            window.CollapseComposer();
+            window.LeaveComposer(ComposerBar.Event.OutsidePress);
             Place(window.pill ?? throw new InvalidDataException("Missing floating composer"));
             Advance();
         }
@@ -123,6 +165,12 @@ sealed partial class Realtime
                     foreach (char character in step["text"]!.GetValue<string>()) Send(window.prompt.Handle, Character, character, 1);
                     break;
                 case "return": Press(Keys.Return); break;
+                case "newline": window.prompt.EditKey(Keys.Shift | Keys.Enter); break;
+                case "submitAndReopen": window.prompt.EditKey(Keys.Control | Keys.Enter); break;
+                case "escape": Press(Keys.Escape); break;
+                case "tab": Press(Keys.Tab); break;
+                case "up": Press(Keys.Up); break;
+                case "down": Press(Keys.Down); break;
                 default: throw new InvalidDataException($"Unknown gesture {gesture}");
             }
             Advance();
@@ -138,7 +186,7 @@ sealed partial class Realtime
         void Press(Keys key)
         {
             var message = Message.Create(window.prompt.Handle, KeyDown, (nint)key, 1);
-            window.prompt.PreProcessMessage(ref message);
+            if (!window.prompt.PreProcessMessage(ref message) && key is Keys.Up or Keys.Down) Send(window.prompt.Handle, KeyDown, (nint)key, 1);
         }
 
         List<string> Compare(JsonObject step)
@@ -164,13 +212,22 @@ sealed partial class Realtime
                     var from = origin.PointToScreen(Middle(origin));
                     var to = control.PointToScreen(Middle(control));
                     float x = (to.X - from.X) / scale, y = (to.Y - from.Y) / scale;
-                    if (Math.Abs(x - value![0]!.GetValue<double>()) > 1 || Math.Abs(y - value[1]!.GetValue<double>()) > 1)
-                        failures.Add($"{name} is centred at {x}, {y}, expected {value.ToJsonString()}");
+                    double right = value![0]!.GetValue<double>(), below = value[1]?.GetValue<double>() ?? BelowText(Expected("lines")!.GetValue<int>());
+                    if (Math.Abs(x - right) > 1 || Math.Abs(y - below) > 1)
+                        failures.Add($"{name} is centred at {x}, {y}, expected {right}, {below}, capsule {window.capsule.Size} at {window.DeviceDpi} dpi");
                 }
             if (Expected("highlight") is { } highlight && watched is IconButton button &&
                 Math.Abs(button.HighlightOpacity - highlight.GetValue<double>()) > 0.001)
                 failures.Add($"highlight {button.HighlightOpacity}, expected {highlight}");
             return failures;
+        }
+
+        double BelowText(int lines)
+        {
+            const double Around = 42, FromBottom = 18;
+            var line = TextRenderer.MeasureText("hi", window.prompt.Font, new Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl);
+            return (Around + lines * line.Height * 96.0 / window.DeviceDpi) / 2 - FromBottom;
         }
 
         void Hover(Control? control)
@@ -184,9 +241,9 @@ sealed partial class Realtime
         (Control Control, string Name)[] Shown()
         {
             (Control Control, string Name)[] known = window.compact
-                ? [(window.pill!.Orb, "orb"), (window.pill.Expand, "label"), (window.pill.Stop, "stop"), (window.pill.Resume, "resumeVoice")]
+                ? [(window.pill!.Orb, "orb"), (window.pill.Expand, "label"), (window.pill.Stop, "stop")]
                 : [(window.dismiss, "dismiss"), (window.share, "send"), (window.speak, "speak"), (window.cancelVoice, "cancelVoice"),
-                    (window.disconnectVoice, "waveform"), (window.resumeVoice, "resumeVoice"), (window.stop, "stop")];
+                    (window.muteVoice, "waveform"), (window.unmuteVoice, "unmute"), (window.stop, "stop")];
             return known.Where(item => item.Control.Visible).ToArray();
         }
 
@@ -197,7 +254,12 @@ sealed partial class Realtime
             throw new InvalidDataException($"No {name} among {string.Join(", ", Shown().Select(item => item.Name))}");
         }
 
-        static void Advance() => MotionClock.ProbeTime += 2;
+        void Advance()
+        {
+            MotionClock.ProbeTime += 2;
+            if (window.growing) window.RenderMotion();
+        }
+
         static Point Middle(Control control) => new(control.Width / 2, control.Height / 2);
         static nint At(Point point) => point.Y << 16 | point.X & 0xFFFF;
     }

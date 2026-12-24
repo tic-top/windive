@@ -109,7 +109,7 @@ if (mode === '--fetch-only') {
   const cargo = command => execFileSync('cargo', [command, '--release', '--locked', '--manifest-path', manifest, '--config', override], {
     env: { ...process.env, TAILREMOTE_DIR: cache, CARGO_TARGET_DIR: target }, stdio: 'inherit'
   })
-  cargo('build')
+  if (mode !== '--test' || process.env.OpenSkydiveRtcBuilt !== '1') cargo('build')
   const binary = readFileSync(peer)
   if (['.cursor', 'debug-bea564.log', 'debug-9a4e1c.log'].some(marker => binary.includes(marker))) throw Error('Unexpected Opus debug path in RTC binary')
   if (mode === '--test') cargo('test')

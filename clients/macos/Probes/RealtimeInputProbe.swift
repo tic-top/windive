@@ -37,6 +37,7 @@ enum RealtimeInputProbe {
         try await checkHeldWithdrawals(in: primary)
         try await checkKeyboard(in: primary)
         try await checkKeyboardProtection()
+        try await checkShortcutDelivery(in: primary)
         var frame = primary
         func run(_ name: String, _ fields: [String: Any] = [:]) async throws {
             try await input.perform(command(name, fields), in: frame)
@@ -126,7 +127,6 @@ enum RealtimeInputProbe {
         try check(input.pixelPosition(in: frame) == (399, 20))
         try await run("click")
         try await run("hold", ["key": "shift"])
-        try check(input.conflicts(with: [.maskCommand, .maskShift]) && !input.conflicts(with: .maskShift))
         try await run("click")
         try check(events.last?.getIntegerValueField(.mouseEventClickState) == 1)
         try await run("hold", ["key": "cmd"])
@@ -136,17 +136,18 @@ enum RealtimeInputProbe {
         input.reset()
         try check(!input.holding && events.suffix(5).map(\.type) ==
             [.otherMouseDown, .otherMouseDragged, .otherMouseUp, .flagsChanged, .flagsChanged])
-        let released = Array(events.suffix(3))
-        try check(released[0].location == CGPoint(x: -793, y: 71) && released[0].flags.contains([.maskCommand, .maskShift]))
-        try check(released[1].flags.contains(.maskShift) && !released[1].flags.contains(.maskCommand))
-        try check(!released[2].flags.contains(.maskShift))
+        let lifted = Array(events.suffix(3))
+        try check(lifted[0].location == CGPoint(x: -793, y: 71) && lifted[0].flags.contains([.maskCommand, .maskShift]))
+        try check(lifted[1].flags.contains(.maskShift) && !lifted[1].flags.contains(.maskCommand))
+        try check(!lifted[2].flags.contains(.maskShift))
 
+        func released() -> CGEvent? { events.last { $0.type == .keyUp } }
         try await run("press", ["character": "+"])
-        try check(events.last?.getIntegerValueField(.keyboardEventKeycode) == 24 && events.last?.flags.contains(.maskShift) == true)
+        try check(released()?.getIntegerValueField(.keyboardEventKeycode) == 24 && released()?.flags.contains(.maskShift) == true)
         try await run("hotkey", ["name": "cmd++"])
-        try check(events.last?.flags.contains([.maskCommand, .maskShift]) == true)
+        try check(released()?.flags.contains([.maskCommand, .maskShift]) == true)
         try await run("press", ["key": "ctrl + page_down"])
-        try check(events.last?.getIntegerValueField(.keyboardEventKeycode) == 121 && events.last?.flags.contains(.maskControl) == true)
+        try check(released()?.getIntegerValueField(.keyboardEventKeycode) == 121 && released()?.flags.contains(.maskControl) == true)
         try await run("hold", ["key": "arrow_left"])
         try await reject("press", ["key": "left"])
         try check(!input.holding && events.suffix(2).map(\.type) == [.keyDown, .keyUp])
@@ -156,7 +157,6 @@ enum RealtimeInputProbe {
         try await run("drag")
         try await reject("hotkey", ["name": "cmd+a"])
         try check(!input.holding && events.suffix(2).map(\.type) == [.leftMouseDown, .leftMouseUp])
-        try check(input.conflicts(with: .maskShift) && !input.conflicts(with: .maskAlphaShift))
 
         try await run("drag", ["button": "wheel"])
         frame = primary
@@ -191,10 +191,10 @@ enum RealtimeInputProbe {
             var length = 0
             var units = [UInt16](repeating: 0, count: 32)
             event.keyboardGetUnicodeString(maxStringLength: 32, actualStringLength: &length, unicodeString: &units)
-            try check(length <= 16)
+            try check(length <= 2)
             decoded += String(decoding: units.prefix(length), as: UTF16.self)
         }
-        try check(decoded == text)
+        try check(decoded == text && events.count == count + text.count * 2)
         afterEvent = { event in
             if event.type == .keyUp { input.reset() }
         }
@@ -234,6 +234,7 @@ enum RealtimeInputProbe {
         try check(!input.holding && events.last?.type == .flagsChanged)
         try check(events.allSatisfy { $0.getIntegerValueField(.eventSourceUserData) == RealtimeInput.marker })
         print(try await checkMotion())
+        print(try await checkStrokes())
         print("PASS synthetic input, batch withdrawals, round-trip display switches, pointer invalidation, drag, keys, symbolic shortcuts, Unicode, fractional sleep, inspect clock waits, freshness and takeover")
     }
 
@@ -378,6 +379,182 @@ enum RealtimeInputProbe {
             + "shared motion fixtures \(shared.rows) rows, \(shared.steps) steps through the C ABI"
     }
 
+    private static func checkShortcutDelivery(in frame: ScreenGeometry) async throws {
+        var events: [CGEvent] = []
+        var destination: pid_t? = 4242
+        var alive = true
+        let input = RealtimeInput { events.append($0) }
+        let space = try SettingsCore.shortcut(keyCode: 49, modifiers: 0x80000, key: "Space")
+        input.shortcutDelivery.shortcuts = { [space] }
+        input.shortcutDelivery.destination = { destination }
+        input.shortcutDelivery.alive = { _ in alive }
+        func press(_ key: String, holding modifiers: [String]) async throws -> [Int64] {
+            events.removeAll()
+            for modifier in modifiers { try await input.perform(command("hold", ["key": modifier]), in: frame) }
+            defer { input.release() }
+            try await input.perform(command("press", ["key": key]), in: frame)
+            return events.filter { [.keyDown, .keyUp].contains($0.type) }.map { $0.getIntegerValueField(.eventTargetUnixProcessID) }
+        }
+        try check(try await press("space", holding: ["option"]) == [4242, 4242])
+        try check(events.first?.type == .flagsChanged && events.first?.getIntegerValueField(.eventTargetUnixProcessID) == 0)
+        try check(try await press("space", holding: []) == [0, 0])
+        try check(try await press("space", holding: ["option", "shift"]) == [0, 0])
+        try check(try await press("tab", holding: ["option"]) == [0, 0])
+        destination = nil
+        do {
+            _ = try await press("space", holding: ["option"])
+            try check(false)
+        } catch let error as OpenSkydiveError {
+            try check(error.localizedDescription == "找不到接收这个快捷键的应用，已停止自动按键。")
+        }
+        try check(events.allSatisfy { $0.type == .flagsChanged } && !input.holding)
+        try check(try await press("tab", holding: []) == [0, 0])
+        destination = 4242
+        alive = false
+        try check(try await press("space", holding: ["option"]) == [4242])
+        print("PASS a model shortcut that matches one of ours goes to the app in front and never to the desktop")
+    }
+
+    static func checkStrokes() async throws -> String {
+        var events: [CGEvent] = []
+        var afterEvent: ((CGEvent) -> Void)?
+        let frame = ScreenGeometry(width: 640, height: 480, displayBounds: CGRect(x: 0, y: 0, width: 1280, height: 960))
+        let keys: [String: Desktop.Key] = [
+            "a": .init(code: 0), "q": .init(code: 12), "Q": .init(code: 12, flags: .maskShift),
+            "œ": .init(code: 12, flags: .maskAlternate), "Œ": .init(code: 12, flags: [.maskShift, .maskAlternate])
+        ]
+        func recorder(protection: KeyboardProtection? = nil,
+                      layout: @escaping () throws -> KeyboardLayout) -> RealtimeInput {
+            events.removeAll()
+            return RealtimeInput(record: { event in
+                events.append(event)
+                afterEvent?(event)
+            }, keyboardProtection: protection, layout: layout)
+        }
+        func recorder(protection: KeyboardProtection? = nil) -> RealtimeInput {
+            recorder(protection: protection) { KeyboardLayout(keys: keys) }
+        }
+        func perform(_ input: RealtimeInput, _ name: String, _ fields: [String: Any] = [:]) async throws {
+            try await input.perform(command(name, fields), in: frame)
+        }
+        func cancelled(_ input: RealtimeInput, _ name: String, _ fields: [String: Any] = [:]) async throws {
+            do { try await perform(input, name, fields) } catch is CancellationError { return }
+            try check(false)
+        }
+        func waits() -> [UInt64] { zip(events, events.dropFirst()).map { $1.timestamp - $0.timestamp } }
+        func codes() -> [Int64] { events.map { $0.getIntegerValueField(.keyboardEventKeycode) } }
+
+        try await perform(recorder(), "click")
+        try check(events.map(\.type) == [.leftMouseDown, .leftMouseUp] && waits() == [32_000_000])
+        try await perform(recorder(), "press", ["key": "tab"])
+        try check(events.map(\.type) == [.keyDown, .keyUp] && waits() == [32_000_000])
+
+        try await perform(recorder(), "text", ["text": "aQŒ中"])
+        try check(codes() == [0, 0, 56, 12, 12, 56, 56, 58, 12, 12, 58, 56, 0, 0])
+        try check(waits().allSatisfy { $0 == 250_000 })
+        try check(events[2].type == .flagsChanged && events[3].type == .keyDown && events[3].flags.contains(.maskShift))
+        try check(events[7].flags.contains([.maskShift, .maskAlternate]) && !events[10].flags.contains(.maskAlternate))
+        try check(events[10].flags.contains(.maskShift) && !events[11].flags.contains(.maskShift))
+        func typed() -> [String] {
+            events.filter { $0.type == .keyDown }.map { event in
+                var length = 0
+                var units = [UInt16](repeating: 0, count: 8)
+                event.keyboardGetUnicodeString(maxStringLength: 8, actualStringLength: &length, unicodeString: &units)
+                return String(decoding: units.prefix(length), as: UTF16.self)
+            }
+        }
+        try check(typed() == ["a", "Q", "Œ", "中"])
+
+        try await perform(recorder { throw OpenSkydiveError.message("No layout data") }, "text", ["text": "aQ中"])
+        try check(codes() == [0, 0, 0, 0, 0, 0] && typed() == ["a", "Q", "中"])
+        try check(events.allSatisfy { !$0.flags.contains(.maskShift) } && waits().allSatisfy { $0 == 250_000 })
+
+        for (name, fields, types) in [
+            ("click", [:] as [String: Any], [CGEventType.leftMouseDown, .leftMouseUp]),
+            ("press", ["key": "tab"], [.keyDown, .keyUp]),
+            ("text", ["text": "Q"], [.flagsChanged, .keyDown, .keyUp, .flagsChanged])
+        ] {
+            let taken = recorder()
+            afterEvent = { event in
+                if [.leftMouseDown, .keyDown].contains(event.type) { Task { taken.invalidatePointer() } }
+            }
+            let held = types.count == 4 ? "text" : name
+            try await cancelled(taken, held, fields)
+            try check(events.map(\.type) == types && !taken.holding)
+            let abandoned = recorder()
+            var task: Task<Void, Error>?
+            afterEvent = { event in
+                if [.leftMouseDown, .keyDown].contains(event.type) { task?.cancel() }
+            }
+            task = Task { try await cancelled(abandoned, held, fields) }
+            try await task?.value
+            afterEvent = nil
+            try check(events.map(\.type) == types && !abandoned.holding)
+        }
+
+        let typing = recorder()
+        try await perform(typing, "move", ["x": ["absolute": 5], "y": ["absolute": 5]])
+        try await perform(typing, "hold", ["key": "shift"])
+        try await perform(typing, "drag")
+        typing.yield(releasingKeys: false)
+        try check(!typing.isDragging && typing.holding && typing.pixelPosition(in: frame) == (-1, -1))
+        typing.yield(releasingKeys: true)
+        try check(!typing.holding && events.last?.type == .flagsChanged)
+        events.removeAll()
+        afterEvent = { event in if event.type == .keyDown { typing.yield(releasingKeys: false) } }
+        try await perform(typing, "text", ["text": "aq"])
+        afterEvent = nil
+        try check(codes() == [0, 0, 12, 12])
+
+        var secure = false
+        var windows = 0
+        let guarded = recorder(protection: .init(secureInput: { secure }, focus: { .ordinary }, window: {
+            windows += 1
+            return AnyHashable(1)
+        }))
+        try await perform(guarded, "text", ["text": String(repeating: "a", count: 40)])
+        try check(events.count == 80 && windows == 4)
+        events.removeAll()
+        afterEvent = { event in if event.type == .keyUp { secure = true } }
+        do {
+            try await perform(guarded, "text", ["text": "aaaa"])
+            try check(false)
+        } catch is OpenSkydiveError {}
+        afterEvent = nil
+        try check(events.count == 2)
+
+        let layout = try KeyboardLayout.current()
+        let mapped = try "abzAZ09 \t".map(String.init).map { character in
+            guard let key = layout.presses(for: character).last, layout.key(for: character) != nil else { throw OpenSkydiveError.message("Invalid stroke fixture") }
+            return key.code
+        }
+        try check(Set(mapped).count > 1 && layout.key(for: "中") == nil && layout.presses(for: "中").map(\.code) == [0])
+        return "PASS strokes: 32 ms holds, 0.25 ms text events, layout keys with modifiers, Unicode fallback, Unicode without layout data, "
+            + "release on takeover and cancellation, typing through pointer interruptions; "
+            + "\(try replayStrokeFixtures()) shared stroke rows through the C ABI"
+    }
+
+    static func replayStrokeFixtures() throws -> Int {
+        let file = CoreFixtures.root.appendingPathComponent("stroke/stroke.json")
+        guard let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any],
+              let rows = fixture["strokes"] as? [[String: Any]], !rows.isEmpty else { throw OpenSkydiveError.message("Invalid stroke fixture") }
+        for row in rows {
+            guard let kind = row["kind"] as? UInt32, let keys = row["keys"] as? Int,
+                  let steps = row["steps"] as? [[String: Any]] else { throw OpenSkydiveError.message("Invalid stroke fixture") }
+            let expected = try steps.map { step in
+                guard let key = step["key"] as? Int, let down = step["down"] as? Bool,
+                      let wait = step["waitNs"] as? UInt64 else { throw OpenSkydiveError.message("Invalid stroke fixture") }
+                return Stroke.Step(key: key, down: down, waitNS: wait)
+            }
+            var found: [Stroke.Step] = []
+            while let step = Stroke.step(kind: kind, keys: keys, at: found.count, textMS: row["textMs"] as? Double ?? 0.25) { found.append(step) }
+            guard found == expected else {
+                throw OpenSkydiveError.message("stroke fixture row differs: \(row["name"] ?? "")")
+            }
+        }
+        return rows.count
+    }
+
     /// Replays core/tests/fixtures/motion/motion.json (format in its README)
     /// through Swift JSON and the C ABI: preset, duration, easing and every
     /// planned step, compared bit for bit.
@@ -497,9 +674,25 @@ enum RealtimeInputProbe {
         let rejected = try refused.apply([target, withdrawal, prior], gate: .init(input: false))
         try check(rejected.invalidatePointer && rejected.skipped.map(\.id) == ["prior"] && refused.isEmpty)
         let invalid = CommandCore()
-        let draft: [String: Any] = ["op": "begin", "command_id": "draft", "command_type": "computer.text"]
+        let draft: [String: Any] = ["op": "begin", "command_id": "draft", "command_type": "computer.label",
+                                     "preview": ["at": [1, 1]]]
         try check((try? invalid.apply([draft, prior, ["op": "ready", "command_id": "bad"]])) == nil)
         try check(invalid.startNext() == nil && invalid.previewCount == 0)
+        for early in [true, false] {
+            let streamed = CommandCore()
+            let ready: [String: Any] = ["op": "ready", "command_id": "text", "command": ["type": "computer.text", "text": "Hello!"]]
+            _ = try streamed.apply([["op": "begin", "command_id": "text", "command_type": "computer.text"],
+                                    ["op": "delta", "command_id": "text", "field": "text", "append": "Hello"]])
+            let next = streamed.startNext()
+            try check(next?.partial == true)
+            guard let piece = next else { return }
+            if early { _ = try streamed.apply([ready]) }
+            let fault = try streamed.fail(piece, .execution, reviewed: false)
+            streamed.endActive()
+            let late = early ? [] : try streamed.apply([ready]).skipped
+            try check(early ? fault.skipped.map(\.status) == ["failed"] && fault.skipped.map(\.code) == ["execution_failed"]
+                            : late.map(\.skipStatus) == ["failed"] && late.map(\.skipCode) == ["execution_failed"])
+        }
         try check((try? invalid.apply([cancel(" \n")])) == nil)
 
         for split in [false, true] {
@@ -612,16 +805,21 @@ enum RealtimeInputProbe {
         var secureInput = false
         var focus = KeyboardProtection.Focus.ordinary
         var protectAfterChunk = false
+        var window: Int? = 1
+        var windowAfterChunk: Int?? = .none
+        var windowDuringFocusRead: Int?? = .none
         var secureDuringFocusRead = false
         var events: [CGEventType] = []
         var protectedKeyUpUnits = 0
         let protection = KeyboardProtection(secureInput: { secureInput }, focus: {
             if secureDuringFocusRead { secureInput = true }
+            if let next = windowDuringFocusRead { window = next }
             return focus
-        })
+        }, window: { window })
         let input = RealtimeInput(record: { event in
             events.append(event.type)
             if protectAfterChunk && event.type == .keyDown { focus = .password }
+            if event.type == .keyUp, let next = windowAfterChunk { window = next }
             if protectAfterChunk && event.type == .keyUp {
                 event.keyboardGetUnicodeString(maxStringLength: 0, actualStringLength: &protectedKeyUpUnits, unicodeString: nil)
             }
@@ -637,8 +835,12 @@ enum RealtimeInputProbe {
             try check(false, line: line)
         }
 
+        func typed(_ characters: Int) -> [CGEventType] {
+            (0..<characters).flatMap { _ in [CGEventType.keyDown, .keyUp] }
+        }
+
         try await run("text", ["text": "sample"])
-        try check(events == [.keyDown, .keyUp])
+        try check(events == typed(6))
         events.removeAll()
 
         secureInput = true
@@ -667,10 +869,45 @@ enum RealtimeInputProbe {
 
         protectAfterChunk = true
         try await blocked("text", ["text": String(repeating: "a", count: 32)])
-        try check(events == [.keyDown, .keyUp] && protectedKeyUpUnits == 0)
+        try check(events == typed(16) && protectedKeyUpUnits == 0)
         protectAfterChunk = false
 
         focus = .ordinary
+        let long = ["text": String(repeating: "a", count: 40)]
+        for (start, next) in [(1, 2), (1, nil), (nil, nil)] as [(Int?, Int?)] {
+            events.removeAll()
+            window = start
+            windowAfterChunk = .some(next)
+            try await blocked("text", long)
+            try check(events == typed(16))
+        }
+        windowAfterChunk = .none
+        events.removeAll()
+        try await run("text", ["text": "sample"])
+        try check(events == typed(6))
+        window = 2
+        events.removeAll()
+        try await run("text", long)
+        try check(events == typed(40))
+        let inputs: [(String, [String: Any])] = [("text", ["text": "sample"]), ("text", long), ("press", ["key": "tab"]),
+                                                 ("hold", ["key": "shift"]), ("hotkey", ["name": "spotlight"])]
+        for (name, fields) in inputs {
+            for next in [2, nil] as [Int?] {
+                events.removeAll()
+                window = 1
+                windowDuringFocusRead = .some(next)
+                try await blocked(name, fields)
+                try check(events.isEmpty && !input.holding)
+            }
+        }
+        events.removeAll()
+        window = nil
+        windowDuringFocusRead = .some(2)
+        try await run("press", ["key": "tab"])
+        try check(events == [.keyDown, .keyUp])
+        windowDuringFocusRead = .none
+        events = [.keyDown, .keyUp]
+
         try await run("hold", ["key": "shift"])
         focus = .password
         try await blocked("press", ["key": "tab"])
@@ -678,7 +915,7 @@ enum RealtimeInputProbe {
         focus = .ordinary
         try await run("press", ["key": "tab"])
         try check(events == [.keyDown, .keyUp, .flagsChanged, .flagsChanged, .keyDown, .keyUp])
-        print("PASS synthetic Secure Input, password focus, unavailable metadata, mid-text focus change and keyboard recovery")
+        print("PASS synthetic Secure Input, password focus, unavailable metadata, mid-text focus change, window change during the first focus read or mid-text, and keyboard recovery")
 
         for sample in ["sample  ", String(repeating: "a", count: 15) + "  "] {
             let editor = NSTextView(frame: CGRect(x: 0, y: 0, width: 100, height: 25))

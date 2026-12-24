@@ -8,95 +8,20 @@ interface INativeAudioInput : IDisposable
     bool TryRead(short[] samples);
 }
 
-sealed class NativeMicrophone(Func<INativeAudioInput>? openInput, Func<bool> connected,
-    Action<NativeAudioSender> send, Action<Exception> failed) : IDisposable
-{
-    readonly object gate = new();
-    NativeAudioSender? active;
-    long? lastPacketAt;
-    CancellationToken token;
-    CancellationTokenRegistration cancellation;
-    bool ready, disposed;
-
-    public bool Enabled { get { lock (gate) return active != null; } }
-    public double Level { get { lock (gate) return active?.Level ?? 0; } }
-
-    public void Ready(CancellationToken lifetime)
-    {
-        lock (gate)
-        {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            token = lifetime;
-            cancellation = lifetime.Register(() => SetEnabled(false));
-            token.ThrowIfCancellationRequested();
-            ready = true;
-        }
-    }
-
-    public void SetEnabled(bool enabled)
-    {
-        lock (gate)
-        {
-            if (!enabled)
-            {
-                Stop();
-                return;
-            }
-            ObjectDisposedException.ThrowIf(disposed, this);
-            token.ThrowIfCancellationRequested();
-            if (!ready || !connected())
-                throw new InvalidOperationException("Microphone requires a connected, bidirectional Opus session.");
-            active ??= new NativeAudioSender(openInput ?? (() => new NativeAudioInput()), Pump, lastPacketAt);
-        }
-    }
-
-    void Stop()
-    {
-        if (active is not { } previous) return;
-        active = null;
-        lastPacketAt = previous.LastPacketAt ?? lastPacketAt;
-        previous.Dispose();
-    }
-
-    void Pump(NativeAudioSender sender)
-    {
-        try
-        {
-            lock (gate)
-            {
-                if (active != sender) return;
-                if (token.IsCancellationRequested || !connected()) Stop();
-                else send(sender);
-            }
-        }
-        catch (Exception error) { failed(error); }
-    }
-
-    public void Dispose()
-    {
-        lock (gate)
-        {
-            if (disposed) return;
-            disposed = true;
-            cancellation.Unregister();
-            Stop();
-        }
-    }
-}
-
 sealed class NativeAudioSender : IDisposable
 {
     internal const int Rate = 48000, FrameSamples = Rate / 50;
-    const int MeterExpiryMs = 240;
     readonly INativeAudioInput input;
     readonly System.Threading.Timer timer;
     readonly short[] samples = new short[FrameSamples];
+    readonly SpeechMeter meter = new();
     readonly long? previousPacketAt;
     readonly long openedAt;
     volatile bool stopped;
     public bool Stopped => stopped;
     public long? LastPacketAt { get; private set; }
-    public double Level { get; private set; }
+    public double Level => meter.Level(Now);
+    static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
     public NativeAudioSender(Func<INativeAudioInput> openInput, Action<NativeAudioSender> pump, long? previousPacketAt)
     {
@@ -112,6 +37,7 @@ sealed class NativeAudioSender : IDisposable
         {
             timer.Dispose();
             input?.Dispose();
+            meter.Dispose();
             throw;
         }
     }
@@ -120,9 +46,8 @@ sealed class NativeAudioSender : IDisposable
     {
         if (input.TryRead(samples))
         {
-            double energy = 0;
-            foreach (short sample in samples) energy += sample * sample;
-            Level = Math.Sqrt(energy / FrameSamples) / 32768;
+            double heard = Now;
+            meter.Feed(samples, heard - (double)FrameSamples / Rate, heard);
             long now = Environment.TickCount64;
             long gap = LastPacketAt == null && previousPacketAt is long previous
                 ? Math.Max(0, (now - previous) * (Rate / 1000) - FrameSamples) : 0;
@@ -134,7 +59,6 @@ sealed class NativeAudioSender : IDisposable
         {
             long elapsed = Environment.TickCount64 - (LastPacketAt ?? openedAt);
             if (elapsed > 3000) throw new IOException("The microphone stopped delivering audio.");
-            if (elapsed > MeterExpiryMs) Level = 0;
             timer.Change(5, Timeout.Infinite);
         }
     }
@@ -144,6 +68,7 @@ sealed class NativeAudioSender : IDisposable
         stopped = true;
         timer.Dispose();
         input.Dispose();
+        meter.Dispose();
         Array.Clear(samples);
     }
 }

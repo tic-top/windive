@@ -51,6 +51,10 @@ sealed class RawInput(RawInput.IDevices devices)
 
     readonly Dictionary<nint, State> touches = [];
     readonly List<ApplicationCore.ControlEvent> events = new(12);
+    static readonly TimeSpan TapClickTime = TimeSpan.FromMilliseconds(500);
+    long? tapped;
+
+    internal bool PrimaryPress { get; private set; }
 
     internal static bool Deliver(Kind kind, bool ownWindow) =>
         !ownWindow || kind is Kind.KeyUp or Kind.ButtonUp or Kind.DeviceRemoved;
@@ -72,10 +76,19 @@ sealed class RawInput(RawInput.IDevices devices)
     public ReadOnlySpan<ApplicationCore.ControlEvent> Classify(ReadOnlySpan<byte> raw, int headerSize, long timestamp)
     {
         events.Clear();
+        PrimaryPress = false;
         if (headerSize < 8 + IntPtr.Size || raw.Length < headerSize) return [];
         uint type = BitConverter.ToUInt32(raw);
         nint device = IntPtr.Size == 8 ? (nint)BitConverter.ToInt64(raw[8..]) : BitConverter.ToInt32(raw[8..]);
-        if (device == 0) return [];
+        if (device == 0)
+        {
+            if (type == Mouse && raw.Length >= headerSize + 6 && (BitConverter.ToUInt16(raw[(headerSize + 4)..]) & 1) != 0 && tapped is { } at)
+            {
+                PrimaryPress = Stopwatch.GetElapsedTime(at, timestamp) <= TapClickTime;
+                tapped = null;
+            }
+            return [];
+        }
         void Emit(Kind kind, uint code = 0) => events.Add(new((ulong)device, 0, kind, code));
         var body = raw[headerSize..];
         switch (type)
@@ -104,6 +117,7 @@ sealed class RawInput(RawInput.IDevices devices)
                         Emit(activity == RealtimeNack.Activity.Click ? Kind.ClickPulse : Kind.Move);
                 break;
         }
+        PrimaryPress = events.Exists(input => input is { Kind: Kind.ButtonDown, Code: 0 });
         return CollectionsMarshal.AsSpan(events);
     }
 
@@ -160,6 +174,7 @@ sealed class RawInput(RawInput.IDevices devices)
         {
             // A tap (one finger: a click, two: a right click), or the end of a multi-finger scroll.
             bool tap = !state.Moved && !state.Pressed && Stopwatch.GetElapsedTime(state.DownAt, timestamp) <= TapTime;
+            if (tap && state.Most == 1) tapped = timestamp;
             if (tap || state.Most > 1 && state.Moved) Count(RealtimeNack.Activity.Click);
         }
         state.Fingers = fingers;

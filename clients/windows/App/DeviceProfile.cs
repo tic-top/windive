@@ -65,18 +65,21 @@ static class DeviceProfile
         return gpus;
     }
 
+    internal static int Refresh(string display)
+    {
+        nint dc = CreateDCW("DISPLAY", display, 0, 0);
+        if (dc == 0) return 0;
+        int refresh = GetDeviceCaps(dc, 116);
+        DeleteDC(dc);
+        return refresh;
+    }
+
     static JsonArray Displays()
     {
         var displays = new JsonArray();
         foreach (var screen in Screen.AllScreens.OrderByDescending(screen => screen.Primary))
         {
-            int refresh = 0;
-            nint dc = CreateDCW("DISPLAY", screen.DeviceName, 0, 0);
-            if (dc != 0)
-            {
-                refresh = GetDeviceCaps(dc, 116);
-                DeleteDC(dc);
-            }
+            int refresh = Refresh(screen.DeviceName);
             displays.Add(new JsonObject
             {
                 ["width"] = screen.Bounds.Width, ["height"] = screen.Bounds.Height,

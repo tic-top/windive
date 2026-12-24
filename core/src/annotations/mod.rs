@@ -3,18 +3,46 @@
 //! (`RealtimeAnnotations.mark` in Swift, `RealtimeAnnotations.Draw` in C#).
 //! The core validates the command and returns a neutral mark in
 //! screen-local points; the hosts build a CGPath or a GDI+ path from it.
-//!
-//! Mapping: a frame pixel `p` becomes `(p + 0.5) · scale` per axis, with
-//! `scale = display bounds / frame pixels` (both hosts' convention). Lengths
-//! scale by the same factor; colours are `[r, g, b, a]` in 0…1 (sRGB).
 
 pub mod api;
+pub mod backing;
 pub mod board;
+pub mod closing;
+pub mod cursor;
+mod cursor_api;
+pub mod direction;
+mod exposure;
+mod flight;
+mod draft;
 mod ink;
+mod layers;
+pub mod marker;
+pub mod motion;
+mod pacing;
+pub mod pen;
+pub mod platter;
+mod selection;
+pub mod stroke;
+pub mod tuning;
+pub mod windows;
+mod writer;
+
+pub use layers::{Plan, Step};
 
 use serde_json::{Map, Value, json};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::commands::value::{integer, number, string};
+
+const DEFAULT_STROKE: f64 = 2.0;
+const PLATTER_TINT: f64 = 0.3;
+const PLAIN_PLATTER: [f64; 4] = [1.0, 1.0, 1.0, 0.8];
+const DARK_PLATTER: [f64; 4] = [0.12, 0.12, 0.12, 0.8];
+
+fn numbers(value: &Value) -> Option<[f64; 4]> {
+    let values: Vec<f64> = value.as_array()?.iter().filter_map(Value::as_f64).collect();
+    values.try_into().ok()
+}
 
 /// Why a drawing command was refused (`unsupported` on both hosts).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +55,7 @@ pub struct Area {
     pub height: i64,
     pub bounds_width: f64,
     pub bounds_height: f64,
+    pub density: f64,
 }
 
 impl Area {
@@ -36,7 +65,7 @@ impl Area {
 
     fn map(&self, (x, y): (f64, f64)) -> (f64, f64) {
         let (sx, sy) = self.scale();
-        ((x + 0.5) * sx, (y + 0.5) * sy)
+        (x * sx, y * sy)
     }
 
     fn valid(&self) -> bool {
@@ -46,8 +75,12 @@ impl Area {
             && self.bounds_height > 0.0
             && self.bounds_width.is_finite()
             && self.bounds_height.is_finite()
+            && (0.25..=8.0).contains(&self.density)
     }
 }
+
+pub const ANTS: crate::ffi_ink_selection::Ants =
+    crate::ffi_ink_selection::Ants { width: 1.0, dash: 4.0, shift: -8.0, seconds: 0.5 };
 
 const PALETTE: [(&str, &str); 11] = [
     ("red", "FF3B30"),
@@ -97,26 +130,87 @@ fn whole(value: Option<&Value>) -> Result<i64, Unsupported> {
 /// separator characters.
 pub fn label_text(value: Option<&Value>) -> Result<&str, Unsupported> {
     let text = string(value).filter(|text| text.len() <= 1024).ok_or(Unsupported)?;
-    if text.trim().is_empty() || text.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{85}')) {
+    if text.trim().is_empty() || text.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{85}'))
+    {
         return Err(Unsupported);
     }
     Ok(text)
 }
 
-/// Point size of a label `text_style` (17 for unknown names).
-pub fn text_size(name: &str) -> f64 {
-    match name.to_lowercase().as_str() {
-        "largetitle" => 34.0,
-        "title1" => 28.0,
-        "title2" => 22.0,
-        "title3" => 20.0,
-        "callout" => 16.0,
-        "subheadline" => 15.0,
-        "footnote" => 13.0,
-        "caption1" => 12.0,
-        "caption2" => 11.0,
-        _ => 17.0,
+pub const NOTE_CHARACTERS: usize = 4096;
+
+pub fn note_text(value: Option<&Value>) -> Result<&str, Unsupported> {
+    let text = string(value).filter(|text| text.graphemes(true).count() <= NOTE_CHARACTERS).ok_or(Unsupported)?;
+    if text.trim().is_empty() || text.chars().any(|c| c.is_control() && c != '\n') {
+        return Err(Unsupported);
     }
+    Ok(text)
+}
+
+const BODY: (f64, &str, &str) = (13.0, "regular", "semibold");
+
+pub fn text_style(name: &str) -> (f64, &'static str, &'static str) {
+    match name.to_lowercase().as_str() {
+        "largetitle" => (26.0, "regular", "bold"),
+        "title1" => (22.0, "regular", "bold"),
+        "title2" => (17.0, "regular", "bold"),
+        "title3" => (15.0, "regular", "semibold"),
+        "headline" => (13.0, "bold", "heavy"),
+        "callout" => (12.0, "regular", "semibold"),
+        "subheadline" => (11.0, "regular", "semibold"),
+        "footnote" => (10.0, "regular", "semibold"),
+        "caption1" => (10.0, "regular", "medium"),
+        "caption2" => (10.0, "medium", "semibold"),
+        _ => BODY,
+    }
+}
+
+const ICON_START: &str = "[[sf:";
+const ICON_END: &str = "]]";
+const GLYPHS: [(&str, &str); 20] = [
+    ("checkmark", "\u{2713}"),
+    ("checkmark.circle", "\u{2714}"),
+    ("checkmark.circle.fill", "\u{2714}"),
+    ("xmark", "\u{2715}"),
+    ("xmark.circle", "\u{2716}"),
+    ("xmark.circle.fill", "\u{2716}"),
+    ("arrow.right", "\u{2192}"),
+    ("arrow.left", "\u{2190}"),
+    ("arrow.up", "\u{2191}"),
+    ("arrow.down", "\u{2193}"),
+    ("star", "\u{2606}"),
+    ("star.fill", "\u{2605}"),
+    ("heart", "\u{2661}"),
+    ("heart.fill", "\u{2665}"),
+    ("exclamationmark.triangle", "\u{26A0}"),
+    ("exclamationmark.triangle.fill", "\u{26A0}"),
+    ("info.circle", "\u{2139}"),
+    ("plus", "+"),
+    ("minus", "\u{2212}"),
+    ("gearshape", "\u{2699}"),
+];
+
+pub fn icons(text: &str) -> (Vec<(usize, usize, &str)>, String) {
+    let (mut found, mut plain, mut from) = (Vec::new(), String::new(), 0);
+    while let Some(start) = text[from..].find(ICON_START).map(|start| start + from) {
+        let name_from = start + ICON_START.len();
+        let name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-');
+        let end = text[name_from..].find(|c| !name(c)).map_or(text.len(), |end| end + name_from);
+        if end == name_from || !text[end..].starts_with(ICON_END) {
+            plain.push_str(&text[from..name_from]);
+            from = name_from;
+            continue;
+        }
+        let (symbol, next) = (&text[name_from..end], end + ICON_END.len());
+        let units = |part: &str| part.encode_utf16().count();
+        found.push((units(&text[..start]), units(&text[start..next]), symbol));
+        plain.push_str(&text[from..start]);
+        let glyph = GLYPHS.iter().find(|(known, _)| *known == symbol);
+        plain.push_str(glyph.map_or(&text[start..next], |(_, glyph)| *glyph));
+        from = next;
+    }
+    plain.push_str(&text[from..]);
+    (found, plain)
 }
 
 /// The neutral mark of a shape or label command, `Ok(None)` for other types.
@@ -231,7 +325,9 @@ pub fn mark(kind: &str, fields: &Map<String, Value>, area: Area) -> Result<Optio
     }
     let style = match present(fields, "style") {
         None => Map::new(),
-        Some(Value::Object(style)) => style.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect(),
+        Some(Value::Object(style)) => {
+            style.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect()
+        }
         Some(_) => return Err(Unsupported),
     };
     if let Some(id) = present(fields, "drawing_id") {
@@ -245,11 +341,35 @@ pub fn mark(kind: &str, fields: &Map<String, Value>, area: Area) -> Result<Optio
         };
         let tint = color(&json!(name)).unwrap_or([0.0, 0.0, 0.0, 1.0]);
         let text = label_text(present(fields, "text"))?;
-        let size = match style.get("text_style") {
-            None => 17.0,
-            Some(value) => text_size(value.as_str().filter(|name| name.len() <= 32).ok_or(Unsupported)?),
+        let (preferred, plain_weight, emphasized) = match style.get("text_style") {
+            None => BODY,
+            Some(value) => text_style(value.as_str().filter(|name| name.len() <= 32).ok_or(Unsupported)?),
         };
-        shape.insert("label".into(), json!({"text": text, "size": size.clamp(10.0, 48.0), "color": tint}));
+        let size = match style.get("size") {
+            None => preferred * area.density,
+            value => (real(value)? * sx.min(sy)).max(1.0),
+        };
+        if style.contains_key("size") && real(style.get("size"))? <= 0.0 {
+            return Err(Unsupported);
+        }
+        let weight = if style.get("emphasized") == Some(&Value::Bool(true)) { emphasized } else { plain_weight };
+        let mut label = Map::new();
+        label.insert("text".into(), json!(text));
+        label.insert("size".into(), json!(size));
+        label.insert("weight".into(), json!(weight));
+        label.insert("color".into(), json!(tint));
+        if let Some(font) = style.get("font") {
+            let quoted = |c: char| c.is_control() || matches!(c, '"' | ':');
+            let font = font.as_str().filter(|font| (1..=128).contains(&font.len()) && !font.contains(quoted));
+            label.insert("font".into(), json!(font.ok_or(Unsupported)?));
+        }
+        let (icons, plain) = icons(text);
+        if !icons.is_empty() {
+            let icons: Vec<Value> = icons.iter().map(|(start, length, name)| json!([start, length, name])).collect();
+            label.insert("icons".into(), json!(icons));
+            label.insert("plain".into(), json!(plain));
+        }
+        shape.insert("label".into(), Value::Object(label));
         shape.insert("stroke".into(), Value::Null);
         shape.insert("fill".into(), Value::Null);
         shape.insert("width".into(), json!(0.0));
@@ -257,8 +377,8 @@ pub fn mark(kind: &str, fields: &Map<String, Value>, area: Area) -> Result<Optio
     }
     let base = color(style.get("color").unwrap_or(&json!("red")))?;
     let width = match style.get("width") {
-        None => 3.0,
-        value => real(value)?,
+        None => DEFAULT_STROKE * area.density,
+        value => real(value)? * sx.min(sy),
     };
     if width <= 0.0 {
         return Err(Unsupported);
@@ -272,9 +392,21 @@ pub fn mark(kind: &str, fields: &Map<String, Value>, area: Area) -> Result<Optio
         Some(value) => Some(color(value)?),
         None => filled.then_some(base),
     };
-    let fill = fill.filter(|_| closed).map(|[r, g, b, a]| [r, g, b, a.min(0.3)]);
+    let mut fill = fill.filter(|_| closed);
+    if kind == "computer.platter" {
+        let tint = ["fill", "color"].iter().find_map(|key| style.get(*key)).map(color).transpose()?;
+        shape.insert("tint".into(), json!(tint));
+        fill = Some(tint.map_or(PLAIN_PLATTER, |[r, g, b, a]| [r, g, b, a.min(PLATTER_TINT)]));
+    }
+    if stroke.is_some()
+        && matches!(kind, "computer.box" | "computer.fill" | "computer.rect" | "computer.circle")
+        && let Some([x, y, wide, high]) = shape.get("rect").and_then(numbers)
+    {
+        let inset = (width / 2.0).min(wide.min(high) / 2.0);
+        shape.insert("rect".into(), json!([x + inset, y + inset, wide - 2.0 * inset, high - 2.0 * inset]));
+    }
     shape.insert("stroke".into(), json!(stroke));
     shape.insert("fill".into(), json!(fill));
-    shape.insert("width".into(), json!((width * sx.min(sy)).clamp(1.0, 12.0)));
+    shape.insert("width".into(), json!(width));
     Ok(Some(Value::Object(shape)))
 }

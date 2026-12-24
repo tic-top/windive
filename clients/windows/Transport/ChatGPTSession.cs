@@ -1,17 +1,13 @@
-using System.Diagnostics;
-using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
-/// The ChatGPT session the official endpoint is called with: what the Codex
-/// login helper on this machine reports (`codex app-server`, `getAuthStatus`).
-/// The token stays in this process and goes to the official endpoint only.
-/// clients/macos/Transport/ChatGPTSession.swift is the same wrapper in Swift; the
-/// account ID comes from the shared core (`login` op).
 sealed class ChatGPTSession
 {
     public string Bearer { get; }
     public string? AccountID { get; }
+
+    static volatile bool wasRefused;
+
+    internal static void Refused() => wasRefused = true;
 
     ChatGPTSession(string bearer, string? accountID)
     {
@@ -19,62 +15,44 @@ sealed class ChatGPTSession
         AccountID = accountID;
     }
 
-    /// Never reads a credential file: the helper is the only source, as on macOS.
-    public static async Task<ChatGPTSession> Read(CancellationToken token = default)
+    public static Task<ChatGPTSession> Read(CancellationToken token = default) => Read(null, TimeProvider.System, token);
+
+    internal static async Task<ChatGPTSession> Read(string? executable, TimeProvider time, CancellationToken token)
     {
-        var helper = await Task.Run(CodexCLIExecutableLocator.Locate, token).ConfigureAwait(false);
-        token.ThrowIfCancellationRequested();
-        using var process = new Process { StartInfo = new ProcessStartInfo(helper.Executable)
-        {
-            Arguments = "app-server --listen stdio://",
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = new UTF8Encoding(false)
-        } };
-        process.Start();
-        // Drained and dropped, so the helper never blocks writing to it.
-        process.BeginErrorReadLine();
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        bool refreshing = wasRefused;
         try
         {
-            async Task Send(string message)
+            using var helper = await CodexHelper.Start(executable, time, token).ConfigureAwait(false);
+            string phase = refreshing ? "refresh" : "read";
+            string? known = null;
+            while (true)
             {
-                await process.StandardInput.WriteLineAsync(message);
-                await process.StandardInput.FlushAsync();
-            }
-            process.StandardInput.NewLine = "\n";
-            await Send("""{"id":1,"method":"initialize","params":{"clientInfo":{"name":"OpenSkydive","version":"0.2.0"},"capabilities":{"experimentalApi":true}}}""");
-            while (await process.StandardOutput.ReadLineAsync(timeout.Token) is { } line)
-            {
-                JsonObject? reply;
-                try { reply = JsonNode.Parse(line) as JsonObject; }
-                catch (JsonException) { continue; }
-                if (reply == null || reply["id"] is not JsonValue id || !id.TryGetValue<int>(out var number)) continue;
-                if (number == 1)
+                var reply = await helper.Request("getAuthStatus",
+                    new JsonObject { ["includeToken"] = true, ["refreshToken"] = phase == "refresh" }, token).ConfigureAwait(false);
+                var step = SettingsCore.ReadCredentials(phase, reply["result"], known, time.GetUtcNow());
+                switch (step.Next)
                 {
-                    await Send("""{"method":"initialized"}""");
-                    await Send("""{"id":2,"method":"getAuthStatus","params":{"includeToken":true,"refreshToken":false}}""");
-                }
-                else if (number == 2)
-                {
-                    if (reply["result"] is not JsonObject result) break;
-                    var bearer = result["authToken"]?.GetValue<string>();
-                    var account = RealtimeSessionInfo.Login(result["authMethod"]?.GetValue<string>(), bearer);
-                    if (bearer == null) break;
-                    return new ChatGPTSession(bearer, account);
+                    case "use":
+                        if (refreshing) wasRefused = false;
+                        return new ChatGPTSession(step.Token!, step.Account);
+                    case "refresh":
+                        (phase, known) = ("refresh", step.Account);
+                        break;
+                    case "restart":
+                        phase = "reread";
+                        await helper.Restart(token).ConfigureAwait(false);
+                        break;
+                    default: throw new InvalidDataException($"Unknown credential step {step.Next}");
                 }
             }
-            throw new InvalidOperationException(UICore.Text("notice.noLoginSession"));
         }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        catch (SettingsCore.Failure error)
         {
-            throw new InvalidOperationException(UICore.Text("notice.noLoginSession"));
+            throw new LoginFailure(error.Code == "invalidResponse" ? LoginFailure.Credentials : LoginFailure.Authorization, error.Message, error);
         }
-        finally
+        catch (Exception error) when (error is not LoginFailure and not OperationCanceledException)
         {
-            try { if (!process.HasExited) process.Kill(true); }
-            catch (InvalidOperationException) { }
+            throw new LoginFailure(LoginFailure.Authorization, error.Message, error);
         }
     }
 }

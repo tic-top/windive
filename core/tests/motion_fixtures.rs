@@ -264,7 +264,7 @@ fn generate() -> Value {
 
     json!({
         "name": "motion",
-        "source": "generated from src/motion.rs (cargo test --test motion_fixtures -- --ignored regenerate)",
+        "source": "Client behavior specification",
         "presets": presets, "durations": durations, "ease": ease, "plans": plans_out,
     })
 }

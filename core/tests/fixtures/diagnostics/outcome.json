@@ -68,7 +68,7 @@
    "handle": "signedOut",
    "request": {
     "op": "outcome",
-    "message": "请先在 Codex 或 ChatGPT 桌面版中登录 ChatGPT 账号。"
+    "message": "Sign in to ChatGPT to continue"
    },
    "response": {
     "ok": {

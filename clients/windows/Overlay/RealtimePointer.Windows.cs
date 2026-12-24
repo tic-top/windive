@@ -10,11 +10,12 @@ sealed partial class RealtimePointer
 
     /// `showModel`: the model's arrow stays in the shared video, as the macOS filter keeps the model
     /// pointer panel unless the cursor is composited. The user's arrow is always excluded.
-    public RealtimePointer(Rectangle bounds, Rectangle virtualDesktop, Desktop.HeldInput held, bool showModel = true)
-        : this(new PointerDisplay(bounds, virtualDesktop), held, showModel) { }
+    public RealtimePointer(Rectangle bounds, Rectangle virtualDesktop, Desktop.HeldInput held, bool showModel = true,
+        CursorTreatment treatment = CursorTreatment.Skydive)
+        : this(new PointerDisplay(bounds, virtualDesktop), held, showModel, treatment) { }
 
-    RealtimePointer(PointerDisplay display, Desktop.HeldInput held, bool showModel)
-        : this(display, new WindowsHost(display, held, showModel)) { }
+    RealtimePointer(PointerDisplay display, Desktop.HeldInput held, bool showModel, CursorTreatment treatment)
+        : this(display, new WindowsHost(display, held, showModel, treatment), treatment) { }
 
     [StructLayout(LayoutKind.Sequential)]
     struct ThreadWindows
@@ -49,6 +50,7 @@ sealed partial class RealtimePointer
         shared.Contains(point) && clip.Contains(point) && original != 0 && (capture == 0 || capture == original);
 
     internal static (uint Modifiers, uint Key)? ReservedOpen { get; set; }
+    internal static (uint Modifiers, uint Key)? ReservedStop { get; set; }
 
     internal static void CheckShortcut(JsonElement action, Desktop.HeldInput held)
     {
@@ -59,7 +61,9 @@ sealed partial class RealtimePointer
             var keys = chord.EnumerateArray().Select(item => Desktop.Key(item.GetString())).ToArray();
             bool Down(ushort key) => keys.Contains(key) || held.HasKey(key);
             uint modifiers = (Down(17) ? 2u : 0) | (Down(18) ? 1u : 0) | (Down(16) ? 4u : 0) | (Down(91) ? 8u : 0);
-            if (modifiers == 6 && Down(190) || ReservedOpen is { } open && modifiers == open.Modifiers && Down((ushort)open.Key))
+            bool Presses((uint Modifiers, uint Key)? reserved) =>
+                reserved is { } shortcut && modifiers == shortcut.Modifiers && Down((ushort)shortcut.Key);
+            if (Presses(ReservedStop) || Presses(ReservedOpen))
                 throw new InvalidDataException("Shortcut reserved for user control");
         }
     }
@@ -73,17 +77,29 @@ sealed partial class RealtimePointer
         return info;
     }
 
+    internal static nint FocusedWindow()
+    {
+        var info = new ThreadWindows { Size = (uint)Marshal.SizeOf<ThreadWindows>() };
+        return GetGUIThreadInfo(0, ref info) ? info.Focus : 0;
+    }
+
     static Rectangle CursorBounds()
     {
         if (!GetClipCursor(out var rect)) throw new InvalidDataException("Cannot confirm pointer limits");
         return Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
     }
 
-    sealed class WindowsHost(PointerDisplay display, Desktop.HeldInput held, bool showModel) : IHost
+    internal sealed class WindowsHost(PointerDisplay display, Desktop.HeldInput held, bool showModel,
+        CursorTreatment treatment = CursorTreatment.Skydive) : IHost
     {
         readonly int thread = Environment.CurrentManagedThreadId;
-        Arrow? modelPanel, userPanel;
+        ModelCursorView? model;
+        Arrow? userPanel;
+        Point modelPoint;
+        double modelDegrees;
         nint dragOrigin;
+        readonly CursorRest rest = new();
+        static ModelCursorView? docking;
 
         void CheckThread()
         {
@@ -124,7 +140,7 @@ sealed partial class RealtimePointer
         public ApplicationCore.ControlKind? PhysicalInput()
         {
             CheckThread();
-            if (Desktop.Stopped) return ApplicationCore.ControlKind.KeyboardPulse;
+            if (Desktop.Stopped && !held.HasKey(27)) return ApplicationCore.ControlKind.KeyboardPulse;
             return !Dragging && Desktop.MousePressed ? ApplicationCore.ControlKind.ClickPulse : null;
         }
 
@@ -143,7 +159,17 @@ sealed partial class RealtimePointer
             Desktop.MovePointer(display, expected, target, handover);
         }
 
-        public void Perform(JsonElement action)
+        public Task<KeyboardProtection.Focus> KeyboardFocus(CancellationToken token)
+        {
+            CheckThread();
+            return KeyboardProtection.ReadFocus(token);
+        }
+
+        public nint ForegroundWindow => Root(GetForegroundWindow());
+
+        public bool StartOpensSearch(nint from, nint to) => KeyboardProtection.StartOpensSearch(from, to);
+
+        public Stroke.Play[] Perform(JsonElement action)
         {
             CheckThread();
             string? kind = action.GetProperty("type").GetString();
@@ -164,51 +190,107 @@ sealed partial class RealtimePointer
                     throw new OperationCanceledException("Pointer target changed");
                 if (kind == "drag") dragOrigin = hovered;
             }
-            if (!held.TryApply(action)) Desktop.PerformAtPointer(action, display);
+            switch (kind)
+            {
+                case "click" or "double_click" or "keypress" or "type":
+                    return [.. held.Strokes(action).Select(stroke => stroke with
+                    {
+                        Press = [.. stroke.Press.Select(press => (Action)(() => { press(); ShowModel(); }))]
+                    })];
+                case "hold" or "drag":
+                    held.Apply(action);
+                    ShowModel();
+                    break;
+                default: Desktop.PerformAtPointer(action, display); break;
+            }
+            return [];
         }
 
-        public void Release()
+        public void Lift()
         {
             CheckThread();
-            held.Dispose();
-            dragOrigin = 0;
+            held.Lift();
+            ShowModel();
         }
 
-        public void Present(Point? model, Point? user, double degrees)
+        public void Release(bool keys)
+        {
+            CheckThread();
+            if (keys) held.Dispose();
+            else held.ReleaseMouse();
+            dragOrigin = 0;
+            ShowModel();
+        }
+
+        void OpenModel()
+        {
+            model ??= treatment == CursorTreatment.Skydive
+                ? new SkydiveCursorView(display, excluded: !showModel, 1 / PointsPerPixel, CursorHarbor.Shared)
+                : new PlainCursorView(display, excluded: !showModel, 1 / PointsPerPixel, treatment);
+            docking?.Dispose();
+            docking = null;
+            ShowModel();
+        }
+
+        void ShowModel()
+        {
+            if (model == null) return;
+            model.Place(modelPoint, held.Dragging, modelDegrees);
+            if (treatment == CursorTreatment.Skydive) rest.Acted(PointsPerPixel, () => modelPoint, () => !held.Dragging && !NativeVideo.AgentPointer, Dock);
+        }
+
+        void Dock()
+        {
+            if (model is not { } arriving || !arriving.DockToComposer(arriving.Dispose)) return;
+            model = null;
+            docking = arriving;
+        }
+
+        public void Travel(Point from, Point target, double seconds)
+        {
+            CheckThread();
+            if (treatment == CursorTreatment.System) return;
+            if (model == null)
+            {
+                modelPoint = from;
+                OpenModel();
+            }
+            model!.Travel(from, target, seconds);
+        }
+
+        public void Present(Point? target, Point? user, double degrees)
         {
             CheckThread();
             // The agent drives the system pointer while the user's position is kept (`user`).
-            NativeVideo.AgentPointer = model is not null && user is not null;
-            if (model is null)
+            NativeVideo.AgentPointer = target is not null && user is not null;
+            if (target is null || treatment == CursorTreatment.System && degrees == 0)
             {
-                modelPanel?.Dispose();
+                rest.Stop();
+                Dock();
+                model?.Dispose();
                 userPanel?.Dispose();
-                modelPanel = userPanel = null;
+                model = null;
+                userPanel = null;
                 return;
             }
-            if (user.HasValue && user != model)
-                (userPanel ??= new Arrow(true, excluded: true)).Place(user.Value, 0);
+            if (user.HasValue && user != target) (userPanel ??= new Arrow()).Place(user.Value);
             else userPanel?.Hide();
-            (modelPanel ??= new Arrow(false, excluded: !showModel)).Place(model.Value, degrees);
+            (modelPoint, modelDegrees) = (target.Value, degrees);
+            OpenModel();
         }
     }
 
-    sealed class Arrow : Form
+    sealed class Arrow : TopmostForm
     {
         const int Radius = 36;
         const int Layered = 0x80000, Transparent = 0x20, ToolWindow = 0x80, NoActivate = 0x08000000;
-        readonly bool user, excluded;
-        double degrees;
         nint excludedHandle;
 
-        public Arrow(bool user, bool excluded)
+        public Arrow()
         {
-            this.user = user;
-            this.excluded = excluded;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
-            TopMost = true;
             AutoScaleMode = AutoScaleMode.None;
             ClientSize = new Size(Radius * 2, Radius * 2);
             BackColor = TransparencyKey = Color.Magenta;
@@ -237,11 +319,10 @@ sealed partial class RealtimePointer
             base.WndProc(ref message);
         }
 
-        public void Place(Point point, double angle)
+        public void Place(Point point)
         {
-            degrees = angle;
             Location = new Point(point.X - Radius, point.Y - Radius);
-            if (excluded && Handle != excludedHandle)
+            if (Handle != excludedHandle)
             {
                 if (!WindowCapturePolicy.Exclude(this))
                     throw new IOException("Cannot exclude pointer overlay from capture");
@@ -255,12 +336,11 @@ sealed partial class RealtimePointer
         {
             var graphics = args.Graphics;
             graphics.TranslateTransform(Radius, Radius);
-            graphics.RotateTransform((float)degrees);
             Point[] arrow = [new(0, 0), new(1, 23), new(6, 17), new(11, 28),
                              new(16, 25), new(11, 15), new(20, 15)];
             using var outline = new Pen(Color.Black, 5) { LineJoin = LineJoin.Round };
             using var edge = new Pen(Color.White, 3) { LineJoin = LineJoin.Round };
-            using var fill = new SolidBrush(user ? Color.Black : Color.FromArgb(72, 66, 245));
+            using var fill = new SolidBrush(Color.Black);
             graphics.DrawPolygon(outline, arrow);
             graphics.DrawPolygon(edge, arrow);
             graphics.FillPolygon(fill, arrow);

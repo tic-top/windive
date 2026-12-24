@@ -9,7 +9,9 @@
 //! reproduces every response.
 
 use std::collections::HashMap;
+use std::io::Read;
 
+use flate2::read::GzDecoder;
 use serde_json::{json, Map, Value};
 
 use super::api;
@@ -360,6 +362,14 @@ impl Runner {
                 }
                 Ok(())
             }
+            "show_stored" | "leave_store" => {
+                let request = if op == "show_stored" {
+                    json!({"op": "showStored", "tasks": step["tasks"]})
+                } else {
+                    json!({"op": "leaveStore", "event": step["event"], "forget": step["forget"]})
+                };
+                self.call(Some(&Self::on(step)?), request, Self::now(step)).map(|_| ())
+            }
             "close" | "clear_selected_text" | "invalidate" => {
                 let name = match op {
                     "close" => "close",
@@ -376,21 +386,6 @@ impl Runner {
                     return Err(format!("attachment {}: unexpected bytes", step["id"]));
                 }
                 Ok(())
-            }
-            "ledger" => {
-                let mut request = self.expand(&step["request"])?;
-                if let Some(from) = step["from"].as_str() {
-                    request["snapshot"] = self.snapshots.get(from).cloned().ok_or("unknown ledger snapshot")?;
-                }
-                let response = self.call(None, request, DEFAULT_NOW)?;
-                let mut result = response["ok"].as_object().cloned().ok_or("no ledger result")?;
-                let snapshot = result.remove("snapshot");
-                if let Some(name) = step["as"].as_str() {
-                    self.snapshots.insert(name.to_owned(), snapshot.ok_or("no ledger snapshot")?);
-                } else if snapshot.is_some() {
-                    return Err("unexpected ledger snapshot".into());
-                }
-                self.expect_value(step, &json!({"ok":result}), "ledger")
             }
             "check" => self.check(step),
             _ => Err(format!("unknown op {op}")),
@@ -461,7 +456,25 @@ impl Runner {
                 return Err(format!("replies: expected {expected}, found {}", short(&replies)));
             }
         }
-        let list = replies.as_array().ok_or("replies")?.clone();
+        let mut list = replies.as_array().ok_or("replies")?.clone();
+        if step.get("stream").is_some() {
+            let mut during = step.get("during");
+            loop {
+                let slice = self.call(Some(&on), json!({"op": "stream"}), now)?["ok"].clone();
+                list.extend(slice["replies"].as_array().ok_or("stream replies")?.iter().cloned());
+                if slice["more"] != true {
+                    break;
+                }
+                if let Some(event) = during.take() {
+                    let event = self.expand(event)?;
+                    let response = self.call(Some(&on), json!({"op": "receive", "event": event}), now)?;
+                    Self::outcome(&json!({}), &response)?;
+                }
+            }
+            if during.is_some() {
+                return Err("the stream ended before the event".into());
+            }
+        }
         if let Some(expected) = step.get("reply_count").and_then(Value::as_u64)
             && list.len() as u64 != expected
         {
@@ -483,6 +496,9 @@ impl Runner {
         }
         if let Some(pages) = step.get("pages") {
             self.check_pages(pages, &list)?;
+        }
+        if let Some(stream) = step.get("stream") {
+            self.check_stream(stream, &list)?;
         }
         if let Some(issue) = step.get("issue") {
             Self::check_issue(&response, issue)?;
@@ -508,8 +524,43 @@ impl Runner {
             }
             body.extend_from_slice(&data);
         }
-        let items: Vec<Value> = serde_json::from_slice(&body).map_err(|_| "page is not a JSON array")?;
-        let expected = self.expand(&spec["items"])?;
+        self.check_items(spec, &spec["items"], &body)
+    }
+
+    fn check_stream(&self, spec: &Value, replies: &[Value]) -> Step {
+        let mut pages: Vec<Vec<u8>> = Vec::new();
+        let mut next = 0;
+        for reply in replies {
+            let message = reply["binary"].as_str().and_then(base64_decode).ok_or("bad base64")?;
+            let (header, chunk) = message.split_at_checked(24).ok_or("short stream header")?;
+            let long = |at: usize| u64::from_be_bytes(std::array::from_fn(|byte| header[at + byte]));
+            let short = |at: usize| u32::from_be_bytes(std::array::from_fn(|byte| header[at + byte]));
+            if next == 0 {
+                pages.push(Vec::new());
+            }
+            let found = (long(0), long(8), short(16));
+            let revision = spec["origin_revision"].as_u64().ok_or("origin_revision")?;
+            if found != (revision, pages.len() as u64 - 1, next) || chunk.is_empty() || chunk.len() > CHUNK_BYTES {
+                return Err(format!("bad stream header {found:?}"));
+            }
+            pages.last_mut().ok_or("no page")?.extend_from_slice(chunk);
+            next = if next + 1 == short(20) { 0 } else { next + 1 };
+        }
+        let expected = spec["pages"].as_array().ok_or("pages")?;
+        if next != 0 || pages.len() != expected.len() {
+            return Err(format!("stream has {} pages, expected {}", pages.len(), expected.len()));
+        }
+        for (items, page) in expected.iter().zip(pages) {
+            let mut body = Vec::new();
+            GzDecoder::new(page.as_slice()).read_to_end(&mut body).map_err(|_| "page is not gzip")?;
+            self.check_items(spec, items, &body)?;
+        }
+        Ok(())
+    }
+
+    fn check_items(&self, spec: &Value, expected: &Value, body: &[u8]) -> Step {
+        let items: Vec<Value> = serde_json::from_slice(body).map_err(|_| "page is not a JSON array")?;
+        let expected = self.expand(expected)?;
         let expected = expected.as_array().ok_or("items")?;
         if items.len() != expected.len() {
             return Err(format!("page has {} items, expected {}", items.len(), expected.len()));

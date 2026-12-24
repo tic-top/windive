@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::Failure;
 use super::json::{self as j, Object};
+use super::transfer::{array, page_ranges};
 
 /// Total bytes of history a checkpoint may carry.
 pub const ARCHIVE_BYTES: usize = 8 * 1024 * 1024;
@@ -162,34 +163,15 @@ pub fn make_pages(records: &[UserText], number: i64) -> Result<Vec<Vec<u8>>, Fai
         }
         encoded.push(record.encode());
     }
-    pack_pages(encoded.iter().map(Vec::as_slice))
+    pack_pages(&encoded.iter().map(Vec::as_slice).collect::<Vec<_>>())
 }
 
-/// Packs encoded records into JSON-array pages of at most [`PAGE_BYTES`],
-/// [`ARCHIVE_BYTES`] in total.
-pub(crate) fn pack_pages<'a>(records: impl IntoIterator<Item = &'a [u8]>) -> Result<Vec<Vec<u8>>, Failure> {
-    let mut pages = Vec::new();
-    let mut page = vec![b'['];
-    let mut remaining = ARCHIVE_BYTES;
-    for bytes in records {
-        if bytes.len() > PAGE_BYTES - 2 || bytes.len() + 2 > remaining {
-            return Err(Failure::InvalidArchive);
-        }
-        remaining -= bytes.len() + 2;
-        if page.len() + bytes.len() + 2 > PAGE_BYTES {
-            page.push(b']');
-            pages.push(std::mem::replace(&mut page, vec![b'[']));
-        }
-        if page.len() > 1 {
-            page.push(b',');
-        }
-        page.extend_from_slice(bytes);
+pub(crate) fn pack_pages(records: &[&[u8]]) -> Result<Vec<Vec<u8>>, Failure> {
+    let sizes: Vec<usize> = records.iter().map(|record| record.len()).collect();
+    if sizes.iter().any(|size| size + 2 > PAGE_BYTES) || sizes.iter().map(|size| size + 2).sum::<usize>() > ARCHIVE_BYTES {
+        return Err(Failure::InvalidArchive);
     }
-    if page.len() > 1 {
-        page.push(b']');
-        pages.push(page);
-    }
-    Ok(pages)
+    Ok(page_ranges(&sizes).into_iter().map(|range| array(records[range].iter().copied())).collect())
 }
 
 #[cfg(test)]

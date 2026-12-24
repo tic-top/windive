@@ -1,0 +1,25 @@
+{
+ "name": "scale",
+ "source": "Client behavior specification",
+ "steps": [
+  {"request": {"op": "videoSize", "points": [1512, 982], "native": [3024, 1964], "scale": "edge:1024"}, "expect": {"ok": [1024, 664]}},
+  {"request": {"op": "videoSize", "points": [1512, 982], "native": [3024, 1964], "scale": "edge:1000"}, "expect": {"ok": [1024, 664]}},
+  {"request": {"op": "videoSize", "points": [1512, 982], "native": [3024, 1964], "scale": "division:1"}, "expect": {"ok": [1024, 664]}},
+  {"request": {"op": "videoSize", "points": [1512, 982], "native": [3024, 1964], "scale": "division:2"}, "expect": {"ok": [1512, 982]}},
+  {"request": {"op": "videoSize", "points": [1512, 982], "native": [3024, 1964], "scale": "division:4"}, "expect": {"ok": [756, 490]}},
+  {"request": {"op": "videoSize", "points": [1512, 982], "native": [3024, 1964], "scale": "division:8"}, "expect": {"ok": [378, 244]}},
+  {"request": {"op": "videoSize", "points": [1512, 982], "native": [3024, 1964], "scale": "edge:256"}, "expect": {"ok": [256, 166]}},
+  {"request": {"op": "videoSize", "points": [1512, 982], "native": [3024, 1964], "scale": "edge:512"}, "expect": {"ok": [512, 332]}},
+  {"request": {"op": "videoSize", "points": [1512, 982], "native": [3024, 1964], "scale": "edge:2048"}, "expect": {"ok": [2048, 1330]}},
+  {"request": {"op": "videoSize", "points": [1512, 982], "native": [3024, 1964], "scale": "video:1080"}, "expect": {"ok": [1662, 1080]}},
+  {"request": {"op": "videoSize", "points": [1512, 982], "native": [3024, 1964], "scale": "video:720"}, "expect": {"ok": [1108, 720]}},
+  {"request": {"op": "videoSize", "points": [1512, 982], "native": [3024, 1964], "scale": "video:480"}, "expect": {"ok": [738, 480]}},
+  {"request": {"op": "videoSize", "points": [1512, 982], "native": [3024, 1964], "scale": "edge:4096"}, "expect": {"ok": [1024, 664]}},
+  {"request": {"op": "videoSize", "points": [1920, 1080], "native": [1920, 1080], "scale": "division:1"}, "expect": {"ok": [1920, 1080]}},
+  {"request": {"op": "videoSize", "points": [1080, 1920], "native": [1080, 1920], "scale": "video:720"}, "expect": {"ok": [720, 1280]}},
+  {"request": {"op": "videoSize", "points": [1920, 1080], "native": [1920, 1080], "scale": "division:2", "strip": 112}, "expect": {"ok": [880, 496]}},
+  {"request": {"op": "videoSize", "points": [1920, 1080], "native": [1920, 1080], "scale": "edge:256", "strip": 112}, "expect": {"ok": [256, 144]}},
+  {"request": {"op": "videoSize", "points": [1920, 1080], "native": [1920, 1080], "scale": "edge:2048"}, "expect": {"ok": [1024, 576]}},
+  {"request": {"op": "videoSize", "points": [1920, 1080], "native": [1920, 1080], "scale": "edge:8192"}, "expect": {"ok": [1024, 576]}}
+ ]
+}

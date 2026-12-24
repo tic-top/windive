@@ -1,0 +1,15 @@
+[
+  {"request": {"version": 1, "now": 0, "event": {"type": "defaultChanged", "device": "usb"}}, "response": {"version": 1, "revision": 0, "phase": "off", "wakeAt": null, "action": null}},
+  {"request": {"version": 1, "now": 0, "event": {"type": "enable", "device": "built-in"}}, "response": {"version": 1, "revision": 1, "phase": "starting", "wakeAt": null, "action": {"type": "start", "revision": 1, "device": "built-in"}}},
+  {"request": {"version": 1, "now": 5, "event": {"type": "started", "revision": 1}}, "response": {"version": 1, "revision": 1, "phase": "running", "wakeAt": null, "action": null}},
+  {"request": {"version": 1, "now": 6, "event": {"type": "enable", "device": "built-in"}}, "response": {"version": 1, "revision": 1, "phase": "running", "wakeAt": null, "action": null}},
+  {"request": {"version": 1, "now": 10, "event": {"type": "defaultChanged", "device": "built-in"}}, "response": {"version": 1, "revision": 1, "phase": "running", "wakeAt": null, "action": null}},
+  {"request": {"version": 1, "now": 20, "event": {"type": "defaultChanged", "device": "usb"}}, "response": {"version": 1, "revision": 2, "phase": "starting", "wakeAt": null, "action": {"type": "start", "revision": 2, "device": "usb"}}},
+  {"request": {"version": 1, "now": 21, "event": {"type": "defaultChanged", "device": "airpods"}}, "response": {"version": 1, "revision": 3, "phase": "starting", "wakeAt": null, "action": {"type": "start", "revision": 3, "device": "airpods"}}},
+  {"request": {"version": 1, "now": 22, "event": {"type": "started", "revision": 2}}, "response": {"version": 1, "revision": 3, "phase": "starting", "wakeAt": null, "action": null}},
+  {"request": {"version": 1, "now": 23, "event": {"type": "startFailed", "revision": 2}}, "response": {"version": 1, "revision": 3, "phase": "starting", "wakeAt": null, "action": null}},
+  {"request": {"version": 1, "now": 24, "event": {"type": "started", "revision": 3}}, "response": {"version": 1, "revision": 3, "phase": "running", "wakeAt": null, "action": null}},
+  {"request": {"version": 1, "now": 30, "event": {"type": "disable"}}, "response": {"version": 1, "revision": 4, "phase": "off", "wakeAt": null, "action": {"type": "stop"}}},
+  {"request": {"version": 1, "now": 31, "event": {"type": "disable"}}, "response": {"version": 1, "revision": 4, "phase": "off", "wakeAt": null, "action": null}},
+  {"request": {"version": 1, "now": 32, "event": {"type": "stopped", "revision": 3, "device": "usb", "userStopped": false}}, "response": {"version": 1, "revision": 4, "phase": "off", "wakeAt": null, "action": null}}
+]

@@ -7,6 +7,8 @@
   </PropertyGroup>
   <Import Project="../WindowsInput.targets" />
   <ItemGroup>
+    <Compile Include="../../clients/windows/Core/CursorMotion.cs" Link="CursorMotion.cs" />
+    <Compile Include="../../clients/windows/Overlay/OverlayBufferSize.cs" Link="OverlayBufferSize.cs" />
     <Compile Include="../../clients/windows/Session/RealtimeTrace.cs" Link="RealtimeTrace.cs" />
   </ItemGroup>
   <Import Project="../SessionCore.targets" />

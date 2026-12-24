@@ -107,6 +107,25 @@ pub fn layout(
     Ok((layout, tiles))
 }
 
+pub const MISSING: f64 = 0.45;
+
+pub fn outline(tile: Rect) -> f64 {
+    let width = (min(tile.width, tile.height) * 0.125).floor();
+    if !(width < 3.0) {
+        3.0
+    } else if width > 0.0 {
+        width
+    } else {
+        0.0
+    }
+}
+
+pub fn fit(tile: Rect, width: f64, height: f64) -> Rect {
+    let scale = min(tile.width / width, tile.height / height);
+    let (width, height) = (width * scale, height * scale);
+    Rect::new(tile.x + tile.width / 2.0 - width * 0.5, tile.y + tile.height / 2.0 - height * 0.5, width, height)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     Desktop,

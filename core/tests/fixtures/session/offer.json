@@ -383,6 +383,95 @@
     "platform": "macos",
     "sdp": "v=0",
     "resume": {
+     "history": {
+      "number": 1
+     },
+     "state_snapshot": {
+      "revision": 4
+     }
+    }
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "history": {
+       "number": 1
+      },
+      "state_snapshot": {
+       "revision": 4
+      }
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "resume": {
      "computer": {
       "inspect": false
      }
@@ -456,11 +545,18 @@
     "platform": "linux",
     "sdp": "v=0"
    },
-   "response": {"error": "linuxRequiresMinimal"}
+   "response": {
+    "error": "linuxRequiresMinimal"
+   }
   },
   {
    "handle": null,
-   "request": {"op": "offer", "platform": "linux", "minimal": true, "sdp": "v=0"},
+   "request": {
+    "op": "offer",
+    "platform": "linux",
+    "minimal": true,
+    "sdp": "v=0"
+   },
    "response": {
     "ok": {
      "session": {
@@ -469,17 +565,32 @@
        "platform": "linux",
        "reasoning_effort": "medium",
        "command_extensions": [],
-       "keyboard": {"keys": [], "symbolic_hotkeys": []},
-       "timing": {"sleep_mode": "relative", "client_monotonic": true, "client_action_freshness": true}
+       "keyboard": {
+        "keys": [],
+        "symbolic_hotkeys": []
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       }
       }
      },
-     "transport": {"type": "webrtc", "dcid": 0, "sdp": "v=0"}
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
     }
    }
   },
   {
    "handle": null,
-   "request": {"op": "offer", "platform": "unknown", "sdp": "v=0"},
+   "request": {
+    "op": "offer",
+    "platform": "unknown",
+    "sdp": "v=0"
+   },
    "response": {
     "error": "badRequest",
     "message": "platform must be macos, windows or linux"
@@ -491,11 +602,477 @@
     "op": "offer",
     "platform": "macos",
     "sdp": "v=0",
-    "reasoning": "max"
+    "reasoning": "ultra"
    },
    "response": {
     "error": "badRequest",
-    "message": "reasoning must be low, medium or high"
+    "message": "reasoning must be low, medium, high, xhigh or max"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "resume": {
+     "history": {
+      "number": 1
+     },
+     "state_snapshot": {
+      "revision": 4
+     },
+     "input": [
+      {
+       "type": "message",
+       "role": "user",
+       "content": [
+        {
+         "type": "input_text",
+         "text": "go"
+        }
+       ],
+       "submission_id": "s1"
+      }
+     ]
+    }
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "history": {
+       "number": 1
+      },
+      "state_snapshot": {
+       "revision": 4
+      },
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "go"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "resume": {
+     "history": {
+      "number": 1
+     },
+     "state_snapshot": {
+      "revision": 4
+     },
+     "input": []
+    }
+   },
+   "response": {
+    "error": "invalidCheckpoint"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "resume": {
+     "history": {
+      "number": 1
+     },
+     "state_snapshot": {
+      "revision": 4
+     },
+     "input": [
+      {
+       "type": "message",
+       "role": "user",
+       "content": [
+        {
+         "type": "input_text",
+         "text": "go"
+        }
+       ],
+       "submission_id": "s1"
+      },
+      {
+       "type": "message",
+       "role": "user",
+       "content": [
+        {
+         "type": "input_text",
+         "text": "go"
+        }
+       ],
+       "submission_id": "s1"
+      }
+     ]
+    }
+   },
+   "response": {
+    "error": "invalidCheckpoint"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "resume": {
+     "history": {
+      "number": 1
+     },
+     "state_snapshot": {
+      "revision": 4
+     },
+     "input": [
+      {
+       "type": "message",
+       "role": "user",
+       "content": [
+        {
+         "type": "input_text",
+         "text": "go"
+        }
+       ],
+       "submission_id": ""
+      }
+     ]
+    }
+   },
+   "response": {
+    "error": "invalidCheckpoint"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "resume": {
+     "history": {
+      "number": 1
+     },
+     "state_snapshot": {
+      "revision": 4
+     },
+     "input": [
+      {
+       "type": "message",
+       "role": "user",
+       "content": [
+        {
+         "type": "input_text",
+         "text": "go"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "response": {
+    "error": "invalidCheckpoint"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "resume": {
+     "history": {
+      "number": 1
+     },
+     "state_snapshot": {
+      "revision": 4
+     },
+     "input": "go"
+    }
+   },
+   "response": {
+    "error": "invalidCheckpoint"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "resume": {
+     "input": [
+      {
+       "type": "message",
+       "role": "user",
+       "content": [
+        {
+         "type": "input_text",
+         "text": "go"
+        }
+       ],
+       "submission_id": "s1"
+      }
+     ]
+    }
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "go"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "resume": {
+     "input": [
+      {
+       "type": "message",
+       "role": "user",
+       "content": [
+        {
+         "type": "input_text",
+         "text": "go"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "response": {
+    "error": "invalidCheckpoint"
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "reserving": true
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0",
+      "instant_connect": true
+     }
+    }
    }
   }
  ]

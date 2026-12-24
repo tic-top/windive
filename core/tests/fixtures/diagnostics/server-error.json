@@ -1,0 +1,28 @@
+{
+ "name": "server-error",
+ "source": "Client behavior specification",
+ "steps": [
+  {
+   "handle": "e",
+   "request": {
+    "op": "record",
+    "line": "{\"kind\": \"serverError\", \"elapsedMs\": 10, \"data\": {\"serverCode\": \"server_error\", \"serverType\": null, \"message\": \"private\"}}"
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "e",
+   "request": {
+    "op": "report",
+    "createdMs": 7
+   },
+   "response": {
+    "ok": {
+     "body": "{\"abnormal\":false,\"app\":{},\"createdMs\":7,\"device\":{},\"error\":null,\"omitted\":0,\"records\":[{\"data\":{\"serverCode\":\"server_error\"},\"elapsedMs\":10,\"kind\":\"serverError\"}],\"rejected\":0,\"schema\":1,\"truncated\":false}"
+    }
+   }
+  }
+ ]
+}

@@ -10,7 +10,7 @@
 //!
 //! An accepted key or hold then drops the platform keys that are already down
 //! from its chords: pressing and releasing a held key again would end the hold.
-//! On macOS that changes nothing (held modifiers are flags on every event); on
+//! On macOS that changes nothing; on
 //! Windows, where held keys are physically down, it is what keeps them down.
 //! Keys that differ in Mac names but share a platform key (⌘ and Ctrl are both
 //! Ctrl on Windows) are accepted on both platforms; Windows then presses only
@@ -100,7 +100,7 @@ mod tests {
         assert_eq!(names(&keys(&["!"])), ["1"]);
         assert_eq!(names(&Key::Character("A".into())), ["a"]);
         assert_eq!(names(&Key::Character("é".into())), ["é"]);
-        assert!(names(&Key::Symbolic("spotlight".into())).is_empty());
+        assert!(names(&Key::Symbolic(super::super::hotkeys::find("spotlight").unwrap())).is_empty());
     }
 
     #[test]

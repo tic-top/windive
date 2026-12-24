@@ -138,7 +138,7 @@ if (args.SequenceEqual(["--gpu"]))
     }
     return;
 }
-Check(args.Length == 0 || args.SequenceEqual(["--core"]));
+Check(args.Length == 0);
 
 // The shared fixtures (core/tests/fixtures/inspection and display) through System.Text.Json and the C ABI.
 ReplayFixtures("inspection", 5, RealtimeInspection.Response, RealtimeInspection.NewHandle, RealtimeInspection.FreeHandle);
@@ -212,7 +212,6 @@ Check(Stamp(time + Stopwatch.Frequency) == initialStamp + 1000);
 Parallel.For(0, 500, _ => Check(Stamp(time) == initialStamp));
 Console.WriteLine("PASS QPC, NTP fractions and wrap");
 
-if (args.Length != 0)
 {
     for (int index = 0; index < 2048; index++)
     {
@@ -242,6 +241,25 @@ if (args.Length != 0)
           ordered.AsSpan(6, 7).SequenceEqual(new byte[] { 0, 0, 0, 1, 6, 5, 40 }) &&
           ordered.AsSpan(ordered.Length - withAud.Length + 6).SequenceEqual(withAud.AsSpan(6)));
     Console.WriteLine("PASS shared STIME v3 and SVIEW v1, 2048 exact QPC correlations; AUD before SEI");
+    foreach (byte[] delimiter in new byte[][] { [], [0, 0, 1, 9, 240], [0, 0, 0, 1, 9, 240] })
+    {
+        byte[] sps = [0, 0, 0, 1, 103, 42];
+        byte[] pps = [0, 0, 1, 104, 43];
+        byte[] idr = [0, 0, 1, 101, 44];
+        var sets = new NativeVideo.ParameterSets();
+        byte[] full = [..delimiter, ..sps, ..pps, ..idr];
+        Check(ReferenceEquals(sets.Normalize(full), full));
+        foreach (byte[] partial in new byte[][] { [], sps, pps })
+        {
+            var refreshed = sets.Normalize([..delimiter, ..partial, ..idr], out bool isKey);
+            Check(isKey && refreshed.SequenceEqual(full));
+            var timed = SessionCore.WithTiming(refreshed, RealtimeInspection.CaptureTime(time).FixedPoint, 258, 0);
+            Check(timed.AsSpan().StartsWith(delimiter) &&
+                  timed.AsSpan(delimiter.Length).StartsWith(new byte[] { 0, 0, 0, 1, 6, 5, 40 }) &&
+                  timed.AsSpan().EndsWith(full.AsSpan(delimiter.Length)));
+        }
+    }
+    Console.WriteLine("PASS refreshed IDR keeps AUD first and carries exactly one SPS/PPS pair");
 }
 
 var selected = new RealtimeInspection(video, new Rectangle(-1920, -120, 1920, 1080), @"\\.\DISPLAY2", Stopwatch.GetTimestamp);
@@ -250,6 +268,23 @@ var start = new ProcessStartInfo { ArgumentList = { "--primary", "640", "480" } 
 selected.Source.Configure(start, false, false);
 Check(start.ArgumentList.SequenceEqual(["--monitor", "640", "480", "-1920", "-120", "1920", "1080",
                                        @"\\.\DISPLAY2", "stream", "G", "system"]));
+foreach (var (options, expected) in new (VideoOptions?, string[])[]
+{
+    (null, []), (VideoOptions.Default, []), (new("video:720", 2.5, 60, false), ["--quality=2.5"]),
+    (new(null, 1, 24, false), ["--fps=24"]), (new(null, 0.5, 24, true), ["--fps=0", "--quality=0.5"])
+})
+{
+    var tuned = new System.Diagnostics.ProcessStartInfo();
+    new RealtimeInspection(video, new Rectangle(0, 0, 1920, 1080), null, options: options).Source.Tune(tuned);
+    Check(tuned.ArgumentList.SequenceEqual(expected));
+}
+Check(RealtimeInspection.VideoSize(new Size(1920, 1080), choice: "video:720") == new Size(1280, 720) &&
+    RealtimeInspection.VideoSize(new Size(1920, 1080), choice: "video:721") == RealtimeInspection.VideoSize(new Size(1920, 1080)));
+foreach (var (options, refresh, expected) in new[]
+{
+    (VideoOptions.Default, 144, 3_686_400), (new(null, 2, 120, false), 144, 14_745_600), (new(null, 2, 120, false), 60, 7_372_800),
+    (new(null, 1, 60, true), 144, 8_847_360), (new(null, 1, 60, true), 60, 3_686_400), (new(null, 1, 24, false), 30, 3_686_400)
+}) Check(CaptureCore.Ceiling(1280, 720, options, refresh) == expected);
 try { selected.Source.Configure(start, true, false); Check(false); } catch (ArgumentException) { }
 foreach (var (width, height, liveWidth, liveHeight, detailWidth, detailHeight) in new[]
 {
@@ -402,7 +437,7 @@ foreach (bool telemetry in new[] { true, false })
 var cancelled = test.InspectAsync(Stamp(time), default);
 long interrupted = Stamp(time);
 test.SetPaused(true);
-Check(await cancelled == ("skipped", "user_input"));
+Check(await cancelled == ("interrupted", "user_input"));
 int count = pushed.Count;
 for (int index = 0; index < 20; index++)
 {
@@ -423,7 +458,7 @@ cancelled = test.InspectAsync(Stamp(time), default);
 test.SetPaused(true);
 test.SetPaused(false);
 delayed.SetResult(new(key, Advance(), true));
-Check(await cancelled == ("skipped", "user_input") && pushed.Count == count + 1);
+Check(await cancelled == ("interrupted", "user_input") && pushed.Count == count + 1);
 Check(test.TakeRefresh() && !test.TakeRefresh());
 Check(test.Ordinary(new(key, Advance(), true)));
 long evicted = Stamp(time);

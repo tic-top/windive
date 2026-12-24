@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../clients/windows/Storage/SettingsStore.cs" />
+    <Compile Include="../../clients/windows/Session/RunSettings.cs;../../clients/windows/Session/ShortcutRegistration.cs;../../clients/windows/Session/SkydiveAccount.cs" />
+    <Compile Include="../../clients/windows/Transport/ChatGPTSession.cs;../../clients/windows/Transport/ChatGPTSignIn.cs;../../clients/windows/Transport/CodexHelper.cs" />
+  </ItemGroup>
+  <Import Project="../SessionCore.targets" />
+</Project>

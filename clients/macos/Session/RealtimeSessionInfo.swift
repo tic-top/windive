@@ -34,10 +34,12 @@ final class RealtimeSessionInfo {
     }
 
     /// The `POST /realtime/sd` body (core `offer` op).
-    static func offer(sdp: String, reasoning: String, ink: Bool, resume: [String: Any]) throws -> Data {
-        let request: [String: Any] = ["op": "offer", "platform": "macos", "sdp": sdp, "reasoning": reasoning,
-                                      "ink": ink, "resume": resume]
-        let response = try call(nil, request)
+    static func offer(sdp: String, reasoning: String, ink: Bool, resume: [String: Any],
+                      screen: [String: Any]? = nil, guidance: [String: Any] = [:],
+                      reserving: Bool = false) throws -> Data {
+        let fields: [String: Any] = ["op": "offer", "platform": "macos", "sdp": sdp, "reasoning": reasoning,
+                                      "ink": ink, "resume": resume, "screen": screen ?? NSNull(), "reserving": reserving]
+        let response = try call(nil, fields.merging(guidance) { field, _ in field })
         guard let body = response["ok"] as? [String: Any] else {
             throw OpenSkydiveError.message(response["error"] as? String == "invalidCheckpoint"
                 ? "缺少可验证的会话检查点。" : "无法生成会话请求：\(response)")
@@ -49,6 +51,10 @@ final class RealtimeSessionInfo {
     /// when the token carries no account claim.
     static func accountID(token: String) throws -> String? {
         try call(nil, ["op": "account", "token": token])["ok"] as? String
+    }
+
+    static func userID(token: String) -> String? {
+        (try? call(nil, ["op": "user", "token": token]))?["ok"] as? String
     }
 
     static func login(method: String?, token: String?) throws -> String? {

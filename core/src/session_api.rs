@@ -25,7 +25,9 @@
 use serde_json::{Map, Value, json};
 
 use crate::nack::{Activity, Nack, Observation};
-use crate::session_info::{OfferOptions, OfferPlatform, Platform, SessionInfo, account_id, offer};
+use crate::session_context::{describe, with_guidance};
+use crate::session_info::{OfferOptions, OfferPlatform, Platform, SessionInfo, account_id, offer, user_id};
+use crate::settings::store::REASONING;
 
 fn bad(message: impl Into<String>) -> Value {
     json!({"error": "badRequest", "message": message.into()})
@@ -47,6 +49,13 @@ fn object(request: &Value, key: &str) -> Result<Option<Map<String, Value>>, Valu
     }
 }
 
+fn optional<'a>(request: &'a Value, key: &str) -> Result<&'a str, Value> {
+    match request.get(key) {
+        None | Some(Value::Null) => Ok(""),
+        Some(value) => value.as_str().ok_or_else(|| bad(format!("{key} must be a string"))),
+    }
+}
+
 fn offer_request(request: &Value) -> Result<Value, Value> {
     let platform = match request["platform"].as_str() {
         Some("linux") => OfferPlatform::LinuxView,
@@ -56,9 +65,16 @@ fn offer_request(request: &Value) -> Result<Value, Value> {
     let sdp = request.get("sdp").and_then(Value::as_str).ok_or_else(|| bad("sdp must be a string"))?;
     let reasoning = match request.get("reasoning") {
         None | Some(Value::Null) => "medium",
-        Some(Value::String(value)) if ["low", "medium", "high"].contains(&value.as_str()) => value,
-        Some(_) => return Err(bad("reasoning must be low, medium or high")),
+        Some(Value::String(value)) if REASONING.contains(&value.as_str()) => value,
+        Some(_) => return Err(bad("reasoning must be low, medium, high, xhigh or max")),
     };
+    let lettered = match request.get("tools") {
+        None | Some(Value::Null) => true,
+        Some(Value::Array(tools)) => tools.iter().any(|tool| tool == "text1"),
+        Some(_) => return Err(bad("tools must be an array")),
+    };
+    let screen = object(request, "screen")?.and_then(|screen| describe(&screen.into(), lettered)).unwrap_or_default();
+    let context = with_guidance(screen, optional(request, "customInstructions")?, optional(request, "saveFolder")?);
     let options = OfferOptions {
         platform,
         sdp: sdp.to_owned(),
@@ -66,6 +82,8 @@ fn offer_request(request: &Value) -> Result<Value, Value> {
         ink: flag(request, "ink", true)?,
         minimal: flag(request, "minimal", false)?,
         resume: object(request, "resume")?.unwrap_or_default(),
+        context,
+        reserving: flag(request, "reserving", false)?,
     };
     Ok(match offer(&options) {
         Ok(value) => json!({"ok": value}),
@@ -112,6 +130,10 @@ pub fn session_call(handle: Option<&mut SessionInfo>, request: &Value) -> Value 
             "account" => match request.get("token") {
                 Some(Value::String(token)) => json!({"ok": account_id(token)}),
                 _ => bad("token must be a string"),
+            },
+            "user" => match request["token"].as_str() {
+                Some(token) => json!({"ok": user_id(token)}),
+                None => bad("token must be a string"),
             },
             _ => bad(format!("unknown stateless op {op:?}")),
         };

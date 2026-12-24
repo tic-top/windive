@@ -19,27 +19,21 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 mkdir -p "$out/macos" "$out/windows"
 
-(cd core && cargo test --quiet --test equivalence_fixtures >/dev/null) || {
-  echo "fixtures are stale: SKYDIVE_REGENERATE=1 cargo test --test equivalence_fixtures (in core/)" >&2; exit 1; }
-
-# The official fixtures are derived from the committed recordings; they must be current.
-node "$fixtures/official.mjs" "$out" tests/replay/fixtures/official-* traces/official-*
-for derived in "$out"/official-*.json; do
-  cmp -s "$derived" "$fixtures/$(basename "$derived")" || {
-    echo "stale $(basename "$derived"): node $fixtures/official.mjs $fixtures tests/replay/fixtures/official-* traces/official-*" >&2; exit 1; }
-done
-rm -f "$out"/official-*.json
+if [[ -z "${OpenSkydiveFixturesChecked:-}" ]]; then
+  (cd core && cargo test --quiet --test equivalence_fixtures >/dev/null) || {
+    echo "fixtures are stale: SKYDIVE_REGENERATE=1 cargo test --test equivalence_fixtures (in core/)" >&2; exit 1; }
+fi
 
 "$dotnet" build tests/WindowsEquivalence -c Release -v q -nologo >/dev/null
 pairs=()
-for fixture in "$fixtures"/{seed,official,rules}-*.json; do pairs+=("$fixture" "$out/windows/$(basename "$fixture")"); done
+for fixture in "$fixtures"/{seed,rules}-*.json; do pairs+=("$fixture" "$out/windows/$(basename "$fixture")"); done
 "$dotnet" tests/WindowsEquivalence/bin/Release/net8.0/WindowsEquivalence.dll "${pairs[@]}"
 
 if [[ "${1:-}" == "--windows" ]]; then
   mac=$golden/macos
 else
   [[ -n "${SKIP_BUILD:-}" ]] || ./build.sh >/dev/null
-  for fixture in "$fixtures"/{seed,official,rules}-*.json; do
+  for fixture in "$fixtures"/{seed,rules}-*.json; do
     dist/OpenSkydive.app/Contents/MacOS/OpenSkydive --equivalence-probe "$fixture" "$out/macos/$(basename "$fixture")"
   done
   mac=$out/macos

@@ -1,0 +1,15 @@
+[
+  {"request":{"version":1,"op":"start","voice":false},"expect":{"generation":1}},
+  {"request":{"version":1,"op":"server","generation":1,"expectedSessionId":"typing","event":{"type":"session.created","session":{"id":"typing"}}},"expect":{"connection":"ready"}},
+  {"request":{"version":1,"op":"submit","generation":1},"expect":{"generation":1}},
+  {"request":{"version":1,"op":"domain","generation":1,"domain":"commands","request":{"op":"apply","updates":[{"op":"begin","command_id":"t","command_type":"computer.text","input_video_capture_ntp_ms":100},{"op":"delta","command_id":"t","field":"text","append":"Every eve"}],"gate":{"input":true,"frame":true,"stale":[]},"nowNtp":200}},"expect":{}},
+  {"request":{"version":1,"op":"domain","generation":1,"domain":"commands","request":{"op":"startNext"}},"expect":{"ok":{"id":"t","type":"computer.text","fields":{"type":"computer.text","text":"Every ev"},"captureNTP":100,"invalidCapture":false,"setsPointerTarget":false,"usesPointerTarget":false,"partial":true}}},
+  {"request":{"version":1,"op":"execute","generation":1,"kind":"computer.text"},"expect":{"operation":1,"execution":"executing"}},
+  {"request":{"version":1,"op":"performed","generation":1,"operation":1,"holding":false,"routed":false,"finished":false},"expect":{"execution":"executing","markFrame":false}},
+  {"request":{"version":1,"op":"complete","generation":1,"operation":1},"expect":{"execution":"idle"}},
+  {"request":{"version":1,"op":"domain","generation":1,"domain":"commands","request":{"op":"endActive"}},"expect":{"ok":null}},
+  {"request":{"version":1,"op":"domain","generation":1,"domain":"commands","request":{"op":"apply","updates":[{"op":"ready","command_id":"t","input_video_capture_ntp_ms":100,"command":{"type":"computer.text","text":"Every evening"}}],"gate":{"input":true,"frame":true,"stale":[]},"nowNtp":200}},"expect":{}},
+  {"request":{"version":1,"op":"domain","generation":1,"domain":"commands","request":{"op":"startNext"}},"expect":{"ok":{"id":"t","type":"computer.text","fields":{"type":"computer.text","text":"ening"},"captureNTP":100,"invalidCapture":false,"setsPointerTarget":false,"usesPointerTarget":false}}},
+  {"request":{"version":1,"op":"execute","generation":1,"kind":"computer.text"},"expect":{"operation":2,"execution":"executing"}},
+  {"request":{"version":1,"op":"performed","generation":1,"operation":2,"holding":false,"routed":false,"finished":false},"expect":{"execution":"awaitingFrame","markFrame":true}}
+]

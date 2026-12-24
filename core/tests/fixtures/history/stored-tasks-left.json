@@ -1,0 +1,268 @@
+{
+ "name": "stored-tasks-left",
+ "source": "core/src/history/mod.rs leave_store",
+ "steps": [
+  {
+   "op": "new",
+   "as": "h",
+   "account": "a",
+   "target": "t"
+  },
+  {
+   "op": "show_stored",
+   "on": "h",
+   "tasks": [
+    {
+     "id": 9,
+     "title": "Task 9",
+     "state": "active"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "s",
+     "window_index": 0,
+     "state_revision": 0,
+     "history": {
+      "id": "00000001-0000-4000-8000-000000000000",
+      "number": 1,
+      "resume": false,
+      "retention_days": 30,
+      "remaining_items": 0
+     }
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "event_id": "e",
+    "update": {
+     "update_id": "u0",
+     "base_revision": 0,
+     "next_task_id": 20,
+     "upsert_tasks": [
+      {
+       "id": 5,
+       "title": "Task 5",
+       "request": "r",
+       "source": "typed",
+       "state": "active",
+       "hidden": false,
+       "created": 1
+      }
+     ],
+     "delete_task_ids": [],
+     "upsert_files": [],
+     "delete_file_ids": [],
+     "upsert_items": [],
+     "delete_item_ids": []
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": [
+    [
+     9,
+     "Task 9",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "continuation",
+   "on": "h",
+   "account": "a",
+   "target": "t",
+   "expect": null
+  },
+  {
+   "op": "leave_store",
+   "on": "h",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "s",
+     "window_index": 0,
+     "state_revision": 0,
+     "history": {
+      "id": "00000001-0000-4000-8000-000000000000",
+      "number": 1,
+      "resume": false,
+      "retention_days": 30,
+      "remaining_items": 0
+     }
+    }
+   },
+   "forget": false
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": []
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "memory.update",
+    "event_id": "e",
+    "update": {
+     "update_id": "u0",
+     "base_revision": 0,
+     "next_task_id": 20,
+     "upsert_tasks": [
+      {
+       "id": 5,
+       "title": "Task 5",
+       "request": "r",
+       "source": "typed",
+       "state": "active",
+       "hidden": false,
+       "created": 1
+      }
+     ],
+     "delete_task_ids": [],
+     "upsert_files": [],
+     "delete_file_ids": [],
+     "upsert_items": [],
+     "delete_item_ids": []
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": [
+    [
+     5,
+     "Task 5",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "continuation",
+   "on": "h",
+   "account": "a",
+   "target": "t",
+   "expect": {
+    "can_resume": true,
+    "has_task_notes": true
+   }
+  },
+  {
+   "op": "close",
+   "on": "h"
+  },
+  {
+   "op": "new",
+   "as": "h",
+   "account": "a",
+   "target": "t"
+  },
+  {
+   "op": "show_stored",
+   "on": "h",
+   "tasks": [
+    {
+     "id": 9,
+     "title": "Task 9",
+     "state": "active"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "s",
+     "window_index": 0,
+     "state_revision": 0,
+     "history": {
+      "id": "00000001-0000-4000-8000-000000000000",
+      "number": 1,
+      "resume": false,
+      "retention_days": 30,
+      "remaining_items": 0
+     }
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 9,
+   "result": false
+  },
+  {
+   "op": "show_stored",
+   "on": "h",
+   "tasks": [
+    {
+     "id": 9,
+     "title": "Task 9",
+     "state": "active"
+    },
+    {
+     "id": 8,
+     "title": "Task 8",
+     "state": "done"
+    }
+   ]
+  },
+  {
+   "op": "record",
+   "on": "h",
+   "text": "secret",
+   "session_id": "s"
+  },
+  {
+   "op": "leave_store",
+   "on": "h",
+   "event": null,
+   "forget": true
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": [
+    [
+     9,
+     "Task 9",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "continuation",
+   "on": "h",
+   "account": "a",
+   "target": "t",
+   "expect": null
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 9,
+   "result": true
+  }
+ ]
+}

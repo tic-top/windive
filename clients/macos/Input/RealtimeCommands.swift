@@ -6,7 +6,6 @@ import SkydiveCore
 /// maps the core's neutral key descriptions to macOS key codes.
 struct RealtimeCommand {
     static let keyboardKeys = (1...20).map { "f\($0)" } + ["help"]
-    private static let symbolicIDs: [String: UInt32] = ["spotlight": 64, "space_left": 79, "space_right": 81]
 
     let id: String
     let type: String
@@ -15,6 +14,9 @@ struct RealtimeCommand {
     let invalidCapture: Bool
     let setsPointerTarget: Bool
     let usesPointerTarget: Bool
+    let partial: Bool
+    let skipStatus: String?
+    let skipCode: String?
 
     /// The command a `ready` update carries, if it is complete.
     init?(_ update: [String: Any]) {
@@ -33,11 +35,14 @@ struct RealtimeCommand {
         invalidCapture = core["invalidCapture"] as? Bool ?? false
         setsPointerTarget = core["setsPointerTarget"] as? Bool ?? false
         usesPointerTarget = core["usesPointerTarget"] as? Bool ?? false
+        partial = core["partial"] as? Bool ?? false
+        skipStatus = core["skipStatus"] as? String
+        skipCode = core["skipCode"] as? String
     }
 
     var json: [String: Any] {
         ["id": id, "type": type, "fields": fields, "captureNTP": captureNTP.map { $0 as Any } ?? NSNull(),
-         "invalidCapture": invalidCapture]
+         "invalidCapture": invalidCapture, "partial": partial]
     }
 
     private func value(_ request: [String: Any]) throws -> Any {
@@ -66,14 +71,14 @@ struct RealtimeCommand {
     /// What a key action presses (core/KEYMAP.md): chords of neutral key names
     /// (`Desktop.shortcut` maps them), one character, or a symbolic hotkey.
     enum Key {
-        case chords([[String]]), character(String), symbolic(String)
+        case chords([[String]]), character(String), symbolic(String, id: UInt32)
 
         init?(core: Any?) {
             guard let key = core as? [String: Any] else { return nil }
             // Chords may be empty: every key is already held (core `settle`).
             if let chords = key["chords"] as? [[String]] { self = .chords(chords) }
             else if let character = key["character"] as? String { self = .character(character) }
-            else if let name = key["symbolic"] as? String { self = .symbolic(name) }
+            else if let name = key["symbolic"] as? String, let id = key["id"] as? UInt32 { self = .symbolic(name, id: id) }
             else { return nil }
         }
 
@@ -81,7 +86,7 @@ struct RealtimeCommand {
             switch self {
             case .chords(let chords): ["chords": chords]
             case .character(let character): ["character": character]
-            case .symbolic(let name): ["symbolic": name]
+            case .symbolic(let name, let id): ["symbolic": name, "id": id]
             }
         }
     }
@@ -188,8 +193,8 @@ struct RealtimeCommand {
     static func desktopKeys(_ key: Key, useLayout: Bool, command: Bool,
                             shortcut: (UInt32) -> Desktop.SymbolicShortcut?) throws -> [Desktop.Key] {
         switch key {
-        case .symbolic(let name):
-            guard let id = symbolicIDs[name], let key = shortcut(id)?.key else {
+        case .symbolic(let name, let id):
+            guard let key = shortcut(id)?.key else {
                 throw OpenSkydiveError.message("系统快捷键 \(name) 未启用、未分配或无法读取。")
             }
             return [key]
@@ -252,11 +257,9 @@ struct MotionClock {
     }
 }
 
-/// Cursor speed preset at session start (`skydive.cursorSpeed`: deliberate,
-/// balanced or fast; the original's `cursorSpeed`, default balanced).
 enum CursorSpeed {
-    static var configured: Int32 {
-        let preset = skydive_motion_preset(UserDefaults.standard.string(forKey: "skydive.cursorSpeed"))
+    static func preset(_ name: String) -> Int32 {
+        let preset = skydive_motion_preset(name)
         return preset < 0 ? 1 : preset
     }
 }
@@ -271,15 +274,20 @@ final class RealtimeInput {
         let count: Int64
     }
 
-    static let marker: Int64 = 0x4F534B59
+    nonisolated static let marker: Int64 = 0x4F534B59
     private let record: ((CGEvent) -> Void)?
     private let keyboardProtection: KeyboardProtection?
+    private let layout: () throws -> KeyboardLayout
     private let shortcut: (UInt32) -> Desktop.SymbolicShortcut?
     /// Session preset (0 deliberate, 1 balanced, 2 fast) and the clock moves run on.
-    let cursorSpeed: Int32
+    private(set) var cursorSpeed: Int32
+    var shortcutDelivery = ShortcutDelivery()
+    private var undelivered = false
     private let clock: MotionClock
     /// Held keys with the core hold action that pressed them (`Action.settled`).
     private var held: [(key: Desktop.Key, up: CGEvent, action: [String: Any])] = []
+    private var strokes: [CGEvent] = []
+    private var unfinishedText: (id: String, target: KeyboardProtection.InputTarget)?
     private var dragging: (start: Click, up: CGEvent, moved: Bool)?
     private var position: CGPoint?
     /// Record mode's stand-in for the system cursor: where the last recorded mouse event went.
@@ -294,19 +302,25 @@ final class RealtimeInput {
     var holding: Bool { dragging != nil || !held.isEmpty }
     var isDragging: Bool { dragging != nil }
     var onPointerEvent: ((CGPoint, CGRect) -> Void)?
+    var onPointerTravel: ((CGPoint, CGPoint, CGRect, Double) -> Void)?
+    var onSent: ((CGEvent) -> Void)?
+    var clearPointer: ((CGPoint, ApplicationCore.PointerContact) async throws -> Void)?
+    var pointerDelivered: (() async throws -> Void)?
     /// Replaces the real sleep of `wait` actions (dry-run probes record the delay instead).
     var sleeper: ((TimeInterval) async throws -> Void)?
+    var keyEvent: (CGKeyCode, Bool) -> CGEvent? = Desktop.Key.create
     var heldKeyCodes: [UInt16] { held.map(\.key.code) }
     /// The core hold actions behind `held` (the core `settle` input, with `isDragging`).
     var heldActions: [[String: Any]] { held.map(\.action) }
     private var flags: CGEventFlags { held.reduce([]) { $0.union($1.key.modifier) } }
 
     init(record: ((CGEvent) -> Void)? = nil, cursorSpeed: Int32? = nil, clock: MotionClock? = nil,
-         keyboardProtection: KeyboardProtection? = nil) {
+         keyboardProtection: KeyboardProtection? = nil, layout: (() throws -> KeyboardLayout)? = nil) {
         self.record = record
         self.keyboardProtection = record == nil ? .live : keyboardProtection
+        self.layout = layout ?? { try record == nil ? .current() : KeyboardLayout(keys: [:]) }
         // Recording probes keep single-event moves unless they ask for motion.
-        self.cursorSpeed = cursorSpeed ?? (record == nil ? CursorSpeed.configured : 2)
+        self.cursorSpeed = cursorSpeed ?? (record == nil ? 1 : 2)
         self.clock = clock ?? (record == nil ? .live : .virtual())
         if record == nil {
             shortcut = Desktop.SymbolicShortcut.configured
@@ -322,10 +336,18 @@ final class RealtimeInput {
         }
     }
 
+    private var textEventMS: () -> Double = { 0.25 }
+
+    func startSession(mouseSpeed: String, textEventMS: @escaping () -> Double) {
+        self.textEventMS = textEventMS
+        if record == nil { cursorSpeed = CursorSpeed.preset(mouseSpeed) }
+    }
+
     init(shortcut: @escaping (UInt32) -> Desktop.SymbolicShortcut?, record: @escaping (CGEvent) -> Void) {
         self.shortcut = shortcut
         self.record = record
         keyboardProtection = nil
+        layout = { KeyboardLayout(keys: [:]) }
         cursorSpeed = 2
         clock = .virtual()
     }
@@ -349,10 +371,22 @@ final class RealtimeInput {
     private func send(_ event: CGEvent) {
         event.flags.formUnion(flags)
         event.setIntegerValueField(.eventSourceUserData, value: Self.marker)
+        event.timestamp = timestamp
+        let route = shortcutDelivery.route(event)
+        if route == .nowhere {
+            undelivered = undelivered || event.type == .keyDown
+            return
+        }
+        if case .process(let process) = route {
+            event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(process))
+        }
         if let record {
             if ![.keyDown, .keyUp, .flagsChanged].contains(event.type) { recordedCursor = event.location }
             record(event)
+        } else if case .process(let process) = route {
+            event.postToPid(process)
         } else { event.post(tap: .cghidEventTap) }
+        onSent?(event)
     }
 
     private func mouse(_ type: CGEventType, _ button: CGMouseButton, at point: CGPoint, count: Int64) throws -> CGEvent {
@@ -363,21 +397,93 @@ final class RealtimeInput {
         return event
     }
 
+    private func requireDelivery() throws {
+        guard undelivered else { return }
+        undelivered = false
+        throw OpenSkydiveError.message("找不到接收这个快捷键的应用，已停止自动按键。")
+    }
+
+    private var timestamp: CGEventTimestamp {
+        record == nil ? DispatchTime.now().uptimeNanoseconds : clock.now()
+    }
+
+    private func play(_ stroke: Stroke, keys: Int, validate: () throws -> Void,
+                      press: (Int) -> Void, lift: () -> Void) async throws {
+        var index = 0
+        let delay = textEventMS()
+        while let step = stroke.step(keys: keys, at: index, textMS: delay) {
+            if step.down { press(step.key) } else { lift() }
+            try requireDelivery()
+            index += 1
+            if step.waitNS > 0 { try await clock.sleep(clock.now() &+ step.waitNS) }
+            try validate()
+        }
+    }
+
+    private func press(_ stroke: Stroke, _ keys: [(key: Desktop.Key, down: CGEvent, up: CGEvent)],
+                       validate: () throws -> Void) async throws {
+        try await play(stroke, keys: keys.count, validate: validate, press: { index in
+            strokes.append(keys[index].up)
+            send(keys[index].down)
+        }, lift: liftStroke)
+    }
+
+    private func stroke(_ key: Desktop.Key) throws -> (key: Desktop.Key, down: CGEvent, up: CGEvent) {
+        (key: key, down: try key.event(down: true, create: keyEvent), up: try key.event(down: false, create: keyEvent))
+    }
+
+    private func liftStroke() {
+        guard let up = strokes.popLast() else { return }
+        send(up)
+    }
+
+    private func typeText(_ text: String, validate: () throws -> Void, validatePiece: () throws -> Void) async throws {
+        let layout = (try? self.layout()) ?? KeyboardLayout(keys: [:])
+        for piece in try CommandCore.textPieces(text) {
+            for (index, character) in piece.enumerated() {
+                let presses = layout.presses(for: character)
+                let mapped = layout.key(for: character) != nil
+                let events = try presses.enumerated().map { position, key in
+                    guard position == presses.count - 1 else {
+                        return try stroke(key)
+                    }
+                    return (key: key, down: try key.event(down: true, typing: character, create: keyEvent),
+                            up: try key.event(down: false, typing: mapped ? character : "", create: keyEvent))
+                }
+                if index == 0 { try validatePiece() }
+                try validate()
+                try await press(.text, events, validate: validate)
+            }
+        }
+    }
+
     private func releaseMouse() {
         guard let drag = dragging else { return }
         dragging = nil
         click = drag.moved ? nil : drag.start
-        drag.up.timestamp = DispatchTime.now().uptimeNanoseconds
         send(drag.up)
     }
 
     func release() {
         revision &+= 1
         releaseMouse()
+        releaseKeys()
+    }
+
+    private func releaseKeys() {
+        while !strokes.isEmpty { liftStroke() }
         while let key = held.popLast() {
-            key.up.timestamp = DispatchTime.now().uptimeNanoseconds
             send(key.up)
         }
+    }
+
+    func yield(releasingKeys: Bool) {
+        releaseMouse()
+        if releasingKeys { releaseKeys() }
+        position = nil
+        positionedBounds = nil
+        click = nil
+        requiresAbsoluteMove = true
     }
 
     func reset() {
@@ -402,11 +508,6 @@ final class RealtimeInput {
         requiresAbsoluteMove = false
     }
 
-    func conflicts(with physicalModifiers: CGEventFlags) -> Bool {
-        let shortcuts: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
-        return !physicalModifiers.intersection(shortcuts).subtracting(flags).isEmpty
-    }
-
     func perform(_ command: RealtimeCommand, in frame: ScreenGeometry, application: ApplicationCore? = nil) async throws {
         try Task.checkCancellation()
         if command.type == "computer.release" {
@@ -414,7 +515,7 @@ final class RealtimeInput {
             return
         }
         try await execute(in: frame, unsupported: command.unsupported, hotkey: command.type == "computer.hotkey",
-                          application: application) {
+                          application: application, command: command) {
             try command.action(pointer: $0, now: RealtimeInspection.timestamp)
         }
     }
@@ -430,7 +531,7 @@ final class RealtimeInput {
     }
 
     private func execute(in frame: ScreenGeometry, unsupported: Error, hotkey: Bool,
-                         application: ApplicationCore? = nil,
+                         application: ApplicationCore? = nil, command: RealtimeCommand? = nil,
                          resolve: ((x: Int, y: Int)?) throws -> RealtimeCommand.Action) async throws {
         if let positionedBounds, positionedBounds != frame.displayBounds {
             let wasHolding = holding
@@ -438,6 +539,8 @@ final class RealtimeInput {
             guard !wasHolding else { throw unsupported }
         }
         let started = revision
+        let earlier = unfinishedText.flatMap { $0.id == command?.id ? $0.target : nil }
+        unfinishedText = nil
         let controlRevision = application?.control.revision
         func validate() throws {
             try Task.checkCancellation()
@@ -446,16 +549,13 @@ final class RealtimeInput {
         }
         func validateInput() throws {
             try validate()
-            guard record == nil else { return }
-            guard Desktop.canControl else { throw OpenSkydiveError.message("缺少辅助功能权限。") }
-            guard !conflicts(with: CGEventSource.flagsState(.hidSystemState)) else {
-                throw OpenSkydiveError.message("用户正在按住修饰键，已停止本次操作。")
-            }
+            if record == nil { try Desktop.requireInput(trusted: Desktop.canControl) }
         }
-        func validateKeyboard() throws {
+        func validateKeyboard(_ target: inout KeyboardProtection.InputTarget) throws {
             try validateInput()
             try keyboardProtection?.validate()
             try validate()
+            if let keyboardProtection { try target.validate(keyboardProtection.window()) }
         }
         do {
             try validate()
@@ -480,26 +580,41 @@ final class RealtimeInput {
             case .move, .click, .drag, .scroll:
                 try validateInput()
                 try await pointer(action, unsupported: unsupported, point: point, origin: origin, in: frame, validate: validateInput)
+                try await pointerDelivered?()
                 try validate()
                 positionedBounds = frame.displayBounds
                 if case .move = action { requiresAbsoluteMove = false }
             case .text(let text):
-                try await Desktop.typeText(text, validate: validateKeyboard, send: send)
+                var target = earlier ?? KeyboardProtection.InputTarget(keyboardProtection?.window())
+                try await typeText(text, validate: {
+                    try validate()
+                    try keyboardProtection?.validateSecureInput()
+                }, validatePiece: { try validateKeyboard(&target) })
                 try validate()
-            case .key(let key, _), .hold(let key, _):
+                if let command, command.partial { unfinishedText = (command.id, target) }
+            case .key(let requested, _), .hold(let requested, _):
                 try validateInput()
-                let keys = try RealtimeCommand.desktopKeys(key, useLayout: record == nil,
+                let keys = try RealtimeCommand.desktopKeys(requested, useLayout: record == nil,
                                                            command: flags.contains(.maskCommand), shortcut: shortcut)
+                func presses(_ key: Desktop.Key) -> [Desktop.Key] {
+                    if case .symbolic = requested { [key] } else { key.presses(held: flags) }
+                }
                 if case .hold = action {
                     guard let key = keys.first, keys.count == 1 else { throw unsupported }
-                    let down = try key.event(down: true)
-                    let up = try key.event(down: false)
-                    try validateKeyboard()
-                    held.append((key, up, action.json))
-                    send(down)
+                    let events = try presses(key).map(stroke)
+                    var target = KeyboardProtection.InputTarget(keyboardProtection?.window())
+                    try validateKeyboard(&target)
+                    for event in events {
+                        held.append((event.key, event.up, action.json))
+                        send(event.down)
+                        try requireDelivery()
+                    }
                 } else {
                     for key in keys {
-                        try Desktop.tap(key, validate: validateKeyboard, send: send)
+                        var target = KeyboardProtection.InputTarget(keyboardProtection?.window())
+                        let events = try presses(key).map(stroke)
+                        try validateKeyboard(&target)
+                        try await press(.press, events, validate: validate)
                     }
                 }
                 try validate()
@@ -520,7 +635,7 @@ final class RealtimeInput {
     /// One `computer.move`: events every 8 ms along the planned path, the last
     /// one exactly on `target` (core `skydive_motion_*`). An unknown start, the
     /// fast preset or zero distance post a single event. Every step re-checks
-    /// cancellation, takeover and held user modifiers before posting.
+    /// cancellation and takeover before posting.
     private func move(from start: CGPoint?, to target: CGPoint, in frame: ScreenGeometry,
                       validate: () throws -> Void) async throws {
         var motion = SkydiveMotion()
@@ -530,6 +645,9 @@ final class RealtimeInput {
         guard planned == 0 else {
             try post(to: target, deltaX: 0, deltaY: 0, in: frame)
             return
+        }
+        if let start, dragging == nil, motion.duration_ns > 0 {
+            onPointerTravel?(start, target, frame.displayBounds, Double(motion.duration_ns) / 1e9)
         }
         let began = clock.now()
         var elapsed: UInt64 = 0
@@ -557,7 +675,6 @@ final class RealtimeInput {
         for (raw, value) in [(170, deltaX), (171, deltaY)] {
             if let field = CGEventField(rawValue: UInt32(raw)) { event.setIntegerValueField(field, value: value) }
         }
-        if record != nil { event.timestamp = clock.now() }
         if location != position {
             dragging?.moved = true
             dragging?.up.location = location
@@ -575,6 +692,8 @@ final class RealtimeInput {
             var target = try Desktop.position(x: horizontal, y: vertical, frame: frame)
             if let point, horizontal == origin?.x { target.x = point.x }
             if let point, vertical == origin?.y { target.y = point.y }
+            try await clearPointer?(target, dragging == nil ? .hover : .held)
+            try validate()
             try await move(from: point, to: target, in: frame, validate: validate)
             return
         }
@@ -584,6 +703,8 @@ final class RealtimeInput {
             guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
                                       wheel1: Int32(vertical), wheel2: -Int32(horizontal), wheel3: 0)
             else { throw unsupported }
+            try await clearPointer?(point, .press)
+            try validate()
             event.location = point
             event.flags = []
             click = nil
@@ -602,6 +723,8 @@ final class RealtimeInput {
         default: throw unsupported
         }
         let button = try Desktop.MouseButton(name)
+        if case .drag = action { try await clearPointer?(point, .held) } else { try await clearPointer?(point, .press) }
+        try validate()
         let now = ProcessInfo.processInfo.systemUptime
         var count: Int64 = 1
         if let click, click.point == point, click.button.code == button.code, click.flags == flags,
@@ -612,7 +735,31 @@ final class RealtimeInput {
         position = point
         dragging = (start, up, false)
         onPointerEvent?(point, frame.displayBounds)
-        send(down)
-        if case .click = action { releaseMouse() }
+        guard case .click = action else {
+            send(down)
+            return
+        }
+        try await play(.press, keys: 1, validate: validate, press: { _ in send(down) }, lift: releaseMouse)
+    }
+}
+
+enum Stroke: UInt32, CaseIterable {
+    case press = 1, text
+
+    struct Step: Equatable {
+        let key: Int
+        let down: Bool
+        let waitNS: UInt64
+    }
+
+    func step(keys: Int, at index: Int, textMS: Double) -> Step? {
+        Self.step(kind: rawValue, keys: keys, at: index, textMS: textMS)
+    }
+
+    static func step(kind: UInt32, keys: Int, at index: Int, textMS: Double) -> Step? {
+        var step = SkydiveStrokeStep()
+        guard let keys = UInt32(exactly: keys), let index = UInt32(exactly: index),
+              skydive_stroke_step(kind, keys, index, textMS, &step) else { return nil }
+        return Step(key: Int(step.key), down: step.down, waitNS: step.wait_ns)
     }
 }

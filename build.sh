@@ -5,6 +5,11 @@ cd "$(dirname "$0")"
 if [[ -n ${WINDIVE_MAC_OUTPUT:-} ]]; then
     export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/builder"
 fi
+configuration=release
+if [[ ${1:-} == --fast ]]; then
+    if [[ -n ${WINDIVE_MAC_OUTPUT:-} ]]; then echo '--fast is for local checks, not for a distribution' >&2; exit 1; fi
+    configuration=debug
+fi
 version=${WINDIVE_VERSION:-0.2.0}
 build=${WINDIVE_BUILD:-2}
 public_key=$(cat updates/macos-public.txt)
@@ -21,7 +26,7 @@ else
     wait "$dependencies"
 fi
 node tools/architecture-check.mjs
-build_args=(--configuration release --arch arm64 --arch x86_64 --disable-automatic-resolution)
+build_args=(--configuration "$configuration" --arch arm64 --arch x86_64 --disable-automatic-resolution)
 app="${WINDIVE_MAC_OUTPUT:-$PWD/dist}/OpenSkydive.app"
 if [[ ${1:-} == --unified ]]; then
     if [[ -z ${WINDIVE_MAC_OUTPUT:-} ]]; then app="$PWD/dist/unified/macos-universal/Windive RTC.app"; fi
@@ -29,21 +34,25 @@ fi
 if [[ -n ${WINDIVE_MAC_OUTPUT:-} ]]; then
     build_args+=(-Xswiftc -DWINDIVE_DISTRIBUTION)
 fi
-swift build "${build_args[@]}"
-bin_path=$(swift build "${build_args[@]}" --show-bin-path)
-
 rtc="$PWD/.build/tailrtc/target"
+helpers=()
 for target in aarch64-apple-darwin x86_64-apple-darwin; do
-    CARGO_TARGET_DIR="$rtc" CARGO_BUILD_TARGET=$target MACOSX_DEPLOYMENT_TARGET=14.0 \
-        RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$PWD=/windive" node clients/tailrtc/build.mjs
+    CARGO_TARGET_DIR="$rtc/$target" CARGO_BUILD_TARGET=$target MACOSX_DEPLOYMENT_TARGET=14.0 \
+        RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$PWD=/windive" node clients/tailrtc/build.mjs &
+    helpers+=($!)
 done
+failed=0
+swift build "${build_args[@]}" || failed=1
+for helper_build in "${helpers[@]}"; do wait "$helper_build" || failed=1; done
+if [[ $failed != 0 ]]; then exit 1; fi
+bin_path=$(swift build "${build_args[@]}" --show-bin-path)
 rm -rf "$app/Contents/Frameworks" "$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
 install -m 644 Brand/{SkydiveAppIcon.icns,voice-start.wav,voice-end.wav} "$app/Contents/Resources/"
 install -m 644 LICENSE "$app/Contents/Resources/Windive-LICENSE.txt"
-install -m 644 "$rtc"/aarch64-apple-darwin/release/{TailRemote-AGPL-3.0.txt,TailRemote-ThirdParty.md} NOTICE "$app/Contents/Resources/"
+install -m 644 "$rtc"/aarch64-apple-darwin/aarch64-apple-darwin/release/{TailRemote-AGPL-3.0.txt,TailRemote-ThirdParty.md} NOTICE "$app/Contents/Resources/"
 helper="$app/Contents/MacOS/windive-rtc"
-lipo -create "$rtc"/{aarch64,x86_64}-apple-darwin/release/windive-rtc -output "$helper"
+lipo -create "$rtc"/{aarch64-apple-darwin/aarch64-apple-darwin,x86_64-apple-darwin/x86_64-apple-darwin}/release/windive-rtc -output "$helper"
 "${sign[@]}" "$helper"
 install -m 755 "$bin_path/OpenSkydive" "$app/Contents/MacOS/OpenSkydive"
 fixture="$app/Contents/Helpers/CaptureBackdrop.app"

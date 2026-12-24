@@ -102,6 +102,11 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": []
+    },
+    {
+     "down": true,
      "key": "c",
      "mods": [
       "cmd"
@@ -110,6 +115,10 @@
     {
      "down": false,
      "key": "c"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 1,
@@ -606,6 +615,18 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": []
+    },
+    {
+     "down": true,
+     "key": "shift",
+     "mods": [
+      "cmd"
+     ]
+    },
+    {
+     "down": true,
      "key": "t",
      "mods": [
       "cmd",
@@ -615,6 +636,14 @@
     {
      "down": false,
      "key": "t"
+    },
+    {
+     "down": false,
+     "key": "shift"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 16,
@@ -781,6 +810,21 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": [
+      "ctrl"
+     ]
+    },
+    {
+     "down": true,
+     "key": "shift",
+     "mods": [
+      "cmd",
+      "ctrl"
+     ]
+    },
+    {
+     "down": true,
      "key": "t",
      "mods": [
       "cmd",
@@ -791,6 +835,14 @@
     {
      "down": false,
      "key": "t"
+    },
+    {
+     "down": false,
+     "key": "shift"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 21,
@@ -1255,6 +1307,14 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": [
+      "ctrl",
+      "alt"
+     ]
+    },
+    {
+     "down": true,
      "key": "a",
      "mods": [
       "cmd",
@@ -1265,6 +1325,10 @@
     {
      "down": false,
      "key": "a"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 33,

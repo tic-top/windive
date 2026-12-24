@@ -2,7 +2,7 @@ using System.Drawing;
 
 /// The window state of one core canvas (`Key`); placement, limits and
 /// lifetime are decided by the core (core/src/annotations).
-sealed class RealtimeCanvas(long key, string name, AnnotationMap map)
+sealed class RealtimeCanvas(long key, string name, AnnotationMap map, InkCore core)
 {
     public long Key { get; } = key;
     public string Name { get; } = name;
@@ -11,7 +11,7 @@ sealed class RealtimeCanvas(long key, string name, AnnotationMap map)
     public bool IsOpen { get; set; }
     public RectangleF Bounds { get; set; }
     public Rectangle? SavedFrame { get; set; }
-    public AnnotationSurface Surface { get; } = new(map);
+    public AnnotationSurface Surface { get; } = new(map, core, (ulong)key);
 }
 
 readonly record struct AnnotationMap
@@ -30,15 +30,44 @@ readonly record struct AnnotationMap
     }
 }
 
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+struct InkProgress
+{
+    public ulong Key;
+    public double Drawn, Length;
+}
+
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+struct InkStep
+{
+    public uint From, Until;
+    [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.U1)]
+    public bool Rebuild;
+}
+
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+struct InkPlan
+{
+    public InkStep Shapes, Ink;
+    public double X, Y, Width, Height;
+    [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.U1)]
+    public bool Live;
+
+    public readonly Rectangle Dirty => new((int)X, (int)Y, (int)Width, (int)Height);
+}
+
 enum AnnotationKind { Path, Box, Platter, Circle, Arc, Label, Cut, Paste }
 
 /// Copied ink: the ink marks inside `Clip` when the core said `copy`.
-sealed record InkSnapshot(long Key, Rectangle Bounds, PointF[] Clip, AnnotationMark[] Marks)
+sealed record InkSnapshot(long Key, Rectangle Bounds, PointF[] Clip, InkLayer[] Layers)
 {
-    public int Depth { get; } = 1 + Marks.Select(mark => mark.Snapshot?.Depth ?? 0).DefaultIfEmpty().Max();
+    public AnnotationMark[] Marks { get; } = Layers.SelectMany(layer => layer.Marks).ToArray();
+    public int Depth { get; } = 1 + Layers.SelectMany(layer => layer.Marks).Select(mark => mark.Snapshot?.Depth ?? 0).DefaultIfEmpty().Max();
 }
 
-sealed record AnnotationMark(AnnotationKind Kind, PointF[] Points, double End)
+sealed record InkLayer(AnnotationMark[] Marks, RectangleF[] Covers);
+
+sealed record AnnotationMark(AnnotationKind Kind, PointF[] Points)
 {
     public long Key { get; init; }
     public string? Id { get; init; }
@@ -53,56 +82,165 @@ sealed record AnnotationMark(AnnotationKind Kind, PointF[] Points, double End)
     public bool Ink { get; init; }
     public bool Erase { get; init; }
     public InkSnapshot? Snapshot { get; init; }
-    public double Start { get; init; }
-    public double Speed { get; init; }
+    public double? Drawn { get; init; }
+    public float WrapWidth { get; init; }
+    public float LineHeight { get; init; }
+    public long? After { get; init; }
+    public InkBrush? Brush { get; init; }
+    public PointF Shift { get; init; }
+    public string? FontName { get; init; }
+    public string Weight { get; init; } = "regular";
+    public InkNote? Note { get; set; }
 
-    public static double Distance(PointF from, PointF to) => double.Hypot(to.X - from.X, to.Y - from.Y);
-
-    /// Hidden until its playback starts (a stroke waits for the previous one).
-    public bool Waiting(double now) => Speed > 0 && now < Start;
-
-    public PointF[] VisiblePoints(double now)
+    public AnnotationMark Moved(float x, float y) => x == 0 && y == 0 ? this : this with
     {
-        if (now >= End || Speed == 0) return Points;
-        if (now < Start) return [];
-        double remaining = (now - Start) * Speed;
-        for (int index = 1; index < Points.Length; index++)
+        Points = Points.Select(point => new PointF(point.X + x, point.Y + y)).ToArray(),
+        Bounds = new RectangleF(Bounds.X + x, Bounds.Y + y, Bounds.Width, Bounds.Height),
+        Shift = new PointF(Shift.X + x, Shift.Y + y)
+    };
+
+    public static AnnotationMark Cut(RectangleF area) => new(AnnotationKind.Cut,
+        [area.Location, new(area.Right, area.Top), new(area.Right, area.Bottom), new(area.Left, area.Bottom)]) { Erase = true };
+
+    public static string Prefix(string text, int length) => text[..Math.Clamp(length, 0, text.Length)];
+
+    public static NoteLine[] Wrap(string text, Func<string, int> fit)
+    {
+        var lines = new List<NoteLine>();
+        int start = 0;
+        foreach (var paragraph in text.Split('\n'))
         {
-            var from = Points[index - 1];
-            var to = Points[index];
-            double distance = Distance(from, to);
-            if (distance > remaining)
+            string rest = paragraph;
+            while (rest.Length > 0)
             {
-                var visible = Points[..(index + 1)];
-                float fraction = (float)(remaining / distance);
-                visible[index] = new(from.X + (to.X - from.X) * fraction, from.Y + (to.Y - from.Y) * fraction);
-                return visible;
+                int fitted = Math.Max(fit(rest), System.Globalization.StringInfo.GetNextTextElementLength(rest));
+                if (fitted >= rest.Length) break;
+                lines.Add(new(start, rest[..fitted]));
+                start += fitted;
+                rest = rest[fitted..];
             }
-            remaining -= distance;
+            lines.Add(new(start, rest));
+            start += rest.Length + 1;
         }
-        return Points;
+        return lines.ToArray();
     }
 }
 
+readonly record struct NoteLine(int Start, string Text);
+
 /// The native marks of the desktop or one canvas, keyed by the core.
-sealed class AnnotationSurface(AnnotationMap map)
+sealed class AnnotationSurface(AnnotationMap map, InkCore core, ulong canvas = 0)
 {
-    public AnnotationMap Map { get; } = map;
+    bool active;
+
+    public AnnotationMap Map { get; set; } = map;
     public List<AnnotationMark> Marks { get; } = [];
+    public InkCursor Cursor { get; } = new(core, canvas);
     public PointF[] Selection { get; set; } = [];
-    public InkSnapshot? Copy { get; set; }
+    public InkSnapshot[] Copies { get; set; } = [];
+    public InkRegion[] Regions { get; set; } = [];
+    public long Settled { get; set; }
+    public AnnotationMark[] LiveInk => Marks.Where(mark => mark.Ink && mark.Key > Settled).ToArray();
+
+    public void Add(AnnotationMark mark, int place = -1) =>
+        Marks.Insert(place < 0 ? Marks.Count : place, mark with { Brush = core.Brush(canvas, mark) });
+
+    public void Place()
+    {
+        for (int index = 0; index < Regions.Length; index++) core.Place(index, Regions[index]);
+    }
+
+    public float Shift(long key)
+    {
+        foreach (var region in Regions)
+            foreach (var member in region.Members)
+                if (member.Key == key) return member.Y + region.Offset.Y;
+        return 0;
+    }
+
+    public InkLayer[] InkLayers()
+    {
+        if (Regions.Length == 0) return [new InkLayer(LiveInk, [])];
+        var marks = Marks.ToDictionary(mark => mark.Key);
+        return Regions.Where(region => !region.Hidden).Select(region => new InkLayer(region.Members
+                .Where(member => marks.ContainsKey(member.Key)).SelectMany(member => member.Cuts.Select(AnnotationMark.Cut)
+                    .Prepend(marks[member.Key].Moved(member.X, member.Y))).Select(mark => mark.Moved(region.Offset.X, region.Offset.Y)).ToArray(),
+                region.Covers.ToArray()))
+            .Append(new InkLayer(LiveInk, [])).ToArray();
+    }
+
+    public void Displace(HashSet<long> keys, PointF by, bool front)
+    {
+        for (int index = 0; index < Marks.Count; index++)
+            if (keys.Contains(Marks[index].Key)) Marks[index] = Marks[index].Moved(by.X, by.Y);
+        if (!front) return;
+        var raised = Marks.Where(mark => keys.Contains(mark.Key)).ToArray();
+        Marks.RemoveAll(mark => keys.Contains(mark.Key));
+        Marks.AddRange(raised);
+    }
 
     public void Interrupt()
     {
+        active = false;
         for (int index = 0; index < Marks.Count; index++)
-            if (Marks[index].Speed > 0) Marks[index] = Marks[index] with { Speed = 0 };
+            if (Marks[index].Drawn != null) Marks[index] = Marks[index] with { Drawn = null };
         Selection = [];
-        Copy = null;
+        Copies = [];
+        Cursor.Stop();
+    }
+
+    public bool Drawing => Marks.Any(mark => mark.Drawn != null);
+    public bool Playing => active || Cursor.Moving || Drawing || Selection.Length >= 2;
+
+    public bool Play(double now)
+    {
+        Advance(core.Frame(canvas, now, out active));
+        Cursor.Move(Marks, new NoteLayout(this), now);
+        return active;
+    }
+
+    public InkPlan Plan(bool fresh) => core.Plan(canvas, fresh);
+    public PointF[] Visible(AnnotationMark mark) =>
+        mark.Drawn == null || mark.Points.Length < 2 ? mark.Points : core.Path(canvas, mark);
+
+    public PointF[] Outline(AnnotationMark mark) => mark.Brush == null ? Visible(mark) : mark.Points;
+
+    public void Follow(IEnumerable<(long Key, long After)> follow)
+    {
+        foreach (var (key, after) in follow)
+        {
+            int index = Marks.FindIndex(mark => mark.Key == key);
+            if (index >= 0) Marks[index] = Marks[index] with { After = after };
+        }
+    }
+
+    void Advance(ReadOnlySpan<InkProgress> progress)
+    {
+        foreach (var step in progress)
+        {
+            int index = Marks.FindIndex(mark => mark.Key == (long)step.Key);
+            if (index >= 0) Marks[index] = Marks[index] with { Drawn = step.Drawn < step.Length ? step.Drawn : null };
+        }
+    }
+
+    public void Interrupt(HashSet<long> removed, IReadOnlyDictionary<long, double> stopped)
+    {
+        Marks.RemoveAll(mark => removed.Contains(mark.Key));
+        for (int index = 0; index < Marks.Count; index++)
+        {
+            var mark = Marks[index];
+            if (!stopped.TryGetValue(mark.Key, out double length)) continue;
+            Marks[index] = mark.Kind == AnnotationKind.Label
+                ? mark with { Drawn = null, Text = AnnotationMark.Prefix(mark.Text!, (int)length), Note = null }
+                : mark with { Drawn = null, Points = mark.Points.Length < 2 ? mark.Points : core.Path(canvas, mark) };
+        }
+        Interrupt();
     }
 
     public void Clear()
     {
         Marks.Clear();
+        Regions = [];
         Interrupt();
     }
 }

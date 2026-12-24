@@ -92,11 +92,10 @@ internal sealed class LatencyRecorder : IDisposable
 
     string? pausedBy;
 
-    internal void Gate(bool voicePaused, bool composerFocused)
+    internal void Gate(bool composerFocused)
     {
-        pausedBy = voicePaused ? "Voice paused" :
-            composerFocused ? "Input field focused" : null;
-        Record("gate", new { voicePaused, composerFocused });
+        pausedBy = composerFocused ? "Input field focused" : null;
+        Record("gate", new { composerFocused });
     }
 
     internal void PointerInterruption() => Record("pointerInterruption", new { });
@@ -122,8 +121,7 @@ internal sealed class LatencyRecorder : IDisposable
             source = source.ToString(), success, interrupted, voice,
             reason = WindowsLatency.CloseReason(reason), errorType = error?.GetType().Name,
             video = NativeVideo.Failure.From(error),
-            serverCode = serverFailure?.LogCode, serverType = serverFailure?.LogType,
-            reconnectVoice = serverFailure?.ReconnectVoice
+            serverCode = serverFailure?.LogCode, serverType = serverFailure?.LogType
         };
 
     void Sample(bool final)

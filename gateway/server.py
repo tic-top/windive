@@ -6,7 +6,7 @@ import logging
 import os
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import aioice.ice
 import numpy as np
@@ -16,9 +16,26 @@ from aiortc.codecs.h264 import H264Decoder
 from aiortc.mediastreams import AudioStreamTrack, MediaStreamError
 from av import AudioResampler, VideoFrame
 
+import capabilities
+import evidence
+import receipts
+import scheduler
 import sglang_session
+import tasks
 import terra
 import voice
+from boundary import DESCRIPTIONS, reobserve_reason
+
+AUDIO_RATE = 16000
+AUDIO_TOKEN_BYTES = AUDIO_RATE * 2 * 80 // 1000
+AUDIO_MAX_BYTES = AUDIO_RATE * 2 * 30
+STUCK_TURNS_SAVED = 60
+STUCK_MESSAGES = {
+    "repeated": "The model got stuck repeating the same action",
+    "unreadable": "The model got stuck sending unreadable replies",
+    "refused": "The model got stuck sending commands the computer refused",
+    "unsupported": "The model got stuck sending commands this client does not offer",
+}
 
 
 def remote_audio_sendrecv(sdp):
@@ -66,13 +83,17 @@ class Frame:
     received: float
     stamp: int
     view_info: object = None
+    captured: float | None = None
+    cached_thumbnail: object = field(default=None, repr=False, compare=False)
 
     @property
     def size(self):
         return self.video.width, self.video.height
 
     def thumbnail(self):
-        return self.video.reformat(width=96, height=64, format="rgb24").to_ndarray().astype(np.int16)
+        if self.cached_thumbnail is None:
+            self.cached_thumbnail = self.video.reformat(width=96, height=64, format="rgb24").to_ndarray().astype(np.int16)
+        return self.cached_thumbnail
 
 
 def difference(before, after):
@@ -91,8 +112,129 @@ class ServerState(str, Enum):
     INTERRUPTED = "interrupted"
 
 
+class Reply:
+    def __init__(self, session, frame):
+        self.session = session
+        self.frame = frame
+        self.actions = []
+        self.sent = 0
+        self.typed = ""
+        self.verdict = None
+        self.unreadable = False
+        self.refused = []
+        self.task_id = getattr(getattr(session, "book", None), "active_id", None)
+        self.aliases = {}
+        self.held = None
+
+    def stop(self):
+        self.verdict = "interrupted"
+        sent = sum(action["type"] not in ("wait", "task") for action in self.actions[:self.sent])
+        shown = self.typed[:-1] if self.session.draft else ""
+        typed = f' The text being written stopped after "{shown[-80:]}"' if shown.strip() else ""
+        return f"Commands sent: {sent}.{typed}"
+
+    def preview(self, action, added):
+        session = self.session
+        if session.capabilities.preview_refusal(action):
+            return
+        if not session.confirmed.is_set() or self.verdict not in (None, "run") or self.may_repeat(action):
+            return
+        if not self.sent and session.screen_changed(self.frame):
+            return
+        updates = self.finished(action)
+        if self.sent == len(self.actions):
+            self.blocked([action])
+        if self.verdict not in (None, "run"):
+            session.drop_draft()
+            if updates:
+                session.send_batch(updates)
+            return
+        field = "points" if action["type"] == "stroke" else "text"
+        if not session.draft:
+            session.draft, added = uuid.uuid4().hex, action[field]
+            typing = action["type"] == "text"
+            begin = {"op": "begin", "command_id": session.draft, "input_video_capture_ntp_ms": self.frame.stamp,
+                     "command_type": "computer.text" if typing else "computer.ink"}
+            if field == "points":
+                begin["preview"] = terra.PEN | {"points": terra.ink_points(added)}
+                added = []
+            elif not typing:
+                at = [action["x"], action["y"]] if "x" in action else terra.say_position(self.frame.size)
+                begin["preview"] = {"tool": "text1", "points": [f"{at[0]},{at[1]}"]}
+            updates.append(begin)
+        if added:
+            updates.append({"op": "delta", "command_id": session.draft, "field": field,
+                            "append": terra.ink_points(added) if field == "points" else added})
+        self.typed = action["text"] if action["type"] == "text" else ""
+        session.send_batch(updates)
+
+    def may_repeat(self, action):
+        last = self.session.history[-1:]
+        if self.actions or not last or last[0]["type"] != action["type"]:
+            return False
+        if action["type"] == "stroke":
+            return last[0]["points"][:len(action["points"])] == action["points"]
+        return last[0]["text"].startswith(action["text"])
+
+    def refuse(self, reasons):
+        self.refused = list(reasons)
+
+    def add(self, action):
+        action, reason = self.session.capabilities.restrict(action)
+        if reason:
+            self.refused.append(reason)
+        self.actions.append(action)
+
+    def flush(self):
+        if self.actions and self.actions[-1]["type"] == "finish" and (self.session.unread() or self.session.pending_nack):
+            self.actions[-1] = {"type": "wait"}
+        updates = self.finished()
+        if self.verdict not in (None, "run"):
+            self.session.drop_draft()
+        if updates:
+            self.session.send_batch(updates)
+
+    def blocked(self, ahead):
+        done = self.actions[:self.sent]
+        upcoming = self.actions[self.sent:] + ahead
+        reason = reobserve_reason(done, upcoming)
+        if reason:
+            self.verdict, self.held = "held", (reason, self.describe(upcoming[0]))
+        return bool(reason)
+
+    @staticmethod
+    def describe(action):
+        return f"press {action['key']}" if action["type"] == "press" else action["type"]
+
+    def held_summary(self):
+        if not self.held:
+            return ""
+        sent = sum(action["type"] != "wait" for action in self.actions[:self.sent])
+        reason, kind = self.held
+        return f"Commands sent: {sent}. Held until the next picture: {kind} ({DESCRIPTIONS[reason]})."
+
+    def finished(self, ahead=None):
+        updates = []
+        while self.session.confirmed.is_set() and self.verdict in (None, "run") and self.sent < len(self.actions):
+            action = self.actions[self.sent]
+            if action["type"] == "task":
+                self.sent += 1
+                updates += self.session.dispatch(action, self.frame, self.task_id, self.aliases)
+                continue
+            if self.verdict is None:
+                self.verdict = self.session.judge(action, self.frame)
+                continue
+            if self.blocked([ahead] if ahead else []):
+                break
+            self.sent += 1
+            if action["type"] != "wait":
+                updates += self.session.dispatch(action, self.frame)
+        return updates
+
+
 class Session:
-    def __init__(self, http, platform):
+    def __init__(self, http, platform, *, abilities=None):
+        self.capabilities = abilities or capabilities.Capabilities.unrestricted(platform)
         self.http = http
         self.platform = platform
         self.id = uuid.uuid4().hex
@@ -106,44 +248,79 @@ class Session:
         self.state = ServerState.IDLE
         self.latest = None
         self.batch = 0
+        self.draft = None
+        self.reply = None
+        self.interruptible = os.getenv("SD_INTERRUPT", "1") != "0"
         self.pending = set()
+        self.unreported = []
+        self.receipts = receipts.ReceiptLedger(time.monotonic(), platform=platform)
+        self.capture_clock = receipts.CaptureClock()
         self.acked = asyncio.Event()
         self.acked.set()
-        self.task = ""
+        self.acked_at = 0.0
+        self.book = tasks.TaskBook(keeps=self.keeps_tasks)
         self.history = []
         self.last_action_frame = None
         self.confirmed = asyncio.Event()
         self.speech = None
         self.ignore_speech = False
         self.finished = False
-        self.started_at = time.monotonic()
+        self.started_at = self.receipts.origin
         self.nack_watermark = 0.0
-        self.rtt_s = 0.0
         self.held_modifiers = []
         self.pending_user_text = ""
         self.pending_speech_text = ""
         self.pending_receipt = ""
         self.pending_nack = ""
+        self.pending_interruption = ""
+        self.pending_hold = ""
         self.inspect_base_size = None
+        self.inspect_base_stamp = 0
         self.inspect_started_stamp = None
+        self.inspect_frame = None
+        self.inspect_command_id = None
+        self.inspect_detail = None
+        self.inspect_timeout_s = 8.0
+        self.pending_changed = asyncio.Event()
         self.watch_heartbeat_s = float(os.getenv("SD_WATCH_HEARTBEAT_S", "2.0"))
+        self.quiet_wake_s = float(os.getenv("SD_QUIET_WAKE_S", "0.3"))
+        self.quiet_idle_s = float(os.getenv("SD_QUIET_IDLE_S", "60"))
         self.max_steps = int(os.getenv("SD_MAX_STEPS", "24"))
+        self.stuck_limit = int(os.getenv("SD_STUCK_LIMIT", "5"))
+        self.stuck_replies = 0
+        self.issued = {}
+        self.refusal = None
+        self.refused_replies = 0
         self.audio_buffer = bytearray()
-        self.voice_pending = False
-        self.voice_turns = os.getenv("SD_VOICE_TURNS") == "1" and os.getenv("SD_ASR") == "native"
-        self.voice_active = False
-        self.voiced_bytes = 0
-        self.last_voice_at = None
-        self.voice_started_at = None
-        self.fresh_voice = False
-        self.audio_max_bytes = 16000 * 2 * 30
-        self.audio_preroll_bytes = 16000 * 2 * 300 // 1000
-        self.audio_rms_threshold = float(os.getenv("SD_AUDIO_RMS_THRESHOLD", "300"))
         self.stream = (
-            sglang_session.SglangStreamSession(http, platform)
+            sglang_session.SglangStreamSession(http, platform, abilities=self.capabilities, book=self.book)
             if os.getenv("SD_BACKEND", "chat").lower() == "sglang"
             else None
         )
+
+    def taught_tasks(self):
+        return self.stream is not None and getattr(self.stream, "prompt_mode", "") in ("extended", "harness")
+
+    def keeps_tasks(self):
+        return self.taught_tasks() and (tasks.enabled() or self.book.engaged or self.stream.prompt_mode == "harness")
+
+    @property
+    def task(self):
+        return self.book.request()
+
+    @property
+    def supports_hangup(self):
+        return self.capabilities.hangup
+
+    @supports_hangup.setter
+    def supports_hangup(self, enabled):
+        self.capabilities = self.capabilities.with_hangup(enabled)
+        if self.stream:
+            self.stream.abilities = self.capabilities
+
+    @property
+    def rtt_s(self):
+        return self.receipts.round_trip_bound()
 
     def transition(self, next_state):
         if self.state != next_state:
@@ -165,97 +342,131 @@ class Session:
         if self.stream:
             await self.stream.close()
         await self.peer.close()
+        if isinstance(self.stream, sglang_session.SglangStreamSession):
+            await asyncio.gather(*self.stream.closing, return_exceptions=True)
+            await self.stream.close()
 
     def send(self, kind, **fields):
         if self.channel.readyState == "open":
             self.channel.send(json.dumps(dict(type=kind, event_id=uuid.uuid4().hex, **fields)))
 
-    def interrupt(self, next_state=ServerState.IDLE):
+    def unread(self):
+        return bool(self.stream and self.pending_user_text)
+
+    def busy(self):
+        return self.worker is not None and not self.worker.done()
+
+    def interrupt(self, next_state=ServerState.IDLE, resume=False):
+        resume = resume and self.busy() and self.stream and self.confirmed.is_set()
         if self.worker:
             self.worker.cancel()
         self.worker = None
+        self.cancel_inspect()
+        if self.reply:
+            self.pending_interruption = self.reply.stop()
+            self.reply = None
+        self.drop_draft()
         self.transition(next_state)
+        if resume:
+            self.worker = self.spawn(self.resume())
 
-    def fail(self, message):
+    async def resume(self):
+        start = time.monotonic()
+        refreshed = False
+        while not self.visible():
+            if not refreshed and time.monotonic() - start >= 0.25:
+                refreshed = True
+                await self.request_video_refresh()
+            await asyncio.sleep(0.03)
+        await self.run()
+
+    def visible(self):
+        return self.latest and self.latest.received >= self.nack_watermark
+
+    def fail(self, message, **details):
         logging.warning("SD session failed: %s", message)
         self.interrupt()
         self.finished = True
-        self.send("error", error={"code": "gateway_error", "message": message})
+        self.send("error", error={"code": "gateway_error", "message": message, **details})
+
+    def stuck_reason(self, reply):
+        idle = all(action["type"] in ("wait", "task") for action in reply.actions)
+        unsupported = bool(reply.refused) and idle and reply.verdict != "interrupted"
+        reason = ("unreadable" if reply.unreadable else "repeated" if reply.verdict == "repeated"
+                  else "unsupported" if unsupported else None)
+        self.stuck_replies = self.stuck_replies + 1 if reason else 0
+        return reason if 0 < self.stuck_limit <= self.stuck_replies else None
+
+    async def refused_too_often(self):
+        if not self.refusal:
+            return False
+        refusal, self.refusal = self.refusal, None
+        self.refused_replies += 1
+        if not 0 < self.stuck_limit <= self.refused_replies:
+            return False
+        detail = f"{refusal['command']['type']} {refusal['code']}"
+        await self.end_stuck("refused", self.refused_replies, refusal, self.latest, detail)
+        return True
+
+    async def end_stuck(self, reason, count, action, frame, detail=""):
+        native = isinstance(self.stream, sglang_session.SglangStreamSession)
+        report = {
+            "reason": reason, "count": count, "session": self.id, "platform": self.platform,
+            "seconds": round(time.monotonic() - self.started_at, 1), "task": self.task,
+            "action": action, "history": self.history,
+            "turns": self.stream.transcript_log[-STUCK_TURNS_SAVED:] if native else [],
+            "stream": {name: getattr(self.stream, name) for name in (
+                "profile_name", "prompt_mode", "context_limit", "estimated_tokens", "rollovers")} if native else None,
+        }
+        try:
+            folder = await asyncio.to_thread(evidence.save, report, frame.video.to_image())
+            logging.warning("Stuck session saved to %s", folder)
+        except OSError as error:
+            logging.warning("Stuck session could not be saved: %s", error)
+        self.fail(f"{STUCK_MESSAGES[reason]} ({', '.join(filter(None, [f'{count} times', detail]))})", type="model_stuck")
 
     def push_audio_pcm(self, pcm_bytes):
-        if self.finished or not pcm_bytes:
+        if self.finished or not self.stream:
             return
         self.audio_buffer.extend(pcm_bytes)
-        if len(self.audio_buffer) > self.audio_max_bytes:
-            del self.audio_buffer[:-self.audio_max_bytes]
-        samples = np.frombuffer(pcm_bytes, dtype=np.int16)
-        if samples.size == 0:
-            return
-        rms = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2)))
-        if rms < self.audio_rms_threshold:
-            if not self.voice_pending:
-                self.voiced_bytes = 0
-                del self.audio_buffer[:-self.audio_preroll_bytes]
-            return
-        if self.voice_turns:
-            now = time.monotonic()
-            if not self.voice_pending:
-                self.voiced_bytes += len(pcm_bytes)
-                if self.voiced_bytes < 16000 * 2 * 60 // 1000:
-                    return
-                self.voiced_bytes = 0
-                self.voice_started_at = now
-                self.fresh_voice = self.last_voice_at is None or now - self.last_voice_at >= 0.45
-            self.last_voice_at = now
-        self.voice_pending = True
-        if self.state in (ServerState.IDLE, ServerState.INTERRUPTED) and (self.worker is None or self.worker.done()):
+        del self.audio_buffer[:-AUDIO_MAX_BYTES]
+        if not self.busy() and self.visible() and self.audio_ready():
             self.confirmed.set()
             self.worker = self.spawn(self.run())
 
+    def audio_ready(self):
+        return len(self.audio_buffer) >= AUDIO_TOKEN_BYTES
+
     def drain_audio_pcm(self):
-        if not self.voice_pending:
+        if not self.audio_ready():
             return b""
-        self.voice_pending = False
         data = bytes(self.audio_buffer)
         self.audio_buffer.clear()
         return data
 
-    def clear_audio(self):
-        self.audio_buffer.clear()
-        self.voiced_bytes = 0
-        self.voice_pending = False
-        self.last_voice_at = None
-        self.voice_started_at = None
-        self.fresh_voice = False
-
-    async def prepare_voice_turn(self):
-        self.voice_active = True
-        if self.fresh_voice:
-            self.task = ("Follow the latest spoken instruction using the current image. "
-                         "If the instruction is clear, act now. Ignore background noise "
-                         "and wait if there is no clear instruction.")
-            self.pending_receipt = ""
-        await self.stream.prepare_voice(fresh=self.fresh_voice)
-        while self.voice_pending:
-            now = time.monotonic()
-            if now - self.last_voice_at >= 0.32 or now - self.voice_started_at >= 2.4:
-                return
-            await asyncio.sleep(0.02)
-
-    def submit(self, text, final=True, source="text"):
-        self.interrupt()
-        if self.voice_turns:
-            self.clear_audio()
-            self.voice_active = False
-        self.task = text
+    def submit(self, text, final=True, source="text", registered=False):
         if source == "speech":
+            self.hear(text, final)
             self.pending_speech_text = text
         else:
-            self.pending_user_text = text
+            if not registered:
+                self.book.submit(text)
+            self.pending_user_text = "\n".join(filter(None, [self.pending_user_text, text]))
+            if self.stream and self.busy() and not self.interruptible:
+                return
+        self.interrupt()
+        self.refusal, self.refused_replies = None, 0
         self.confirmed.clear()
         if final:
             self.confirmed.set()
         self.worker = self.spawn(self.run())
+
+    def harness(self):
+        return self.stream.harness if isinstance(self.stream, sglang_session.SglangStreamSession) else None
+
+    def hear(self, text, final):
+        if self.harness() is None:
+            self.book.hear(text, final)
 
     def transcript(self, text, final):
         if self.finished:
@@ -266,8 +477,10 @@ class Session:
         if text and text != self.speech:
             self.submit(text, final, source="speech")
         elif final and text:
+            self.hear(text, True)
             self.confirmed.set()
         elif final and self.speech:
+            self.book.drop_draft()
             self.interrupt()
         self.speech = None if final else text
 
@@ -281,44 +494,51 @@ class Session:
                 text = event["text"]
                 if not isinstance(text, str) or not text.strip() or len(text.encode()) > 8192:
                     raise ValueError()
-                self.send("input.accepted", delivery="inference_transport", client_event_id=event["event_id"])
+                event_id, submission_id = event["event_id"], event.get("submission_id")
+                if submission_id is not None and not (
+                        isinstance(submission_id, str) and 0 < len(submission_id) <= 512 and submission_id.strip()):
+                    raise ValueError()
+                accepted = dict(client_event_id=event_id)
+                if submission_id is not None:
+                    accepted["submission_id"] = submission_id
+                self.send("input.accepted", delivery="inference_transport", **accepted)
+                entry = self.book.submit(text, event_id, submission_id)
+                if entry.duplicate:
+                    return
                 self.ignore_speech |= self.speech is not None
                 self.speech = None
-                self.submit(text)
+                self.submit(text, registered=True)
             elif kind == "computer.command.results":
-                statuses = []
-                for result in event["results"]:
-                    statuses.append(f"{result['command_id'][:8]}:{result['status']}")
-                    if result["command_id"] in self.pending:
-                        self.pending.remove(result["command_id"])
-                        if result["status"] != "succeeded":
-                            logging.info("Command interrupted by client, user_input=%s", result.get("code") == "user_input")
-                            self.interrupt()
+                statuses = self.apply_results(event["results"])
                 if statuses:
-                    self.pending_receipt = ", ".join(statuses)
+                    self.pending_receipt = ", ".join(filter(None, [self.pending_receipt, *statuses]))
                 modifiers = event.get("held_modifiers")
                 if isinstance(modifiers, list):
                     self.held_modifiers = [m for m in modifiers if isinstance(m, str)]
-                if not self.pending:
+                if not self.pending and not self.acked.is_set():
+                    self.acked_at = time.monotonic()
                     self.acked.set()
             elif kind == "audio_clear":
+                if self.speech is not None:
+                    self.book.drop_draft()
                 self.speech = None
                 self.pending_speech_text = ""
-                if self.voice_turns and (self.voice_active or self.voice_pending) and not self.pending_user_text:
-                    self.interrupt()
-                self.clear_audio()
+                self.audio_buffer.clear()
             elif kind in ("computer.input.nack", "session.close"):
-                next_state = ServerState.INTERRUPTED if kind == "computer.input.nack" else ServerState.IDLE
-                self.interrupt(next_state)
+                takeover = kind == "computer.input.nack"
+                if self.interruptible or not self.stream or not takeover:
+                    self.interrupt(ServerState.INTERRUPTED if takeover else ServerState.IDLE, resume=takeover)
+                if self.speech is not None:
+                    self.book.drop_draft()
                 self.ignore_speech |= self.speech is not None
                 self.speech = None
                 self.pending.clear()
-                self.inspect_base_size = None
-                self.inspect_started_stamp = None
+                if takeover:
+                    self.receipts.nack()
+                self.pending_changed.set()
+                self.cancel_inspect()
                 self.acked.set()
                 if kind == "computer.input.nack":
-                    if self.voice_turns:
-                        self.clear_audio()
                     self.nack_watermark = time.monotonic()
                     modifiers = event.get("held_modifiers")
                     if isinstance(modifiers, list):
@@ -336,8 +556,35 @@ class Session:
         except (KeyError, TypeError, ValueError):
             self.fail("Invalid SD control event")
 
+    def apply_results(self, results):
+        statuses = []
+        now = time.monotonic()
+        for result in results:
+            if not isinstance(result, dict) or "command_id" not in result or "status" not in result:
+                raise ValueError()
+            verdict, entry = self.receipts.receive(result, now)
+            if verdict != receipts.ACCEPTED:
+                logging.info("Ignored %s command receipt", verdict)
+                continue
+            command_id = entry.command_id
+            statuses.append(f"{command_id[:8]}:{entry.status}")
+            if self.issued.get(command_id, {}).get("type") == "computer.confirm":
+                self.nack_watermark = time.monotonic()
+            if command_id in self.pending:
+                self.pending.remove(command_id)
+                self.pending_changed.set()
+                if command_id == self.inspect_command_id and not entry.confirmed:
+                    self.cancel_inspect()
+                if entry.status == "failed" and command_id in self.issued:
+                    self.refusal = {"command": self.issued[command_id], "code": result.get("code")}
+                if not entry.confirmed:
+                    logging.info("Command interrupted by client, user_input=%s", result.get("code") == "user_input")
+                    if self.interruptible or not self.stream:
+                        self.interrupt(resume=True)
+        return statuses
+
     async def consume_native_audio(self, track):
-        resampler = AudioResampler(format="s16", layout="mono", rate=16000)
+        resampler = AudioResampler(format="s16", layout="mono", rate=AUDIO_RATE)
         while not self.finished:
             audio = await track.recv()
             for resampled in resampler.resample(audio):
@@ -361,15 +608,10 @@ class Session:
                     stamp = capture_stamp(video)
                     if stamp and (not self.latest or stamp > self.latest.stamp):
                         view_info = sglang_session.parse_view_sei(video)
-                        frame = Frame(video, time.monotonic(), stamp, view_info)
+                        received = time.monotonic()
+                        frame = Frame(video, received, stamp, view_info, captured=self.capture_clock.observe(stamp, received))
                         self.latest = frame
-                        if self.inspect_base_size and (
-                            frame.size[0] > self.inspect_base_size[0]
-                            and frame.size[1] > self.inspect_base_size[1]
-                        ):
-                            self.inspect_base_size = None
-                            self.inspect_started_stamp = frame.stamp
-                            self.send("computer.inspect.started", input_video_capture_ntp_ms=frame.stamp)
+                        self.accept_inspect_frame(frame)
         except MediaStreamError:
             return
         except Exception as error:
@@ -389,10 +631,13 @@ class Session:
         submitted_ntp_ms = time.time_ns() // 1_000_000 + 2_208_988_800_000
         prefer_fresh = allow_static and self.pending_user_text and self.peer.getReceivers()
         static_deadline = None
-        candidate = None
         requested_refresh = False
         while time.monotonic() - start < 5:
-            if previous and candidate is None and not requested_refresh and time.monotonic() - start >= 0.25:
+            frame = self.latest
+            stale = frame and frame.received < self.nack_watermark
+            if (previous or stale) and not requested_refresh and time.monotonic() - start >= 0.25:
+                if previous and frame and frame.stamp > previous.stamp and not stale:
+                    return frame
                 requested_refresh = True
                 await self.request_video_refresh()
             frame = self.latest
@@ -407,113 +652,215 @@ class Session:
                     await asyncio.sleep(0.01)
                     continue
                 if frame.received > boundary and (not previous or frame.stamp > previous.stamp):
-                    if not previous:
-                        return frame
-                    elapsed = time.monotonic() - start
-                    if elapsed > 0.85:
-                        return frame
-                    if difference(previous, frame) > 0.001:
-                        if candidate and difference(candidate, frame) < 0.003:
-                            if frame.received - candidate.received >= 0.06:
-                                return frame
-                        else:
-                            candidate = frame
+                    return frame
             await asyncio.sleep(0.03)
         raise TimeoutError("video")
 
-    async def watch_for_change(self, previous, *, heartbeat=True, refresh=False):
-        self.transition(ServerState.WATCHING)
-        start = time.monotonic()
-        voice_started = None
-        while not self.finished:
-            frame = self.latest
-            if self.voice_pending:
-                if self.voice_turns:
-                    return frame or previous
-                if voice_started is None:
-                    voice_started = time.monotonic()
-                if len(self.audio_buffer) >= 16000 * 2 or time.monotonic() - voice_started >= 0.55:
-                    return frame or previous
-            else:
-                voice_started = None
-            if frame and frame.stamp > previous.stamp and difference(previous, frame) > 0.001:
-                return frame
-            if refresh and time.monotonic() - start >= 0.25:
-                refresh = False
-                await self.request_video_refresh()
-            if heartbeat and self.watch_heartbeat_s > 0 and time.monotonic() - start >= self.watch_heartbeat_s:
-                return frame or previous
-            await asyncio.sleep(0.03)
-        return previous
+    def moved(self, before, after):
+        return difference(before, after) > 0.001
 
-    async def wait_for_inspect(self, base_size, timeout=3.0):
-        self.transition(ServerState.INSPECTING)
-        self.inspect_base_size = base_size
+    async def watch_for_change(self, previous, shown, *, heartbeat=True, since=None, deadline=None):
+        self.transition(ServerState.WATCHING)
+        return await scheduler.watch(self, previous, shown, quiet=heartbeat, since=since, deadline=deadline)
+
+    def begin_inspect(self, command_id, frame):
+        self.inspect_command_id = command_id
+        self.inspect_base_size = frame.size
+        self.inspect_base_stamp = frame.stamp
         self.inspect_started_stamp = None
+        self.inspect_frame = None
+
+    def cancel_inspect(self):
+        self.inspect_command_id = None
+        self.inspect_base_size = None
+        self.inspect_started_stamp = None
+        self.inspect_frame = None
+
+    def accept_inspect_frame(self, frame):
+        base = self.inspect_base_size
+        if not base or frame.stamp <= self.inspect_base_stamp:
+            return False
+        if frame.size[0] <= base[0] or frame.size[1] <= base[1]:
+            return False
+        self.inspect_base_size = None
+        self.inspect_frame = frame
+        if self.inspect_started_stamp != frame.stamp:
+            self.inspect_started_stamp = frame.stamp
+            self.send("computer.inspect.started", input_video_capture_ntp_ms=frame.stamp)
+        return True
+
+    async def wait_for_inspect(self, timeout=None):
+        self.transition(ServerState.INSPECTING)
+        timeout = self.inspect_timeout_s if timeout is None else timeout
         start = time.monotonic()
         while time.monotonic() - start < timeout:
-            frame = self.latest
-            if frame and frame.size[0] > base_size[0] and frame.size[1] > base_size[1]:
-                if self.inspect_started_stamp != frame.stamp:
-                    self.inspect_base_size = None
-                    self.inspect_started_stamp = frame.stamp
-                    self.send("computer.inspect.started", input_video_capture_ntp_ms=frame.stamp)
+            if self.inspect_frame is None and self.latest:
+                self.accept_inspect_frame(self.latest)
+            if self.inspect_frame is not None:
+                frame, self.inspect_frame = self.inspect_frame, None
                 return frame, True
-            await asyncio.sleep(0.03)
-        self.inspect_base_size = None
+            if self.inspect_base_size is None:
+                break
+            await asyncio.sleep(0.01)
+        self.cancel_inspect()
         return self.latest, False
 
-    def dispatch(self, commands, stamp):
-        updates = []
-        for command in commands:
+    def send_batch(self, updates):
+        self.batch += 1
+        self.send("computer.commands", batch_seq=self.batch, updates=updates)
+
+    def drop_draft(self):
+        if self.draft:
+            self.send_batch([{"op": "cancelled", "command_id": self.draft}])
+            self.draft = None
+
+    def screen_changed(self, frame):
+        detail = self.inspect_detail
+        if detail and detail[0] is frame and detail[1].size == self.latest.size:
+            return difference(detail[1], self.latest) > 0.08
+        return difference(frame, self.latest) > 0.08
+
+    def judge(self, action, frame):
+        if self.screen_changed(frame):
+            return "changed"
+        reference = self.last_action_frame
+        if (action["type"] != "wait" and reference and self.history[-1:] == [action]
+                and difference(reference, frame) <= 0.001):
+            logging.info("Suppressed repeated action on an unchanged screen")
+            return "repeated"
+        return "run"
+
+    def dispatch_task(self, action, frame, current, aliases):
+        if not self.taught_tasks():
+            logging.info("Ignored task action: this prompt mode has no task actions")
+            self.unreported.append(())
+            return []
+        self.book.engaged = True
+        harness = self.harness()
+        outcome = (harness.apply if harness else self.book.apply)(action, current, aliases)
+        if not outcome.applied:
+            logging.info("Ignored task action: %s", outcome.detail)
+        updates, issued = [], []
+        for command in outcome.commands:
             command_id = uuid.uuid4().hex
             updates.append(dict(command_id=command_id, op="ready", command=command,
-                                input_video_capture_ntp_ms=stamp))
+                                input_video_capture_ntp_ms=frame.stamp))
             self.pending.add(command_id)
+            self.issued[command_id] = command
+            issued.append((command_id, command["type"]))
+        if not updates:
+            self.unreported.append(())
+            return updates
+        self.unreported.append(self.receipts.issue("task", issued, frame.stamp, time.monotonic()).ids)
         self.acked.clear()
-        self.batch += 1
         self.transition(ServerState.ACTING)
-        self.send("computer.commands", batch_seq=self.batch, updates=updates)
+        return updates
+
+    def dispatch(self, action, frame, current=tasks.ACTIVE, aliases=None):
+        if action["type"] == "task":
+            return self.dispatch_task(action, frame, current, aliases)
+        updates = []
+        if reason := self.capabilities.refusal(action):
+            logging.info("Refused %s: %s", action.get("type"), reason)
+            return updates
+        hangup = self.supports_hangup and self.stream is not None and self.stream.prompt_mode in ("extended", "harness")
+        commands = terra.commands(action, frame.size, hangup=hangup)
+        if reason := next(filter(None, map(self.capabilities.command_refusal, commands)), None):
+            logging.info("Refused %s: %s", action.get("type"), reason)
+            return updates
+        issued = []
+        for command in commands:
+            if command["type"] == "computer.hangup":
+                self.finished = True
+                self.book.end("hangup")
+                self.audio_buffer.clear()
+            streamed = self.draft and command["type"] in ("computer.text", "computer.ink")
+            command_id = self.draft if streamed else uuid.uuid4().hex
+            if streamed:
+                self.draft = None
+            if command["type"] == "computer.inspect":
+                self.begin_inspect(command_id, frame)
+            updates.append(dict(command_id=command_id, op="ready", command=command,
+                                input_video_capture_ntp_ms=frame.stamp))
+            self.pending.add(command_id)
+            self.issued[command_id] = command
+            issued.append((command_id, command["type"]))
+        self.unreported.append(self.receipts.issue(action["type"], issued, frame.stamp, time.monotonic()).ids)
+        self.acked.clear()
+        self.transition(ServerState.ACTING)
+        return updates
+
+    async def wait_acked(self):
+        while not self.acked.is_set():
+            waiting = len(self.pending)
+            try:
+                await asyncio.wait_for(self.acked.wait(), 12)
+            except TimeoutError:
+                if len(self.pending) >= waiting:
+                    raise
+
+    async def wait_peers_acked(self, inspect_id):
+        while self.pending - {inspect_id}:
+            waiting = len(self.pending)
+            self.pending_changed.clear()
+            try:
+                await asyncio.wait_for(self.pending_changed.wait(), 12)
+            except TimeoutError:
+                if len(self.pending) >= waiting:
+                    raise
 
     async def run(self):
         try:
             if not self.confirmed.is_set():
                 await asyncio.sleep(0.45)
-            if self.stream and self.voice_pending and not self.voice_turns:
-                await self.stream.prepare_voice()
             previous = None
             boundary = max(self.nack_watermark, time.monotonic() - 0.5)
             prefetched_frame = None
             prefetched_inspect = False
+            prefetched_same = False
+            shown = None
+            quiet = scheduler.Quiet(self.quiet_idle_s)
             step = 0
             while self.max_steps <= 0 or step < self.max_steps:
                 step += 1
-                await asyncio.wait_for(self.acked.wait(), 12)
-                fresh_voice = False
-                if self.stream and self.voice_turns and self.voice_pending and not self.pending_user_text:
-                    fresh_voice = self.fresh_voice
-                    await self.prepare_voice_turn()
-                    if prefetched_frame is not None and self.latest is not None:
-                        prefetched_frame = self.latest
-                if prefetched_frame is not None:
+                await self.wait_acked()
+                if await self.refused_too_often():
+                    return
+                self.issued.clear()
+                if prefetched_frame is not None and prefetched_frame.received >= self.nack_watermark:
                     frame = prefetched_frame
                     is_inspect = prefetched_inspect
+                    unchanged = prefetched_same
+                    confirmed_detail = prefetched_inspect
                     prefetched_frame = None
                     prefetched_inspect = False
                     self.transition(ServerState.PERCEIVING)
                 else:
-                    frame = await self.select(previous, boundary, allow_static=(previous is None))
+                    prefetched_frame = None
+                    confirmed_detail = False
+                    frame = await self.select(previous, max(boundary, self.nack_watermark), allow_static=(previous is None))
                     is_inspect = bool(
                         previous and frame.size[0] > previous.size[0] and frame.size[1] > previous.size[1]
                     )
+                    unchanged = False
+                prefetched_same = False
+                if not unchanged:
+                    shown = frame
+                self.inspect_detail = (frame, previous) if confirmed_detail else None
                 self.transition(ServerState.THINKING)
+                heard = False
+                reply = Reply(self, frame)
                 if self.stream:
+                    extended = self.stream.prompt_mode in ("extended", "harness")
                     turn = sglang_session.TurnInput(
                         monotonic_s=time.monotonic() - self.started_at,
-                        frame_time_s=frame.received - self.started_at,
+                        frame_time_s=(frame.received if frame.captured is None else frame.captured) - self.started_at,
+                        frame_time_note="arrival time" if frame.captured is None else "",
                         rtt_s=self.rtt_s,
+                        rtt_note="" if self.rtt_s is None else "upper bound",
+                        command_receipts=self.receipts.describe(),
                         held_modifiers=list(self.held_modifiers),
-                        confirmed_commands=[] if fresh_voice else [a.get("type", "") for a in self.history[-6:]],
+                        confirmed_commands=self.receipts.confirmed_actions(),
                         image=frame.video.to_image(),
                         image_size=frame.size,
                         capture_ntp_ms=frame.stamp,
@@ -521,75 +868,106 @@ class Session:
                         speech_text=self.pending_speech_text,
                         receipt_summary=self.pending_receipt,
                         nack_summary=self.pending_nack,
+                        interrupted_summary=self.pending_interruption,
+                        held_summary=self.pending_hold,
                         view_info=frame.view_info,
                         is_inspect=is_inspect,
+                        unchanged=unchanged,
                         audio_pcm=self.drain_audio_pcm(),
+                        succeeded=self.receipts.succeeded(self.unreported),
+                        task_summary=self.book.notice(include=extended and self.stream.turns != 0),
                     )
+                    self.unreported = []
+                    heard = bool(turn.audio_pcm or turn.user_text)
+                    self.reply = reply
                     self.pending_user_text = ""
                     self.pending_speech_text = ""
                     self.pending_receipt = ""
                     self.pending_nack = ""
-                    action, elapsed = await self.stream.step(turn, self.task)
-                    self.rtt_s = elapsed
+                    self.pending_interruption = ""
+                    self.pending_hold = ""
+                    action, elapsed = await self.stream.step(turn, self.book.context() or sglang_session.VOICE_TASK, reply)
                     logging.info("SGLang %s frame=%dx%d audio_ms=%d generate_ms=%.1f",
                                  self.stream.profile_name, *frame.size, len(turn.audio_pcm) // 32, elapsed * 1000)
                 else:
                     context = dict(platform=self.platform, task=self.task, previous_actions=self.history[-8:])
+                    if limits := self.capabilities.prompt():
+                        context["client_limits"] = limits
                     action = await terra.decide(self.http, frame.video.to_image(), context)
+                    self.unreported = []
+                if not reply.actions:
+                    reply.add(action)
                 await asyncio.wait_for(self.confirmed.wait(), 35)
-                commands = terra.commands(action, frame.size)
-                logging.info("step %d: %s", step, action["type"])
-                if self.latest is None:
-                    self.fail("Video unavailable during inference")
+                reply.flush()
+                self.reply = None
+                if self.stream and reply.refused and reply.verdict != "interrupted":
+                    self.pending_receipt = ", ".join(filter(None, [self.pending_receipt, *reply.refused]))
+                logging.info("step %d: %s", step, [item["type"] for item in reply.actions])
+                idle = all(item["type"] in ("wait", "task") for item in reply.actions)
+                if reason := self.stuck_reason(reply):
+                    detail = reply.refused[0] if reason == "unsupported" else ""
+                    await self.end_stuck(reason, self.stuck_replies, reply.actions[0], reply.frame, detail)
                     return
-                if difference(frame, self.latest) > 0.08:
+                if reply.verdict == "changed":
+                    quiet.reset()
                     previous, boundary = frame, frame.received
                     continue
-                reference = self.last_action_frame if self.voice_active else previous
-                repeated = bool(commands and reference and self.history[-1:] == [action]
-                                and difference(reference, frame) <= 0.001)
-                if repeated:
-                    logging.info("Suppressed repeated action on an unchanged screen")
-                    if self.voice_active:
-                        if self.voice_pending:
-                            self.fresh_voice = True
-                        else:
-                            self.last_voice_at = None
-                if action["type"] == "wait" or repeated:
-                    if step == self.max_steps:
+                repeated = reply.verdict == "repeated"
+                if idle or repeated:
+                    if heard or self.unread():
+                        step = 0
+                        quiet.reset()
+                    elif step == self.max_steps:
                         self.transition(ServerState.IDLE)
                         return
-                    previous = frame
-                    prefetched_frame = await self.watch_for_change(previous, heartbeat=not repeated)
-                    prefetched_inspect = False
-                    boundary = time.monotonic()
-                    continue
-                if commands:
-                    if action["type"] == "inspect":
-                        base_size = frame.size
-                        self.dispatch(commands, frame.stamp)
-                        await asyncio.wait_for(self.acked.wait(), 12)
-                        self.history.append(action)
+                    if not repeated:
                         self.last_action_frame = None
-                        self.history = self.history[-8:]
-                        previous = frame
-                        prefetched_frame, prefetched_inspect = await self.wait_for_inspect(base_size)
+                        self.refused_replies = 0
+                    previous = frame
+                    if reply.refused and not repeated and reply.verdict == "run":
+                        prefetched_frame, prefetched_same, prefetched_inspect = frame, True, False
                         boundary = time.monotonic()
                         continue
-                    self.dispatch(commands, frame.stamp)
-                    if action["type"] == "finish":
+                    quiet_wakes = not repeated and self.stream is not None
+                    boundary = time.monotonic()
+                    deadline = quiet.deadline(boundary, self.max_steps > 0) if quiet_wakes else None
+                    watched = await self.watch_for_change(
+                        previous, shown, heartbeat=quiet_wakes, since=boundary, deadline=deadline)
+                    prefetched_frame, prefetched_same, prefetched_inspect = watched.frame, watched.same, False
+                    boundary = time.monotonic()
+                    if watched.expired:
                         self.transition(ServerState.IDLE)
                         return
-                    await asyncio.wait_for(self.acked.wait(), 12)
-                    self.history.append(action)
-                    self.last_action_frame = frame if self.voice_active else None
-                    self.history = self.history[-8:]
-                    if self.voice_active and action["type"] == "click":
-                        if step == self.max_steps:
-                            self.transition(ServerState.IDLE)
-                            return
-                        prefetched_frame = await self.watch_for_change(frame, heartbeat=False, refresh=True)
-                previous, boundary = frame, time.monotonic()
+                    if watched.idle:
+                        step = max(step - 1, 0)
+                    else:
+                        quiet.reset()
+                    continue
+                quiet.reset()
+                done = reply.actions[:reply.sent]
+                self.pending_hold = reply.held_summary()
+                last = done[-1]["type"]
+                if last == "finish" and not self.unread():
+                    self.transition(ServerState.IDLE)
+                    return
+                if last == "inspect":
+                    await self.wait_peers_acked(self.inspect_command_id)
+                else:
+                    await self.wait_acked()
+                if not self.refusal:
+                    self.refused_replies = 0
+                self.history = (self.history + [item for item in done if item["type"] not in ("wait", "task")])[-8:]
+                if last == "inspect":
+                    self.last_action_frame = None
+                    previous = frame
+                    prefetched_frame, prefetched_inspect = await self.wait_for_inspect()
+                    if not prefetched_inspect:
+                        await self.wait_acked()
+                        prefetched_frame = self.latest
+                    boundary = time.monotonic()
+                    continue
+                self.last_action_frame = frame
+                previous, boundary = frame, self.acked_at
             self.fail("Action limit reached")
         except Exception as error:
             logging.warning("decision failed: %s", type(error).__name__)
@@ -610,7 +988,8 @@ async def offer(request):
         remote = RTCSessionDescription(sdp=transport["sdp"], type="offer")
     except (KeyError, TypeError, ValueError):
         raise web.HTTPBadRequest()
-    session = Session(request.app[HTTP], platform)
+    abilities = capabilities.Capabilities.parse(body["session"]["computer"], platform)
+    session = Session(request.app[HTTP], platform, abilities=abilities)
     peers = request.app[PEERS]
     peers.add(session)
     peer = session.peer

@@ -1572,5 +1572,5 @@
   {"name":"Fast","preset":-1},
   {"name":"slow","preset":-1}
  ],
- "source": "Synthetic desktop client fixtures"
+ "source": "Client behavior specification"
 }

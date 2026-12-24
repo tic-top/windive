@@ -46,7 +46,7 @@ sealed partial class Realtime : Form, ISessionHost
     [DllImport("wtsapi32.dll")]
     static extern bool WTSUnRegisterSessionNotification(nint window);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", SetLastError = true)]
     static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
 
     [DllImport("user32.dll")]
@@ -69,10 +69,12 @@ sealed partial class Realtime : Form, ISessionHost
     readonly bool autoStart;
     /// The arguments of the window that replaces this one after a Send or Speak (`retry`).
     string[] nextArgs = [];
+    string? nextDraft;
     DisplaySource? nextDisplay;
     /// Quit from the notification-area menu: closing the window then ends the app.
     bool quitting;
     bool retry, resumeHistory;
+    RealtimeAnnotations? kept;
     /// `--windows-probe`: no notification-area icon.
     readonly bool probing;
     readonly NoticeLabel status = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter };
@@ -98,10 +100,16 @@ sealed partial class Realtime : Form, ISessionHost
                     result = 0;
                     return;
                 }
+                if (args.SequenceEqual(["--ink-benchmark"]))
+                {
+                    DesktopTurn.Run(InkFrameProbe.Benchmark);
+                    result = 0;
+                    return;
+                }
                 if (args.SequenceEqual(["--windows-probe"]))
                 {
                     Application.EnableVisualStyles();
-                    RunControlProbe();
+                    DesktopTurn.Run(RunControlProbe);
                     result = 0;
                     return;
                 }
@@ -117,27 +125,37 @@ sealed partial class Realtime : Form, ISessionHost
                 Application.EnableVisualStyles();
                 // Like macOS `showPanel`, the window shows the first-run setup until it is complete.
                 if (args.Length > 0 && args[0] == "--realtime" && !args.Contains("--pattern"))
-                    setup = new SetupState(SetupState.DefaultStore, requiresAccount: SessionController.RequiresAccount);
+                {
+                    setup = new SetupState(SetupState.DefaultStore, requiresAccount: SessionController.RequiresAccount,
+                        practice: UICore.Practice.Configured(args));
+                    SessionController.Prompts = new PromptHistory(PromptHistory.DefaultStore);
+                }
                 RealtimeHistory.Continuation? previous = null;
                 bool autoStart = false, reopen = false;
                 DisplaySource? selected = null;
+                RealtimeAnnotations? kept = null;
+                Approval? approved = null;
+                string? draft = null;
                 while (true)
                 {
-                    using var form = new Realtime(args, previous, autoStart: autoStart, selected: selected);
+                    using var form = new Realtime(args, previous, autoStart: autoStart, selected: selected, kept: kept, draft: draft, starting: approved);
                     form.reopenOnCompletion = reopen;
                     Application.Run(form);
                     result = form.controller.Result;
                     if (!form.retry) break;
-                    previous = form.resumeHistory ? form.controller.Saved : null;
+                    approved = form.approved;
+                    previous = approved?.Session ?? (form.resumeHistory ? form.controller.Saved : null);
                     reopen = form.reopenOnCompletion;
                     args = form.nextArgs;
+                    draft = form.nextDraft;
                     selected = form.nextDisplay;
+                    kept = form.kept;
                     autoStart = true;
                 }
             }
             catch (Exception error)
             {
-                Console.Error.WriteLine(error.Message);
+                Console.Error.WriteLine(args.SequenceEqual(["--windows-probe"]) ? error.ToString() : error.Message);
                 // Started as the app (no arguments, no console): show why it could not open.
                 if (args.SequenceEqual(["--realtime"])) MessageBox.Show(error.Message, UICore.Text("app.name"));
             }
@@ -149,11 +167,15 @@ sealed partial class Realtime : Form, ISessionHost
     }
 
     Realtime(string[] args, RealtimeHistory.Continuation? previous, bool probe = false, bool autoStart = false,
-        DisplaySource? selected = null)
+        DisplaySource? selected = null, RealtimeAnnotations? kept = null, string? draft = null, Approval? starting = null)
     {
-        controller = new SessionController(args, previous, probe, Settings, this);
+        this.starting = starting;
+        controller = new SessionController(args, previous, probe, Settings, this, kept)
+            { TaskLocation = probe ? null : TaskLedger.Location.User() };
         viewState = new ViewState(controller);
         probing = probe;
+        if (probe) (mousePressed, pointerPosition) = (() => false, () => new Point(-30000, -30000));
+        passthrough = new(() => mousePressed());
         if (probe) MotionClock.Probing = true;
         motionTimer = MotionClock.Timer(RenderMotion);
         this.autoStart = autoStart && !controller.Pattern;
@@ -162,7 +184,7 @@ sealed partial class Realtime : Form, ISessionHost
         ClientSize = new Size(520, 160);
         if (!controller.Pattern)
         {
-            ConfigureControls(previous != null);
+            ConfigureControls(previous != null, draft);
             if (selected is DisplaySource source)
             {
                 int index = Array.IndexOf(controller.Displays, source);
@@ -170,6 +192,8 @@ sealed partial class Realtime : Form, ISessionHost
                 else
                 {
                     this.autoStart = false;
+                    if (draft != null) ReplaceDraft(viewState.Bar.Release(draft, starting == null ? controller.InitialTask : null));
+                    if (starting != null) controller.StartFresh();
                     SetComposerStatus(UICore.Text("notice.screenChanged"), true);
                 }
             }
@@ -177,12 +201,10 @@ sealed partial class Realtime : Form, ISessionHost
         else { Controls.Add(status); Shown += (_, _) => controller.Start(); }
         FormClosing += (_, closing) =>
         {
-            // Like the macOS menu-bar app, closing the window hides it and never ends a session
-            // (`DismissComposer`); Stop, Esc twice or Quit in the notification-area menu do.
             if (!controller.Pattern && !probing && !quitting && !retry && !controller.ExitOnStop && closing.CloseReason == CloseReason.UserClosing)
             {
                 closing.Cancel = true;
-                DismissComposer();
+                PanelPressed(ApplicationCore.PanelIntent.Close);
                 return;
             }
             if (!controller.Running) return;
@@ -203,19 +225,29 @@ sealed partial class Realtime : Form, ISessionHost
     ILatencyDisplay ISessionHost.OpenLatencyDisplay() => new LatencyMonitor();
     void ISessionHost.Post(Action action) => BeginInvoke(action);
     bool ISessionHost.HasFocus => ContainsFocus || NoticeFocused;
+    bool ISessionHost.ComposerVisible => Visible && WindowState != FormWindowState.Minimized && !compact && !probing;
     bool ISessionHost.OwnsPointer(Point position) => OwnWindow(WindowFromPoint(position));
     bool ISessionHost.InputMonitored => inputMonitored;
-    bool ISessionHost.ApplySharingPolicy() => WindowCapturePolicy.Share(this) && ShareNotice();
+    bool ISessionHost.ApplySharingPolicy() => WindowCapturePolicy.Share(this) && ShareNotice() && Decoration.AllowsSharing(ShareSubmitOverlay);
     int ISessionHost.SelectedDisplay => displays.SelectedIndex;
-    void ISessionHost.SetStatus(string text, bool isError, bool reconnectVoice, bool copy, bool diagnostics) =>
-        SetComposerStatus(text, isError, reconnectVoice, copy, diagnostics);
+    void ISessionHost.SetStatus(string text, bool isError, bool copy, bool diagnostics, bool keepsFailed) =>
+        SetComposerStatus(text, isError, copy, diagnostics, keepsFailed);
     void ISessionHost.RefreshComposer() => UpdateComposer();
     void ISessionHost.RefreshSharing() => UpdateSharingStatus();
-    void ISessionHost.Collapse() => CollapseComposer();
-    void ISessionHost.Expand() => ExpandComposer();
-    void ISessionHost.PromptSent(string text)
+
+    void ISessionHost.MicrophoneGateChanged()
     {
-        if (prompt.Text == text) prompt.Clear();
+        if (showsIssue) UpdateComposer();
+        else UpdateSharingStatus();
+    }
+    void ISessionHost.Leave(ComposerBar.Event change) => LeaveComposer(change);
+    void ISessionHost.Expand(bool focus) => ExpandComposer(focus);
+
+    void ISessionHost.ReturnPrompt(string text)
+    {
+        if (prompt.Text.Length > 0) return;
+        prompt.Text = text;
+        UpdateComposer();
     }
 
     void ISessionHost.DisplaySelected(int index)
@@ -267,8 +299,12 @@ sealed partial class Realtime : Form, ISessionHost
 
     protected override void WndProc(ref Message message)
     {
-        if (message.Msg == 0x0312 && stopRegistered && message.WParam == StopHotKey) StopAndHide(StopCause.StopShortcut);
-        if (message.Msg == 0x0312 && openRegistered && message.WParam == OpenHotKey + openChoice) ShortcutPressed();
+        if (message.Msg == 0x0312 && shortcutWindow == this)
+            switch (Shortcuts.SettingFor((int)message.WParam))
+            {
+                case "open": ShortcutPressed(); break;
+                case "stop": StopShortcutPressed(); break;
+            }
         if (message.Msg == 0x001C) AppActivated(message.WParam != 0); // WM_ACTIVATEAPP
         if ((message.Msg == 0x001C && message.WParam != 0 || message.Msg == 0x02B1 && message.WParam == 8) &&
             !probing && !controller.Pattern && controller.Live) BeginInvoke(ReconcileInput);
@@ -292,6 +328,7 @@ sealed partial class Realtime : Form, ISessionHost
                     BeginInvoke(ReconcileInput);
                 TraceInput(activity, outcome);
             }
+            if (!probing) OutsidePressed();
         }
         base.WndProc(ref message);
     }
@@ -401,6 +438,7 @@ sealed partial class Realtime : Form, ISessionHost
             pill?.Dispose();
             composerTips.Dispose();
             outsideWait.Dispose();
+            passthrough.Dispose();
             hoverWait.Dispose();
             voiceMeterTimer.Dispose();
             motionTimer.Dispose();

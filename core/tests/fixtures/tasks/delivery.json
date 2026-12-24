@@ -1,0 +1,3341 @@
+{
+ "cases": [
+  {
+   "name": "off_unless_asked_for",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "state"
+     },
+     "state": {
+      "outbox": null
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": null
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "input.accepted",
+       "delivery": "inference_transport",
+       "client_event_id": "s1",
+       "submission_id": "s1"
+      }
+     },
+     "replies": [],
+     "rows": {
+      "pending/s1": {
+       "accepted": false
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "state"
+     },
+     "state": {
+      "outbox": null
+     }
+    },
+    {
+     "request": {
+      "op": "end",
+      "forgetSession": false
+     }
+    },
+    {
+     "request": {
+      "op": "load"
+     }
+    },
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e2",
+      "pid": 7,
+      "process": "p-e2",
+      "otherWriterAlive": false,
+      "updateId": "prune-e2"
+     }
+    },
+    {
+     "request": {
+      "op": "pending"
+     },
+     "ok": [
+      {
+       "id": "s1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "the_first_request_carries_the_text",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     },
+     "replies": [],
+     "rows": {
+      "pending/s1": {
+       "accepted": false
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "go"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "go"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "state"
+     },
+     "state": {
+      "outbox": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "input.accepted",
+       "delivery": "inference_transport",
+       "client_event_id": "s1",
+       "submission_id": "s1"
+      }
+     },
+     "replies": [],
+     "rows": {
+      "pending/s1": {
+       "accepted": true
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001,
+          "submission_id": "s1"
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      }
+     },
+     "replies": [],
+     "rows": {
+      "pending/s1": null
+     }
+    },
+    {
+     "request": {
+      "op": "state"
+     },
+     "state": {
+      "outbox": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     },
+     "replies": [],
+     "rows": {
+      "pending/s1": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "text_over_2048_bytes_follows_the_connection",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": {
+       "$repeat": [
+        "a",
+        2049
+       ]
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": null
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": [
+      {
+       "type": "input.text.append",
+       "event_id": "s1",
+       "source": "typed",
+       "text": {
+        "$repeat": [
+         "a",
+         2049
+        ]
+       },
+       "submission_id": "s1"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": {
+       "$repeat": [
+        "a",
+        2049
+       ]
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "input.accepted",
+       "delivery": "inference_transport",
+       "client_event_id": "s1",
+       "submission_id": "s1"
+      }
+     },
+     "replies": []
+    }
+   ]
+  },
+  {
+   "name": "text_of_2048_bytes_is_carried",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": {
+       "$repeat": [
+        "a",
+        2048
+       ]
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": {
+           "$repeat": [
+            "a",
+            2048
+           ]
+          }
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    }
+   ]
+  },
+  {
+   "name": "bytes_not_characters_decide",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": {
+       "$repeat": [
+        "字",
+        683
+       ]
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": null
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": [
+      {
+       "type": "input.text.append",
+       "event_id": "s1",
+       "source": "typed",
+       "text": {
+        "$repeat": [
+         "字",
+         683
+        ]
+       },
+       "submission_id": "s1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "the_second_text_waits_for_the_first_to_settle",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "one"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "one"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s2",
+      "text": "two"
+     },
+     "replies": [],
+     "rows": {
+      "pending/s2": {
+       "sequence": 2
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "state"
+     },
+     "state": {
+      "outbox": [
+       "s1",
+       "s2"
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "input.accepted",
+       "delivery": "inference_transport",
+       "client_event_id": "s1",
+       "submission_id": "s1"
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001,
+          "submission_id": "s1"
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      }
+     },
+     "replies": [
+      {
+       "type": "input.text.append",
+       "event_id": "s2",
+       "source": "typed",
+       "text": "two",
+       "submission_id": "s2"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s3",
+      "text": "three"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "input.accepted",
+       "delivery": "inference_transport",
+       "client_event_id": "s2",
+       "submission_id": "s2"
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 1,
+        "next_task_id": 3,
+        "upsert_tasks": [
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001,
+          "submission_id": "s2"
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      }
+     },
+     "replies": [
+      {
+       "type": "input.text.append",
+       "event_id": "s3",
+       "source": "typed",
+       "text": "three",
+       "submission_id": "s3"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a_task_update_before_the_receipt_keeps_the_next_text_waiting",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "one"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "one"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s2",
+      "text": "two"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001,
+          "submission_id": "s1"
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      }
+     },
+     "replies": [],
+     "rows": {
+      "pending/s1": {
+       "accepted": false
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "input.accepted",
+       "delivery": "inference_transport",
+       "client_event_id": "s1",
+       "submission_id": "s1"
+      }
+     },
+     "replies": [
+      {
+       "type": "input.text.append",
+       "event_id": "s2",
+       "source": "typed",
+       "text": "two",
+       "submission_id": "s2"
+      }
+     ],
+     "rows": {
+      "pending/s1": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "a_finished_task_before_the_receipt_keeps_the_next_text_waiting",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "one"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "one"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s2",
+      "text": "two"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001,
+          "submission_id": "s1"
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      }
+     },
+     "replies": [],
+     "rows": {
+      "pending/s1": null
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "input.accepted",
+       "delivery": "inference_transport",
+       "client_event_id": "s1",
+       "submission_id": "s1"
+      }
+     },
+     "replies": [
+      {
+       "type": "input.text.append",
+       "event_id": "s2",
+       "source": "typed",
+       "text": "two",
+       "submission_id": "s2"
+      }
+     ],
+     "rows": {
+      "pending/s1": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "a_lost_connection_sends_the_same_submission_again",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "go"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "input.accepted",
+       "delivery": "inference_transport",
+       "client_event_id": "s1",
+       "submission_id": "s1"
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "go"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": true,
+         "retention_days": 30,
+         "remaining_items": 0,
+         "last_item_sequence": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001,
+          "submission_id": "s1"
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      }
+     },
+     "replies": [],
+     "rows": {
+      "pending/s1": null
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": null
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 1,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": true,
+         "retention_days": 30,
+         "remaining_items": 0,
+         "last_item_sequence": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "state"
+     },
+     "state": {
+      "outbox": [
+       "s1"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a_crash_leaves_no_text_for_the_next_session",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "intend",
+      "id": "i1",
+      "action": "resume",
+      "taskIds": [
+       4
+      ]
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "intend",
+      "id": "i2",
+      "action": "dismiss",
+      "taskIds": [
+       5
+      ]
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "go"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": [
+      {
+       "type": "task.resume",
+       "event_id": "i1",
+       "base_revision": 0,
+       "task_ids": [
+        4
+       ]
+      },
+      {
+       "type": "task.dismiss",
+       "event_id": "i2",
+       "base_revision": 0,
+       "task_ids": [
+        5
+       ]
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "load"
+     }
+    },
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e2",
+      "pid": 7,
+      "process": "p-e2",
+      "otherWriterAlive": false,
+      "updateId": "prune-e2",
+      "outbox": true
+     },
+     "rows": {
+      "pending/s1": null,
+      "pending/i1": null
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000002-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s2",
+      "text": "new"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "new"
+         }
+        ],
+        "submission_id": "s2"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": true,
+         "retention_days": 30,
+         "remaining_items": 0,
+         "last_item_sequence": 0
+        }
+       }
+      }
+     },
+     "replies": [
+      {
+       "type": "task.dismiss",
+       "event_id": "i2",
+       "base_revision": 0,
+       "task_ids": [
+        5
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ending_the_session_withdraws_texts_and_resumes",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "intend",
+      "id": "i1",
+      "action": "resume",
+      "taskIds": [
+       4
+      ]
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "intend",
+      "id": "i2",
+      "action": "dismiss",
+      "taskIds": [
+       5
+      ]
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "go"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": [
+      {
+       "type": "task.resume",
+       "event_id": "i1",
+       "base_revision": 0,
+       "task_ids": [
+        4
+       ]
+      },
+      {
+       "type": "task.dismiss",
+       "event_id": "i2",
+       "base_revision": 0,
+       "task_ids": [
+        5
+       ]
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "end",
+      "forgetSession": false
+     },
+     "rows": {
+      "pending/s1": null,
+      "pending/i1": null,
+      "pending/i2": {
+       "kind": "intent"
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e2",
+      "pid": 7,
+      "process": "p-e2",
+      "otherWriterAlive": false,
+      "updateId": "prune-e2",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000002-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": null
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": true,
+         "retention_days": 30,
+         "remaining_items": 0,
+         "last_item_sequence": 0
+        }
+       }
+      }
+     },
+     "replies": [
+      {
+       "type": "task.dismiss",
+       "event_id": "i2",
+       "base_revision": 0,
+       "task_ids": [
+        5
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a_refused_text_is_not_sent_again",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "one"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "one"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s2",
+      "text": "two"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "refused",
+      "id": "other"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "refused",
+      "id": "s1"
+     },
+     "replies": [
+      {
+       "type": "input.text.append",
+       "event_id": "s2",
+       "source": "typed",
+       "text": "two",
+       "submission_id": "s2"
+      }
+     ],
+     "rows": {
+      "pending/s1": null
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "two"
+         }
+        ],
+        "submission_id": "s2"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a_declined_store_still_knows_what_went_out",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "one"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "one"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "state_revision": 41
+       }
+      }
+     },
+     "ok": {
+      "declined": "revisionMismatch"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "state"
+     },
+     "state": {
+      "outbox": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "one"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s2",
+      "text": "two"
+     },
+     "error": "notOpen"
+    }
+   ]
+  },
+  {
+   "name": "a_cleared_store_still_knows_what_went_out",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "one"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "one"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "forget"
+     }
+    },
+    {
+     "request": {
+      "op": "state"
+     },
+     "state": {
+      "outbox": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "one"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s2",
+      "text": "two"
+     },
+     "error": "notOpen"
+    }
+   ]
+  },
+  {
+   "name": "receipts_for_other_input_change_nothing",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "one"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "one"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s2",
+      "text": "two"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "input.accepted",
+       "delivery": "inference_transport",
+       "client_event_id": "other",
+       "submission_id": "other"
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "input.accepted",
+       "delivery": "queued",
+       "client_event_id": "s1"
+      }
+     },
+     "replies": [],
+     "rows": {
+      "pending/s1": {
+       "accepted": false
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "input.accepted",
+       "delivery": "inference_transport",
+       "client_event_id": "s1",
+       "submission_id": "s1"
+      }
+     },
+     "replies": [],
+     "rows": {
+      "pending/s1": {
+       "accepted": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "intents_go_out_once_with_the_revision_they_follow",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": null
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "intend",
+      "id": "i1",
+      "action": "resume",
+      "taskIds": [
+       1
+      ]
+     },
+     "replies": [
+      {
+       "type": "task.resume",
+       "event_id": "i1",
+       "base_revision": 1,
+       "task_ids": [
+        1
+       ]
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "intend",
+      "id": "i1",
+      "action": "resume",
+      "taskIds": [
+       1
+      ]
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": null
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 1,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": true,
+         "retention_days": 30,
+         "remaining_items": 0,
+         "last_item_sequence": 0
+        }
+       }
+      }
+     },
+     "replies": [
+      {
+       "type": "task.resume",
+       "event_id": "i1",
+       "base_revision": 1,
+       "task_ids": [
+        1
+       ]
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 1,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "queued",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": [],
+        "origin_event_id": "i1"
+       }
+      }
+     },
+     "replies": [],
+     "rows": {
+      "pending/i1": null
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": null
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 2,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": true,
+         "retention_days": 30,
+         "remaining_items": 0,
+         "last_item_sequence": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    }
+   ]
+  },
+  {
+   "name": "clearing_hands_back_what_never_went_out",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "one"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "one"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s2",
+      "text": "two"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "forget"
+     }
+    },
+    {
+     "request": {
+      "op": "state"
+     },
+     "state": {
+      "outbox": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "unsent"
+     },
+     "ok": [
+      {
+       "type": "input.text.append",
+       "event_id": "s2",
+       "source": "typed",
+       "text": "two",
+       "submission_id": "s2"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "unsent"
+     },
+     "ok": []
+    }
+   ]
+  },
+  {
+   "name": "clearing_before_the_connection_counts_the_carried_text_as_sent",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "one"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "one"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "forget"
+     }
+    },
+    {
+     "request": {
+      "op": "state"
+     },
+     "state": {
+      "outbox": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "unsent"
+     },
+     "ok": []
+    }
+   ]
+  },
+  {
+   "name": "a_withdrawn_text_is_not_handed_back",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "one"
+     }
+    },
+    {
+     "request": {
+      "op": "withdraw",
+      "id": "s1"
+     },
+     "ok": true
+    },
+    {
+     "request": {
+      "op": "unsent"
+     },
+     "ok": []
+    }
+   ]
+  },
+  {
+   "name": "a_text_refused_after_its_receipt_makes_way",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "one"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "one"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s2",
+      "text": "two"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "input.accepted",
+       "delivery": "inference_transport",
+       "client_event_id": "s1",
+       "submission_id": "s1"
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "refused",
+      "id": "s1"
+     },
+     "replies": [
+      {
+       "type": "input.text.append",
+       "event_id": "s2",
+       "source": "typed",
+       "text": "two",
+       "submission_id": "s2"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     },
+     "rows": {
+      "pending/s1": null
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "two"
+         }
+        ],
+        "submission_id": "s2"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a_text_handed_back_by_a_blocked_store_is_not_stored_again",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "one"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "one"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s2",
+      "text": "two"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "settle",
+      "committed": false
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s3",
+      "text": "three"
+     },
+     "error": "notOpen"
+    },
+    {
+     "request": {
+      "op": "withdraw",
+      "id": "s3"
+     },
+     "ok": false
+    },
+    {
+     "request": {
+      "op": "unsent"
+     },
+     "ok": [
+      {
+       "type": "input.text.append",
+       "event_id": "s2",
+       "source": "typed",
+       "text": "two",
+       "submission_id": "s2"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     },
+     "rows": {
+      "pending/s2": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "a_failed_session_leaves_its_text_for_the_next_one",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "intend",
+      "id": "i1",
+      "action": "resume",
+      "taskIds": [
+       4
+      ]
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "intend",
+      "id": "i2",
+      "action": "dismiss",
+      "taskIds": [
+       5
+      ]
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "go"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": [
+      {
+       "type": "task.resume",
+       "event_id": "i1",
+       "base_revision": 0,
+       "task_ids": [
+        4
+       ]
+      },
+      {
+       "type": "task.dismiss",
+       "event_id": "i2",
+       "base_revision": 0,
+       "task_ids": [
+        5
+       ]
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t2",
+      "event": {
+       "type": "error",
+       "error": {
+        "type": "invalid_request_error",
+        "code": "forbidden",
+        "message": "x",
+        "client_event_id": "s1"
+       }
+      }
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "end",
+      "forgetSession": false,
+      "keepPending": "yes"
+     },
+     "error": "badRequest"
+    },
+    {
+     "request": {
+      "op": "end",
+      "forgetSession": false,
+      "keepPending": true
+     },
+     "rows": {
+      "pending/s1": {
+       "kind": "submission"
+      },
+      "pending/i1": {
+       "kind": "intent"
+      },
+      "pending/i2": {
+       "kind": "intent"
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e2",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e2",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000002-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "go"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": true,
+         "retention_days": 30,
+         "remaining_items": 0,
+         "last_item_sequence": 0
+        }
+       }
+      }
+     },
+     "replies": [
+      {
+       "type": "task.resume",
+       "event_id": "i1",
+       "base_revision": 0,
+       "task_ids": [
+        4
+       ]
+      },
+      {
+       "type": "task.dismiss",
+       "event_id": "i2",
+       "base_revision": 0,
+       "task_ids": [
+        5
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a_new_process_withdraws_what_a_failed_session_left",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1",
+      "outbox": true
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "intend",
+      "id": "i1",
+      "action": "resume",
+      "taskIds": [
+       4
+      ]
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "intend",
+      "id": "i2",
+      "action": "dismiss",
+      "taskIds": [
+       5
+      ]
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": [
+       {
+        "type": "message",
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "go"
+         }
+        ],
+        "submission_id": "s1"
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": false,
+         "retention_days": 30,
+         "remaining_items": 0
+        }
+       }
+      }
+     },
+     "replies": [
+      {
+       "type": "task.resume",
+       "event_id": "i1",
+       "base_revision": 0,
+       "task_ids": [
+        4
+       ]
+      },
+      {
+       "type": "task.dismiss",
+       "event_id": "i2",
+       "base_revision": 0,
+       "task_ids": [
+        5
+       ]
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "end",
+      "forgetSession": false,
+      "keepPending": true
+     },
+     "rows": {
+      "pending/s1": {
+       "kind": "submission"
+      },
+      "pending/i1": {
+       "kind": "intent"
+      },
+      "pending/i2": {
+       "kind": "intent"
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e2",
+      "pid": 7,
+      "process": "p-new",
+      "otherWriterAlive": false,
+      "updateId": "prune-e2",
+      "outbox": true
+     },
+     "rows": {
+      "pending/s1": null,
+      "pending/i1": null
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000002-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "input": null
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "transferId": "t1",
+      "event": {
+       "type": "session.created",
+       "session": {
+        "id": "live",
+        "state_revision": 0,
+        "window_index": 0,
+        "history": {
+         "id": "00000001-0000-4000-8000-000000000000",
+         "number": 1,
+         "resume": true,
+         "retention_days": 30,
+         "remaining_items": 0,
+         "last_item_sequence": 0
+        }
+       }
+      }
+     },
+     "replies": [
+      {
+       "type": "task.dismiss",
+       "event_id": "i2",
+       "base_revision": 0,
+       "task_ids": [
+        5
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

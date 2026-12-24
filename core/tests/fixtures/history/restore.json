@@ -181,7 +181,6 @@
     }
    ],
    "page_bytes": [
-    2,
     262144
    ]
   },
@@ -917,12 +916,30 @@
       "$let": "request"
      },
      {
-      "stream": "gzip-binary-v1"
+      "stream": "zstd"
      }
     ]
    },
    "now": 3,
-   "error": "unsupportedStream"
+   "reply_count": 5,
+   "pages": {
+    "origin_revision": 7,
+    "page_index": 0,
+    "item_keys": 7,
+    "items": [
+     {
+      "id": "session3/window0/item000002",
+      "text": {
+       "$let": "text"
+      },
+      "kind": "user_text",
+      "task_ids": [
+       1
+      ],
+      "expires_at": 10
+     }
+    ]
+   }
   },
   {
    "op": "receive",
@@ -1002,6 +1019,254 @@
    },
    "now": 3,
    "error": "invalidRequest"
+  },
+  {
+   "op": "restore",
+   "as": "streamed",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "newer"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "streamed",
+   "event": {
+    "$let": "confirmed"
+   }
+  },
+  {
+   "op": "receive",
+   "on": "streamed",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "origin_revision": 6,
+      "stream": "gzip-binary-v1"
+     }
+    ]
+   },
+   "now": 3,
+   "error": "invalidRequest"
+  },
+  {
+   "op": "receive",
+   "on": "streamed",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "stream": "gzip-binary-v1"
+     }
+    ]
+   },
+   "now": 3,
+   "stream": {
+    "origin_revision": 7,
+    "item_keys": 7,
+    "pages": [
+     [
+      {
+       "id": "session3/window0/item000002",
+       "text": {
+        "$let": "text"
+       },
+       "kind": "user_text",
+       "task_ids": [
+        1
+       ],
+       "expires_at": 10
+      }
+     ],
+     [
+      {
+       "id": "session3/window0/item000001",
+       "text": {
+        "$let": "text"
+       },
+       "kind": "user_text",
+       "task_ids": [
+        1
+       ],
+       "expires_at": 11
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "op": "receive",
+   "on": "streamed",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "stream": "gzip-binary-v1"
+     }
+    ]
+   },
+   "now": 3,
+   "error": "invalidRequest"
+  },
+  {
+   "op": "receive",
+   "on": "streamed",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "page_index": 1,
+      "stream": "gzip-binary-v1"
+     }
+    ]
+   },
+   "now": 3,
+   "reply_count": 5,
+   "pages": {
+    "origin_revision": 7,
+    "page_index": 1,
+    "item_keys": 7,
+    "items": [
+     {
+      "id": "session3/window0/item000001",
+      "text": {
+       "$let": "text"
+      },
+      "kind": "user_text",
+      "task_ids": [
+       1
+      ],
+      "expires_at": 11
+     }
+    ]
+   }
+  },
+  {
+   "op": "restore",
+   "as": "interrupted",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "newer"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "interrupted",
+   "event": {
+    "$let": "confirmed"
+   }
+  },
+  {
+   "op": "receive",
+   "on": "interrupted",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "stream": "gzip-binary-v1"
+     }
+    ]
+   },
+   "now": 3,
+   "stream": {
+    "origin_revision": 7,
+    "item_keys": 7,
+    "pages": [
+     [
+      {
+       "id": "session3/window0/item000002",
+       "text": {
+        "$let": "text"
+       },
+       "kind": "user_text",
+       "task_ids": [
+        1
+       ],
+       "expires_at": 10
+      }
+     ],
+     [
+      {
+       "id": "session3/window0/item000001",
+       "text": {
+        "$let": "text"
+       },
+       "kind": "user_text",
+       "task_ids": [
+        1
+       ],
+       "expires_at": 11
+      }
+     ]
+    ]
+   },
+   "during": {
+    "type": "memory.update",
+    "event_id": "e",
+    "update": {
+     "update_id": "u1",
+     "base_revision": 7,
+     "next_task_id": 2,
+     "upsert_tasks": [
+      {
+       "id": 1,
+       "title": "T1",
+       "request": "r",
+       "source": "typed",
+       "state": "active",
+       "hidden": false,
+       "created": 1
+      }
+     ],
+     "delete_task_ids": []
+    }
+   }
+  },
+  {
+   "op": "receive",
+   "on": "interrupted",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "page_index": 1
+     }
+    ]
+   },
+   "now": 3,
+   "replies": [],
+   "issue": "unavailable"
   },
   {
    "op": "restore",

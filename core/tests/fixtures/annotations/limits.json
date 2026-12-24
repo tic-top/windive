@@ -1,0 +1,226 @@
+{
+ "name": "limits",
+ "source": "Client behavior specification",
+ "steps": [
+  {
+   "case": "4096 strokes fit",
+   "on": "ink",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.ink",
+     "fields": {
+      "tool": "pen",
+      "points": [
+       "1,2",
+       "3,4"
+      ]
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "handled": true
+    }
+   },
+   "repeat": 4096
+  },
+  {
+   "case": "one more is refused and nothing is dropped",
+   "on": "ink",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.ink",
+     "fields": {
+      "tool": "pen",
+      "points": [
+       "1,2"
+      ]
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "refused": "unsupported",
+     "effects": []
+    }
+   }
+  },
+  {
+   "case": "the pens start again from absolute points",
+   "on": "ink",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.ink",
+     "fields": {
+      "tool": "pen",
+      "gesture": "lift",
+      "points": [
+       "+1,+1"
+      ]
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "refused": "unsupported"
+    }
+   }
+  },
+  {
+   "on": "ink",
+   "request": {
+    "op": "counts"
+   },
+   "expect": {
+    "ok": {
+     "desktop": 4096
+    }
+   }
+  },
+  {
+   "case": "shapes still fit",
+   "on": "ink",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.line",
+     "fields": {
+      "from": [
+       1,
+       1
+      ],
+      "to": [
+       9,
+       9
+      ]
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "handled": true
+    }
+   }
+  },
+  {
+   "case": "shapes keep their own limit",
+   "on": "shapes",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.label",
+     "fields": {
+      "text": "a",
+      "at": [
+       1,
+       2
+      ]
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "handled": true
+    }
+   },
+   "repeat": 1025
+  },
+  {
+   "case": "ink does not push them out",
+   "on": "shapes",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.ink",
+     "fields": {
+      "tool": "pen",
+      "points": [
+       "1,2",
+       "3,4"
+      ]
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "handled": true
+    }
+   },
+   "repeat": 3
+  },
+  {
+   "on": "shapes",
+   "request": {
+    "op": "counts"
+   },
+   "expect": {
+    "ok": {
+     "desktop": 1027
+    }
+   }
+  }
+ ]
+}

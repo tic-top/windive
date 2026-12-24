@@ -1,0 +1,146 @@
+{
+ "name": "A blocked safety check keeps its explanation out of the report",
+ "source": "core/src/commands/denial.rs notice",
+ "steps": [
+  {
+   "handle": "reason",
+   "request": {
+    "op": "record",
+    "line": "{\"kind\":\"stop\",\"elapsedMs\":1,\"data\":{\"source\":\"ServerEventError\",\"success\":false,\"interrupted\":false}}"
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "reason",
+   "request": {
+    "op": "outcome",
+    "message": "操作未通过安全检查，任务已停止。 Send the draft to Zoe Quill"
+   },
+   "response": {
+    "ok": {
+     "abnormal": true,
+     "notice": "会话异常结束：操作未通过安全检查，任务已停止。 Send the draft to Zoe Quill"
+    }
+   }
+  },
+  {
+   "handle": "reason",
+   "request": {
+    "op": "report",
+    "createdMs": 1
+   },
+   "response": {
+    "ok": {
+     "body": "{\"abnormal\":true,\"app\":{},\"createdMs\":1,\"device\":{},\"error\":\"操作未通过安全检查，任务已停止。\",\"omitted\":0,\"records\":[{\"data\":{\"interrupted\":false,\"source\":\"ServerEventError\",\"success\":false},\"elapsedMs\":1,\"kind\":\"stop\"}],\"rejected\":0,\"schema\":1,\"truncated\":false}"
+    }
+   }
+  },
+  {
+   "handle": "action",
+   "request": {
+    "op": "record",
+    "line": "{\"kind\":\"stop\",\"elapsedMs\":1,\"data\":{\"source\":\"ServerEventError\",\"success\":false,\"interrupted\":false}}"
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "action",
+   "request": {
+    "op": "outcome",
+    "message": "操作未通过安全检查，任务已停止。操作：Pay Zoe Quill 原因：It cannot be undone"
+   },
+   "response": {
+    "ok": {
+     "abnormal": true,
+     "notice": "会话异常结束：操作未通过安全检查，任务已停止。操作：Pay Zoe Quill 原因：It cannot be undone"
+    }
+   }
+  },
+  {
+   "handle": "action",
+   "request": {
+    "op": "report",
+    "createdMs": 1
+   },
+   "response": {
+    "ok": {
+     "body": "{\"abnormal\":true,\"app\":{},\"createdMs\":1,\"device\":{},\"error\":\"操作未通过安全检查，任务已停止。\",\"omitted\":0,\"records\":[{\"data\":{\"interrupted\":false,\"source\":\"ServerEventError\",\"success\":false},\"elapsedMs\":1,\"kind\":\"stop\"}],\"rejected\":0,\"schema\":1,\"truncated\":false}"
+    }
+   }
+  },
+  {
+   "handle": "incomplete",
+   "request": {
+    "op": "record",
+    "line": "{\"kind\":\"stop\",\"elapsedMs\":1,\"data\":{\"source\":\"ServerEventError\",\"success\":false,\"interrupted\":false}}"
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "incomplete",
+   "request": {
+    "op": "outcome",
+    "message": "安全检查未完成，任务已停止。 Zoe Quill"
+   },
+   "response": {
+    "ok": {
+     "abnormal": true,
+     "notice": "会话异常结束：安全检查未完成，任务已停止。 Zoe Quill"
+    }
+   }
+  },
+  {
+   "handle": "incomplete",
+   "request": {
+    "op": "report",
+    "createdMs": 1
+   },
+   "response": {
+    "ok": {
+     "body": "{\"abnormal\":true,\"app\":{},\"createdMs\":1,\"device\":{},\"error\":\"安全检查未完成，任务已停止。\",\"omitted\":0,\"records\":[{\"data\":{\"interrupted\":false,\"source\":\"ServerEventError\",\"success\":false},\"elapsedMs\":1,\"kind\":\"stop\"}],\"rejected\":0,\"schema\":1,\"truncated\":false}"
+    }
+   }
+  },
+  {
+   "handle": "other",
+   "request": {
+    "op": "record",
+    "line": "{\"kind\":\"stop\",\"elapsedMs\":1,\"data\":{\"source\":\"ServerEventError\",\"success\":false,\"interrupted\":false}}"
+   },
+   "response": {
+    "ok": null
+   }
+  },
+  {
+   "handle": "other",
+   "request": {
+    "op": "outcome",
+    "message": "Capture stopped for Zoe"
+   },
+   "response": {
+    "ok": {
+     "abnormal": true,
+     "notice": "会话异常结束：Capture stopped for Zoe"
+    }
+   }
+  },
+  {
+   "handle": "other",
+   "request": {
+    "op": "report",
+    "createdMs": 1
+   },
+   "response": {
+    "ok": {
+     "body": "{\"abnormal\":true,\"app\":{},\"createdMs\":1,\"device\":{},\"error\":\"Capture stopped for Zoe\",\"omitted\":0,\"records\":[{\"data\":{\"interrupted\":false,\"source\":\"ServerEventError\",\"success\":false},\"elapsedMs\":1,\"kind\":\"stop\"}],\"rejected\":0,\"schema\":1,\"truncated\":false}"
+    }
+   }
+  }
+ ]
+}

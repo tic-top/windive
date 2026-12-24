@@ -2,7 +2,7 @@
 
 [English overview](README.md) · [中文使用指南](README.zh-CN.md) · [本机合成测试](#先试两张合成图) · [Mac 验证](#mac-验证) · [轨迹录制与回放](#轨迹录制与回放对比)
 
-[会话状态图](docs/skydive-states.html) · [架构与状态转换](core/APPLICATION.md) · [数据流与模型接入](docs/realtime-sd.md) · [Windows](clients/windows/README.md) · [点击延迟实测](#点击延迟实测)
+[会话状态图](docs/skydive-states.html) · [架构与状态转换](core/APPLICATION.md) · [数据流与模型接入](docs/realtime-sd.md) · [Windows](clients/windows/README.md)
 
 ## 客户端分层
 
@@ -32,7 +32,7 @@ macOS 和 Windows 都在本地采集、筛帧、编码，再用 WebRTC 传输视
 
 两端共用 [Rust core](core/README.md)，对外是 [C 接口](core/include/SkydiveCore.h)。共享部分负责会话事件、连接请求、命令队列、历史、输入接管、帧节拍、动作时间戳校验、H.264 STIME v3 和 SVIEW v1 编码。窗口和系统输入由原生层执行，WebRTC 由三端共享的 `windive-rtc` 处理。Swift 静态链接 `libSkydiveCore.a`（`build.sh` 先运行 `core/build-apple.sh`），Windows 主程序和 GPU 子进程加载同目录的 `SkydiveCore.dll`。构建需要 Rust（`brew install rustup` 或 `winget install Rustlang.Rustup`）。
 
-`bash tools/equivalence-check.sh` 让两端输入适配器以演练模式跑同一组种子命令（`core/tests/fixtures/equivalence`），逐步比较各自记录的系统输入；Windows 上用 `--windows` 对照已提交的轨迹。`dotnet run --project tests/NativePeer` 可独立验证本地传输。Mac 的 `--mac-probe` 和 Windows 的 `tests/WindowsSession` 回放同一组 `core/tests/fixtures/session`、`core/tests/fixtures/nack`；设置 `SKYDIVE_SESSION_FIXTURE` 为 `tests/SessionEvents.json` 的绝对路径时，Mac 也回放旧格式事件。
+`bash tools/equivalence-check.sh` 让两端输入适配器以演练模式跑同一组种子命令（`core/tests/fixtures/equivalence`），逐步比较各自记录的系统输入；Windows 上用 `--windows` 对照已提交的轨迹。`dotnet run --project tests/NativePeer` 可独立验证本地传输，最后一行列出每一步耗时，失败时报出卡住的步骤、已等时长和已完成的步骤。其中约 15 秒是等 helper 发现对端无声消失：先收到 ICE 断开，再按 libwebrtc 的 15 秒规则失败，见 [ICE 断开与失败](clients/tailrtc/README.md#ice-断开与失败)。新测试合并前可用 `node tools/repeat.mjs 5 -- dotnet run --no-build --project tests/NativePeer` 连续跑 5 次，报告失败次数和耗时，失败的输出存到临时目录。Mac 的 `--mac-probe` 和 Windows 的 `tests/WindowsSession` 回放同一组 `core/tests/fixtures/session`、`core/tests/fixtures/nack`；设置 `SKYDIVE_SESSION_FIXTURE` 为 `tests/SessionEvents.json` 的绝对路径时，Mac 也回放旧格式事件。
 
 ## 先试两张合成图
 
@@ -102,13 +102,13 @@ open dist/OpenSkydive.app
 
 - 首次启动进入设置引导。欢迎动画和键盘图从本机的 ChatGPT Skydive 安装包读取。真实桌面操作需要屏幕录制和辅助功能权限，语音还需要麦克风权限。
 - 默认通过 ChatGPT 或 Codex 桌面版内置的登录助手连接 `chatgpt.com/realtime/sd`。在 **Control computer** 输入任务后按 Return。点击麦克风可开启语音，点击波形可断开。信令地址由 `SkydiveRealtimeSignal` 注入，替换为其他兼容端点时客户端不会向该地址发送 ChatGPT 登录凭据。
-- 用 `⌃Space` 或菜单栏图标打开浮条。双击 Esc 或按 `⇧⌘.` 停止并隐藏浮条。语音工作时按方形停止按钮可保留语音连接，点击浮条外会收起为浮标。右键菜单栏图标或浮条可以打开 Settings。
+- 用 `⌥Space` 或菜单栏图标打开浮条，快捷键可在 Settings 里改（升级前已在用的 `⌃Space` 会保留）。双击 Esc 或按 `⇧⌘.` 停止并隐藏浮条。语音工作时按方形停止按钮可保留语音连接，点击浮条外会收起为浮标。右键菜单栏图标或浮条可以打开 Settings。
 - 默认仅共享主屏。Settings 中的 **Share all displays** 或 `--all-displays` 会在实时模式中把其他显示器缩略图、预览屏和鼠标所在屏的序号及鼠标全局坐标也发给服务端。横屏和方屏右侧显示缩略图，竖屏显示在底部。点击缩略图切换活动屏，切屏后须用绝对坐标重新定位。更改此开关会断开当前连接。
 - Mac 默认从视频中排除 OpenSkydive 的浮条、设置、确认窗、标注和画布。**浮窗下方的其他应用内容仍会被拍到**。任务文字仍会单独发送，系统指针和模型箭头也可以出现在视频里。无法确认自身进程时停止采集。
 - Settings 中的 **Include OpenSkydive windows in realtime video** 会将本应用界面也发给实时服务，每次启动默认关闭。**Draw the system pointer into realtime video** 会改用客户端合成的箭头并排除单独的模型指针窗口。改动任一选项会断开当前实时连接。
-- 实时操作中，蓝紫色箭头指向模型落点，系统指针可能暂时隐藏，原位置显示用户箭头。移动鼠标、按键或按下鼠标按钮会中断模型操作。拖动中断会释放按钮，恢复后须重新定位。模型的每次移动按原版的速度预设分 8 ms 一步缓动到目标（默认 balanced，Mac 用 `defaults write` 设 `skydive.cursorSpeed`，Windows 用环境变量 `SKYDIVE_CURSOR_SPEED`，取值 `deliberate`、`balanced`、`fast`）。
+- 实时操作中，蓝紫色箭头指向模型落点，系统指针可能暂时隐藏，原位置显示用户箭头。移动鼠标会中断模型的指针操作，不影响正在进行的打字、按键和画图；按键会中断模型的键盘和指针操作；点击或滚动会中断全部输入。拖动中断会释放按钮，恢复后须重新定位。模型的每次移动按速度预设分 8 ms 一步缓动到目标（默认 balanced，在 Settings 的 Mouse speed 里选，下次会话生效）。
 - 右键浮条的 **Canvases** 可重开、关闭和移除画布。正常完成后画布保留在内存，旧画布不进入新任务的列表。开启共享自身界面时，仍可能拍到留在屏幕上的画布。
-- **Keep prompts and session history in memory until quit** 默认关闭。开启后保留十条不同提示词、任务摘要及受支持的服务端历史项。右键浮条可清空或把提示词填回输入框。只有选择 **Resume checkpoint on next task**，且同一账号和端点确认检查点后，才会按请求返回历史页。纯本地任务笔记、提示词草稿及附件不会自动回传。
+- **Remember prompts, and session history until quit** 默认开启。发出的提示词存在本机，最多 100 条，重启后仍在；输入框光标在首行时按上键取回，按下键返回，越过最新一条时还原草稿。任务摘要及受支持的服务端历史项只留在内存。右键浮条可清空或把最近十条提示词填回输入框，清空和关闭开关都会删除本机记录，关闭的选择会保留。只有选择 **Resume checkpoint on next task**，且同一账号和端点确认检查点后，才会按请求返回历史页。纯本地任务笔记、提示词草稿及附件不会自动回传。
 - 在设置中可以为新连接选择推理强度。语音暂停时停止提交画面并停用麦克风发送轨，按播放按钮或提交任务恢复。
 - **Offer freehand ink** 默认开启。关闭后，新会话只在绘图能力列表中声明 `canvas` 和 `canvas.list`，方便对照服务端绘图选择。该选项不保证模型使用某条指令。
 - 需要确认时，核对橙色标记的位置和动作。只有在时限内点击 **Allow once** 才能通过当前确认。拒绝、超时或撤回会停止后续操作。
@@ -124,7 +124,7 @@ app=dist/OpenSkydive.app/Contents/MacOS/OpenSkydive
 "$app" --exclusion-probe
 ```
 
-`--mac-probe` 离线检查事件顺序、接管、任务和历史、合成多屏、确认、画布、高清检查及 H.264 编码。`--window-probe` 和 `--session-replay` 需要屏幕录制权限，仅采集本进程创建的测试窗口，点击只投递给该窗口。后者用本地协议事件驱动正式会话，检查高清编码与确认、超时、用户接管、两次点击和真实画布关窗重开。`--voice-probe` 通过 macOS 自带的 `say` 和 Samantha 语音生成测试音轨并检查合成 PCM 输入。`--exclusion-probe` 在显示器上临时叠放两个进程的测试窗，裁取测试区域，对照过滤前后和 H.264 解码后的像素。以上均不联机，不向系统全局投递输入。
+`--mac-probe` 离线检查事件顺序、接管、任务和历史、合成多屏、确认、画布、高清检查及 H.264 编码。`--ink-benchmark` 用 1024 条标记和一条正在播放的橡皮擦，对比整屏重画与缓存分层的每帧耗时（离屏位图）；Windows 用 `OpenSkydive.exe --ink-benchmark` 测同一场景，`--windows-probe` 的笔迹耗时部分只检查长笔迹每帧中位数不超过 200 ms，不再计时整屏重画。`--window-probe` 和 `--session-replay` 需要屏幕录制权限，仅采集本进程创建的测试窗口，点击只投递给该窗口。后者用本地协议事件驱动正式会话，检查高清编码与确认、超时、用户接管、两次点击和真实画布关窗重开。`--voice-probe` 通过 macOS 自带的 `say` 和 Samantha 语音生成测试音轨并检查合成 PCM 输入。`--exclusion-probe` 在显示器上临时叠放两个进程的测试窗，裁取测试区域，对照过滤前后和 H.264 解码后的像素。以上均不联机，不向系统全局投递输入。
 
 以下命令会使用登录会话向官方服务发送合成画面和测试指令，不发送其他窗口内容或麦克风音频。
 
@@ -138,6 +138,7 @@ app=dist/OpenSkydive.app/Contents/MacOS/OpenSkydive
 "$app" --realtime-probe --test-pattern --voice-window-pattern --latency-metrics
 "$app" --realtime-probe --test-pattern --session-pattern --latency-metrics
 "$app" --realtime-probe --test-pattern --voice-session-pattern --latency-metrics
+"$app" --realtime-probe --test-pattern --reconnect-pattern
 "$app" --realtime-probe --test-pattern --display-pattern
 "$app" --realtime-probe --test-pattern --portrait-pattern
 "$app" --realtime-probe --test-pattern --action-pattern
@@ -155,28 +156,9 @@ app=dist/OpenSkydive.app/Contents/MacOS/OpenSkydive
 
 `--session-pattern` 和 `--voice-session-pattern` 使用正式会话的调度、帧节拍、命令队列和回执，分别传入文字与合成语音。测试用单窗口过滤器只采集本进程 640×480 测试卡，输入只交给测试窗。开始前检查输入框聚焦、暂停与恢复，要求暂停时没有提交帧，恢复后等到新帧才能操作。卡片角落有一个交替变色的小方块，用于持续产生新帧。
 
+`--reconnect-pattern` 用 `SessionController.beginRealtime` 和 `SessionLink.live` 的登录、连接与传输验证断线自动重连，只把采集换成本进程的 640×480 测试窗，不开麦克风。测试窗依次出现 8 个绿色方块，模型点中第 2 个后，探针对本进程启动的 `windive-rtc` 子进程发 `SIGSTOP`，默认 40 秒后 `SIGCONT`（`--outage-seconds N` 可改），让 helper 自己按 ICE 超时发现断线。之后等待应用进入重连倒计时、建立新会话并继续点完方块。会话记录写入 `SKYDIVE_TRACE`（未设置时为临时目录，默认不存视频），探针按记录逐条打印断开、发现、每次连接、恢复和完成的时间，并给出五项结论：首次连接被接受并开始操作、发现断线并倒计时、新 `session.created` 接受续接历史、任务在新连接上继续完成、已回执的文字不重发且同一点击不执行两次。`--remember-tasks` 改用临时目录里的任务存储，测试开启 Remember tasks 时的续接。`--outbox` 只配合 `--remember-tasks`，打开待发表，首个请求以 `session.input` 带文字。`--resend-text` 在重连时把第一条文字以原 `submission_id` 随首个请求再发一次，用来看服务端是否按提交号去重。`--no-outage` 不断线，只看首次连接：从 `input.accepted` 起 60 秒内没有任何 computer 命令记为卡住，之后继续录到回执后 120 秒，方块点完或到时结束，最后打印 `first_connection_result`（回执、首条命令、完成时间和是否卡住），点完才通过。`SKYDIVE_TRACE_MEMORY=1` 让会话记录保留 `memory.*` 事件内容和请求里的 `history`、`state_snapshot`、`input`（含任务原文，只在测试时用），探针据此打印每次任务更新里的任务号、状态和提交号。每次运行提交一条真实任务。
+
 `--canvas-list-pattern` 要求收到真实的创建、列表两条指令，并在回执中逐个核对打开的画布 ID。`--canvas-pattern` 还要求收到带目标 ID 的绘图指令且该画布确有笔迹。`--without-ink` 仅供画布、列表、标签和高清检查对照使用。
-
-## 模型与格式
-
-- **原版 Skydive** 使用 GPT‑6.1 Terra。客户端通过 `chatgpt.com/realtime/sd` 交换 SDP，使用 WebRTC 媒体轨传输 H.264 屏幕视频与 Opus 音频，使用 DataChannel 传输 `SkydiveEvents/1` JSON，包括 `computer.commands` 和 `computer.command.results`。OpenAI 公开了 `gpt-6.1-terra` 的文本和图片 API，原版流式会话的具体模型路由 ID、服务端权重格式与部署细节未公开。[官方系统卡](https://deploymentsafety.openai.com/gpt-6-1-terra/skydive) · [公开 API](https://developers.openai.com/api/docs/models/gpt-6.1-terra)
-
-原版实时协议的实测、来源和自建方案见 [Skydive Realtime 协议](docs/realtime-sd.md)。
-
-## 点击延迟实测
-
-2026-12-15 在同一台 Mac 主屏上先后测试原版和 OpenSkydive，各 6 次。全屏卡收到绿色区域的 mouseDown 后切换到蓝色区域。取两次命中事件的 `NSEvent.timestamp` 之差，单位为毫秒。两端使用相同指令，OpenSkydive 从测试入口调用 `RunState.submit()`，使用官方实时服务。每轮从绿框开始。
-
-| 客户端 | 逐轮间隔（ms） | 中位数 | 均值 |
-|---|---|---:|---:|
-| Skydive | 1105.4、992.2、914.9、1104.6、924.6、990.0 | 991.1 | 1005.3 |
-| OpenSkydive | 1108.5、670.5、873.5、877.9、705.2、730.3 | 801.9 | 827.7 |
-
-两端均完成 6/6。间隔包含画面更新、采集、传输、模型响应和执行，不含建连和第一次点击前的等待。样本少且分批运行，网络、会话复用和服务端调度可能不同，无法归因于客户端或操作系统。OpenSkydive 首次点击开始执行到等帧返回约 16–17 ms，不能保证该帧已经显示蓝框。
-
-复测时先打开待测客户端浮条，再运行 `swift tools/LatencyCard.swift`。测试卡覆盖主屏 45 秒，其他屏幕和置顶窗口可能仍可见。向浮条提交 `Only click green rectangle then new blue rectangle once each. Stop.`，终端输出 `green_to_blue_ms`。用 `--latency-metrics` 启动 OpenSkydive 可分别记录动作执行和等帧时间。
-
-另跑 6 次 `--realtime-probe --test-pattern`，合成图绕过真实采屏和鼠标执行。中位数为建连 2384 ms、提交到输入确认 238 ms、提交到首次点击命令 732 ms、送出蓝框到第二次点击命令 796 ms。输入确认和首条点击使用相同起点，不能相加。
 
 ## 更新后的传输测量
 

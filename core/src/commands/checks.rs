@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::Failure;
 use super::command::Command;
+use super::scope::{Activity, Scope};
 use super::value::{Object, missing, string};
 use crate::history::json::identifier;
 use crate::session;
@@ -86,6 +87,23 @@ impl Receipts {
         Ok(())
     }
 
+    pub fn pending(&self, id: &str) -> bool {
+        self.sent.contains(id)
+    }
+
+    pub fn is_latest(&self, id: &str) -> bool {
+        self.latest.as_deref() == Some(id)
+    }
+
+    pub fn refuse(&mut self, id: &str) -> bool {
+        self.sent.remove(id);
+        self.latest.take_if(|latest| latest == id).is_some()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.sent.is_empty()
+    }
+
     pub fn clear(&mut self) {
         *self = Self::default();
     }
@@ -123,12 +141,40 @@ impl Receipts {
 pub struct Freshness {
     latest: i64,
     interrupted_at: i64,
+    activities: [i64; 3],
+    lost: i64,
 }
 
 impl Freshness {
     /// The user took over at `now_ntp` (NTP milliseconds).
     pub fn interrupt(&mut self, now_ntp: i64) {
         self.interrupted_at = self.latest.max(self.interrupted_at).max(now_ntp);
+    }
+
+    pub fn interrupt_by(&mut self, activity: Activity, now_ntp: i64) {
+        let boundary = &mut self.activities[activity.index()];
+        *boundary = self.latest.max(*boundary).max(now_ntp);
+    }
+
+    fn boundary(&self, scope: Scope) -> i64 {
+        let lost = if scope.is_input() { self.lost } else { 0 };
+        Activity::ALL
+            .into_iter()
+            .filter(|activity| activity.conflicts(scope))
+            .map(|activity| self.activities[activity.index()])
+            .fold(self.interrupted_at.max(lost), i64::max)
+    }
+
+    pub fn lose(&mut self, command: &Command, now_ntp: i64) {
+        let scope = Scope::of(&command.kind);
+        if scope.is_input() {
+            self.lost = self.boundary(scope).max(command.capture_ntp.unwrap_or(0).min(now_ntp));
+        }
+    }
+
+    pub fn interrupted(&self, command: &Command) -> bool {
+        let boundary = self.boundary(Scope::of(&command.kind));
+        boundary > 0 && command.capture_ntp.unwrap_or(0) <= boundary
     }
 
     pub fn accepts(&mut self, command: &Command, now_ntp: i64) -> bool {
@@ -138,12 +184,15 @@ impl Freshness {
         if command.invalid_capture {
             return false;
         }
-        let stamp = command.capture_ntp.unwrap_or(0);
-        if !session::fresh(self.latest, self.interrupted_at, stamp, now_ntp) {
+        if !self.current(command, now_ntp) {
             return false;
         }
-        self.latest = stamp;
-        self.interrupted_at = 0;
+        self.latest = command.capture_ntp.unwrap_or(0);
         true
+    }
+
+    pub fn current(&self, command: &Command, now_ntp: i64) -> bool {
+        let stamp = command.capture_ntp.unwrap_or(0);
+        session::fresh(self.latest, self.boundary(Scope::of(&command.kind)), stamp, now_ntp)
     }
 }

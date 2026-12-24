@@ -1,0 +1,672 @@
+{
+ "cases": [
+  {
+   "name": "submission_lifecycle",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     },
+     "rows": {
+      "pending/s1": {
+       "sequence": 1,
+       "accepted": false
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "other"
+     },
+     "error": "conflictingOperation"
+    },
+    {
+     "request": {
+      "op": "pending"
+     },
+     "ok": [
+      {
+       "id": "s1",
+       "kind": "submission",
+       "text": "go",
+       "accepted": false
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "accept",
+      "id": "s1"
+     },
+     "rows": {
+      "pending/s1": {
+       "accepted": true
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "withdraw",
+      "id": "s1"
+     },
+     "ok": false
+    },
+    {
+     "request": {
+      "op": "load"
+     }
+    },
+    {
+     "request": {
+      "op": "pending"
+     },
+     "ok": [
+      {
+       "id": "s1",
+       "accepted": true
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e2",
+      "pid": 7,
+      "process": "p-e2",
+      "otherWriterAlive": false,
+      "updateId": "prune-e2"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "queued",
+          "hidden": false,
+          "created": 999999001,
+          "submission_id": "s1"
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "rows": {
+      "pending/s1": null
+     }
+    },
+    {
+     "request": {
+      "op": "pending"
+     },
+     "ok": []
+    }
+   ]
+  },
+  {
+   "name": "unaccepted_submission_waits_for_accept",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "active",
+          "hidden": false,
+          "created": 999999001,
+          "submission_id": "s1"
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "rows": {
+      "pending/s1": {
+       "accepted": false
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "withdraw",
+      "id": "s1"
+     },
+     "ok": false
+    },
+    {
+     "request": {
+      "op": "accept",
+      "id": "s1"
+     },
+     "rows": {
+      "pending/s1": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "done_task_settles_unaccepted_submission",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001,
+          "submission_id": "s1"
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "rows": {
+      "pending/s1": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "withdraw_before_accept",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     }
+    },
+    {
+     "request": {
+      "op": "withdraw",
+      "id": "s1"
+     },
+     "ok": true,
+     "rows": {
+      "pending/s1": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "text_limits",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": ""
+     },
+     "error": "invalidOperation"
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "",
+      "text": "x"
+     },
+     "error": "invalidOperation"
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": {
+       "$repeat": [
+        "x",
+        8192
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s2",
+      "text": {
+       "$repeat": [
+        "x",
+        8193
+       ]
+      }
+     },
+     "error": "invalidOperation"
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s3",
+      "text": {
+       "$repeat": [
+        "é",
+        4097
+       ]
+      }
+     },
+     "error": "invalidOperation"
+    }
+   ]
+  },
+  {
+   "name": "intent_settles_on_origin_event",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "intend",
+      "id": "i1",
+      "action": "resume",
+      "taskIds": [
+       1
+      ]
+     },
+     "rows": {
+      "pending/i1": {
+       "kind": "intent",
+       "payload": "{\"action\":\"resume\",\"taskIDs\":[1]}"
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "intend",
+      "id": "i1",
+      "action": "dismiss",
+      "taskIds": [
+       1
+      ]
+     },
+     "error": "conflictingOperation"
+    },
+    {
+     "request": {
+      "op": "pending"
+     },
+     "ok": [
+      {
+       "id": "i1",
+       "kind": "intent",
+       "action": "resume",
+       "taskIds": [
+        1
+       ]
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 1,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "queued",
+          "hidden": false,
+          "created": 999999001
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": [],
+        "origin_event_id": "i1"
+       }
+      },
+      "transferId": "t1"
+     },
+     "rows": {
+      "pending/i1": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "withdraw_all_keeps_dismissals",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     }
+    },
+    {
+     "request": {
+      "op": "intend",
+      "id": "i1",
+      "action": "resume",
+      "taskIds": [
+       1
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "intend",
+      "id": "i2",
+      "action": "dismiss",
+      "taskIds": [
+       1
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "withdraw"
+     },
+     "ok": true
+    },
+    {
+     "request": {
+      "op": "pending"
+     },
+     "ok": [
+      {
+       "id": "i2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pending_keeps_order_and_limit",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "z",
+      "text": "1"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "a",
+      "text": "2"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "m",
+      "text": "3"
+     }
+    },
+    {
+     "request": {
+      "op": "pending",
+      "limit": 2
+     },
+     "ok": [
+      {
+       "id": "z"
+      },
+      {
+       "id": "a"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

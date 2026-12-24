@@ -13,8 +13,10 @@ WARP 没有 D3D11 视频处理器时不能要求 `D3D11_CREATE_DEVICE_VIDEO_SUPP
 - `Encoder::poll`：异步 MFT 在两次提交之间完成的输出由调用方轮询取走，静止画面不会把最后一帧留在编码器里。
 - `pendingNeedInput_` 记录 `METransformNeedInput` 次数。流式采集每次轮询后读取实际额度，暂无额度时仍处理控制消息、替换待发画面，不推进发送节拍。异步提交后只排空已就绪的事件，不阻塞等待下一个事件。选型与单帧探针若首次提交时没有额度，最多等待两秒。
 - 本地 `EncoderOutput.h` 只登记 MFT 接受的输入。选型与正式编码使用同一套输出匹配，区分未交付样本和已完成的零字节样本，优先使用透传的输入标识，其次是样本时间。无从确认归属时不猜测乱序帧的时间。
-- `measure`：带 IDR NAL 的输出也算关键帧（不只看 `MFSampleExtension_CleanPoint`）；有一帧计时即可排名，探测帧被跳过不算失败；连发 16 帧后再轮询最多 300 ms 收取异步输出（Adreno 先收下整批输入，稍后才经事件交出输出，原版因此一帧也收不到）；每个候选打印 packets/empty/rewritten/timed 计数。2026-12-17 骁龙 X1-85 上原版判定 Adreno 编码器“No usable low-delay stream”而退到软件编码。
+- `measure`：带 IDR NAL 的输出也算关键帧（不只看 `MFSampleExtension_CleanPoint`）；有一帧计时即可排名，探测帧被跳过不算失败；连发 16 帧后再轮询最多 300 ms 收取异步输出（Adreno 先收下整批输入，稍后才经事件交出输出，上游版本因此一帧也收不到）；每个候选打印 packets/empty/rewritten/timed 计数。2026-12-17 骁龙 X1-85 上上游版本判定 Adreno 编码器“No usable low-delay stream”而退到软件编码。
 - 去掉 NVIDIA 的 `AVEncVideoMinQP=20`：测试机 的 RTX 4070 上 1024×682 合成画面的 P 帧 QP 固定在 20，旧助手约 15，简单画面更糊。
+- 关键帧间隔 H.264 与 HEVC 相同，取 7200 帧和 240 秒中较短的一个，并设 `AVEncVideoMaxQP=39`（`core/src/capture/encoder.rs`）。编码器不支持该属性时忽略。
+- `setBitrate` 改码率时同时把 `AVEncCommonBufferSize` 改成新码率的半秒。
 - 定义 `TAILREMOTE_UNTAGGED_COLOR` 时不在媒体类型上标 BT.709。我们的 NV12 由 D3D11 视频处理器按默认（BT.601）转换，与旧助手的码流保持一致。
 
 `Desktop.h` 只为 `Encoder.h` 的声明保留，未编译 `Desktop.cpp`，`tv::formatHr` 由适配层提供。

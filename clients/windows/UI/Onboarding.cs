@@ -11,7 +11,9 @@ sealed class SetupState : IDisposable
     public bool Complete => View.Step == "complete";
     public bool MicrophoneDenied { get; private set; }
     bool checkingAccount;
+    string? shortcut;
     string? accountNotice;
+    bool running, composerHidden;
     /// macOS `onStepChanged`.
     public event Action? StepChanged;
     /// The view changed without a step change (the microphone note).
@@ -19,15 +21,29 @@ sealed class SetupState : IDisposable
 
     /// `store` is the file that keeps the step; null keeps it in memory only (probes). `step` opens
     /// at that step instead of the saved one (`--ui-snapshots`).
-    public SetupState(string? store, string? step = null, bool requiresAccount = true, Func<bool>? microphoneAllowed = null)
+    public SetupState(string? store, string? step = null, bool requiresAccount = true, Func<bool>? microphoneAllowed = null,
+        System.Text.Json.Nodes.JsonNode? practice = null)
     {
         this.store = store;
         this.microphoneAllowed = microphoneAllowed ?? (store == null ? null : MicrophoneAllowed);
-        string? saved = step;
-        try { saved ??= store != null && File.Exists(store) ? File.ReadAllText(store).Trim() : null; }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-        View = core.Open("windows", saved, requiresAccount);
+        View = core.Open("windows", step ?? Saved(store), requiresAccount, practice);
+    }
+
+    static string? Saved(string? store)
+    {
+        try { return store != null && File.Exists(store) ? File.ReadAllText(store).Trim() : null; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    public static bool Completed(string store) => Saved(store) == "complete";
+
+    public string? Shortcut
+    {
+        set
+        {
+            shortcut = value;
+            Refresh();
+        }
     }
 
     public async Task CheckAccount()
@@ -35,12 +51,12 @@ sealed class SetupState : IDisposable
         if (store == null || View.Step != "account" || checkingAccount) return;
         checkingAccount = true;
         accountNotice = null;
-        UpdateAccount();
+        Refresh();
         try { await SessionController.CheckAccount(); }
         catch (Exception error) { accountNotice = error.Message; }
         finally { checkingAccount = false; }
         if (View.Step != "account") return;
-        UpdateAccount();
+        Refresh();
         if (accountNotice == null) Send("accountReady");
     }
 
@@ -55,13 +71,27 @@ sealed class SetupState : IDisposable
         catch (Exception error)
         {
             accountNotice = error.Message;
-            if (View.Step == "account") UpdateAccount();
+            if (View.Step == "account") Refresh();
         }
     }
 
-    void UpdateAccount()
+    internal void Session(bool live, bool hidden)
     {
-        View = core.Facts(false, false, checkingAccount, MicrophoneDenied) with { Note = accountNotice };
+        if ((running, composerHidden) == (live, hidden)) return;
+        (running, composerHidden) = (live, hidden);
+        Refresh();
+    }
+
+    internal void Practise(UICore.PracticeAction action)
+    {
+        if (View.Practice == null) return;
+        View = core.Practise(action);
+        ViewChanged?.Invoke();
+    }
+
+    void Refresh()
+    {
+        View = core.Facts(false, false, checkingAccount, MicrophoneDenied, shortcut, running, composerHidden, accountNotice);
         ViewChanged?.Invoke();
     }
 
@@ -76,7 +106,7 @@ sealed class SetupState : IDisposable
         if (store != null)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(store)!);
-            File.WriteAllText(store, next.Step);
+            File.WriteAllText(store, next.Saved);
         }
         StepChanged?.Invoke();
         return true;
@@ -97,8 +127,7 @@ sealed class SetupState : IDisposable
         if (MicrophoneDenied != !allowed)
         {
             MicrophoneDenied = !allowed;
-            View = core.Facts(false, false, false, MicrophoneDenied);
-            ViewChanged?.Invoke();
+            Refresh();
         }
         return allowed;
     }
@@ -128,33 +157,33 @@ sealed class SkydiveSetup : Form
     /// Segoe UI has no emoji, so a 🎤 or ✓ in it draws as an empty box.
     public static string IconFont { get; } = FontFamily.Families.Any(family => family.Name == "Segoe Fluent Icons")
         ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
-    public const string MicrophoneGlyph = "\uE720", CompletedGlyph = "\uE930";
+    public const string MicrophoneGlyph = "\uE720";
+
+    internal Func<Point?>? Microphone { set => sky.Microphone = value; }
+    internal Action<string>? Suggest { get; set; }
 
     readonly SetupState setup;
-    readonly Font wordmark = new("Segoe UI", 34), symbol = new(IconFont, 54);
-    readonly Label hero = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false,
-        ForeColor = Color.White };
+    readonly SetupSky sky = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
     readonly SetupHeading heading = new() { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right,
-        Margin = new Padding(0, 0, 0, 6) };
-    readonly Label detail = Wrapping(), note = Wrapping();
-    readonly Button back = new() { AutoSize = true, Dock = DockStyle.Left };
-    readonly FlowLayoutPanel actions = new() { Dock = DockStyle.Right, AutoSize = true, FlowDirection = FlowDirection.RightToLeft,
-        WrapContents = false };
+        Margin = new Padding(0, 0, 0, 9) };
+    readonly SetupDetail detail = new() { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 2, 0, 2) };
+    readonly Label note = Wrapping();
+    readonly OnboardingPractice practice;
+    readonly PracticeSuggestion suggestion;
+    readonly System.Windows.Forms.Timer advance = new();
+    int? waiting;
+    readonly SetupFooter footer = new() { Anchor = AnchorStyles.Left | AnchorStyles.Right, Height = 52, Margin = Padding.Empty };
+    readonly SetupCurtain curtain;
+    string? step;
 
     /// A centred label that wraps to the column width and grows to fit (AutoSize, anchored left and right).
     static Label Wrapping() => new() { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, UseMnemonic = false,
         TextAlign = ContentAlignment.TopCenter, Margin = new Padding(0, 2, 0, 2) };
 
     readonly FlowLayoutPanel choices = new() { AutoSize = true, Anchor = AnchorStyles.None, WrapContents = false };
-    readonly Func<string?>? shortcut;
-    internal void RefreshShortcut()
-    {
-        if (!IsDisposed && setup.View.Step == "shortcut") Render();
-    }
 
-    public SkydiveSetup(SetupState setup, Func<string?>? shortcut = null, string[]? labels = null, Action<string>? choose = null)
+    public SkydiveSetup(SetupState setup, string[]? labels = null, Action<string>? choose = null)
     {
-        this.shortcut = shortcut;
         foreach (string label in labels ?? [])
         {
             var button = new Button { Text = label, AutoSize = true };
@@ -162,6 +191,10 @@ sealed class SkydiveSetup : Form
             choices.Controls.Add(button);
         }
         this.setup = setup;
+        practice = new(setup.Practise);
+        sky.Controls.Add(practice);
+        suggestion = new(phrase => Suggest?.Invoke(phrase)) { Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 0, 0, 9) };
+        advance.Tick += (_, _) => { advance.Stop(); setup.Send("advance"); };
         Icon = AppIcons.Window;
         Text = UICore.Text("setup.title");
         Font = new Font("Segoe UI", 10);
@@ -170,20 +203,15 @@ sealed class SkydiveSetup : Form
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         KeyPreview = true;
-        back.Text = UICore.Text("setup.back");
-        back.Click += (_, _) => setup.Send("back");
+        footer.Back.Text = UICore.Text("setup.back");
+        footer.Back.Click += (_, _) => setup.Send("back");
         // Top to bottom: the sky, then the heading, detail and note, then the buttons. The text and the
         // buttons take the height they need at this DPI and the sky the rest (about 395 of 600 at 96 DPI,
         // as on macOS), so a longer detail or a larger scale shrinks the sky instead of covering the heading.
-        var sky = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Color.FromArgb(28, 38, 87) };
-        sky.Controls.Add(hero);
-        var footer = new Panel { Anchor = AnchorStyles.Left | AnchorStyles.Right, Height = 52, Margin = Padding.Empty, Padding = new Padding(12) };
-        footer.Controls.Add(actions);
-        footer.Controls.Add(back);
         var body = new TableLayoutPanel { Anchor = AnchorStyles.Left | AnchorStyles.Right, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Margin = Padding.Empty, Padding = new Padding(32, 28, 32, 14), ColumnCount = 1 };
+            Margin = Padding.Empty, Padding = new Padding(28, 28, 28, 14), ColumnCount = 1 };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (var text in new Control[] { heading, detail, note, choices })
+        foreach (var text in new Control[] { heading, suggestion, detail, note, choices })
         {
             body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.Controls.Add(text, 0, body.RowStyles.Count - 1);
@@ -196,7 +224,12 @@ sealed class SkydiveSetup : Form
         page.Controls.Add(sky, 0, 0);
         page.Controls.Add(body, 0, 1);
         page.Controls.Add(footer, 0, 2);
+        curtain = new(body);
+        Controls.Add(curtain);
         Controls.Add(page);
+        detail.Message = () => heading.Look;
+        heading.Moved += detail.Invalidate;
+        sky.ReadyMessage += heading.Appear;
         // macOS `handleEscape`: Esc closes the setup window.
         KeyDown += (_, key) => { if (key.KeyCode == Keys.Escape) Close(); };
         setup.StepChanged += Render;
@@ -205,11 +238,6 @@ sealed class SkydiveSetup : Form
         {
             setup.StepChanged -= Render;
             setup.ViewChanged -= Render;
-        };
-        Disposed += (_, _) =>
-        {
-            wordmark.Dispose();
-            symbol.Dispose();
         };
         Render();
         ScaleToDisplay(this);
@@ -232,44 +260,80 @@ sealed class SkydiveSetup : Form
         form.PerformAutoScale();
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) advance.Dispose();
+        base.Dispose(disposing);
+    }
+
     void Render()
     {
-        if (IsDisposed || setup.Complete) return;
-        var view = setup.View;
-        // The original's artwork is in the Mac app bundle only; Windows shows the wordmark and a check.
-        bool ready = view.Step == "ready";
-        hero.Font = ready ? symbol : wordmark;
-        hero.Text = ready ? CompletedGlyph : view.Keys ?? UICore.Text("setup.wordmark");
-        choices.Visible = view.Step == "shortcut" && choices.Controls.Count > 0;
-        if (view.Step == "shortcut" && shortcut != null)
+        if (IsDisposed || setup.Complete)
         {
-            string? keys = shortcut();
-            hero.Text = keys?.Replace('+', ' ') ?? UICore.Text("setup.wordmark");
-            heading.Show(keys == null ? "Choose an available shortcut or open Skydive from the tray" : $"Press {keys} to open Skydive");
+            advance.Stop();
+            return;
         }
-        else heading.Show(view.Heading);
-        detail.Text = view.Detail ?? "";
+        var view = setup.View;
+        bool changed = step != null && step != view.Step, rises = step != view.Step && view.Step == "welcome";
+        step = view.Step;
+        ShowSky(view);
+        if (changed) curtain.Change(view.Returning, () => ShowWords(view));
+        else ShowWords(view);
+        if (view.Practice?.AdvanceMs != waiting)
+        {
+            waiting = view.Practice?.AdvanceMs;
+            advance.Stop();
+            if (waiting is { } wait)
+            {
+                advance.Interval = wait;
+                advance.Start();
+            }
+        }
+        footer.Back.Visible = view.Back;
+        footer.Show(view.Actions.Select(item =>
+        {
+            var button = new CapsuleButton(item.Title, item.Prominent, item.Width) { Enabled = item.Enabled };
+            button.Click += (_, _) => Perform(item.Id);
+            return button;
+        }).ToArray(), rises, crosses: changed);
+        AcceptButton = footer.Main;
+    }
+
+    void ShowWords(UICore.Setup.View view)
+    {
+        choices.Visible = view.Step == "shortcut" && choices.Controls.Count > 0;
+        heading.Visible = view.Practice == null;
+        heading.Show(view.Heading, appears: view.Step != "ready" || sky.ShowsReadyMessage);
+        suggestion.Show(view.Heading, view.Practice);
+        detail.Show(view.Detail ?? "", rises: view.Step == "welcome");
         note.Text = view.Note ?? "";
         note.Visible = view.Note != null;
-        back.Visible = view.Back;
-        actions.Controls.Clear();
-        foreach (var item in view.Actions)
-        {
-            var button = new Button { Text = item.Title, AutoSize = true, Enabled = item.Enabled, UseMnemonic = false };
-            button.Click += (_, _) => Perform(item.Id);
-            actions.Controls.Add(button);
-        }
-        AcceptButton = actions.Controls.Count > 0 ? (IButtonControl)actions.Controls[0] : null;
     }
+
+    void ShowSky(UICore.Setup.View view)
+    {
+        practice.Show(view.Practice);
+        sky.Show(view.Step switch
+        {
+            "ready" => new SetupSky.Hero.Parachute(),
+            "microphone" => new SetupSky.Hero.Arrow(),
+            "shortcut" => new SetupSky.Hero.Keyboard(),
+            "expenseForm" or "scheduleMeeting" or "podcastTrim" or "removeDuplicates" => new SetupSky.Hero.Words(""),
+            _ => new SetupSky.Hero.Words(UICore.Text("setup.wordmark"))
+        }, view.Sky, view.Returning, view.Keys);
+    }
+
+    internal static void OpenMicrophoneSettings() =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:privacy-microphone")
+            { UseShellExecute = true })?.Dispose();
 
     void Perform(string action)
     {
         switch (action)
         {
-            case "continue" or "continueWithoutVoice" or "openSkydive": setup.Send(action); break;
+            case "continue" or "continueWithoutVoice" or "skip" or "done": setup.Send(action); break;
             case "microphoneSettings":
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:privacy-microphone")
-                    { UseShellExecute = true })?.Dispose();
+                OpenMicrophoneSettings();
                 break;
             case "checkAgain": _ = setup.CheckAccount(); break;
             case "openChatGPT": _ = setup.OpenLoginApplication(); break;
@@ -285,14 +349,41 @@ sealed class SetupHeading : Control
 {
     readonly Font words = new("Segoe UI", 20), icon = new(SkydiveSetup.IconFont, 18);
     const TextFormatFlags Flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+    readonly System.Windows.Forms.Timer timer;
     (string Text, bool Icon)[] tokens = [];
+    double appeared = double.NegativeInfinity;
 
-    public SetupHeading() => SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+    bool Appeared => appeared < double.PositiveInfinity;
+    internal event Action? Moved;
+
+    public SetupHeading()
+    {
+        timer = MotionClock.Timer(Frame);
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
         ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+    }
+
+    internal void Appear()
+    {
+        if (Appeared) return;
+        appeared = MotionClock.Now;
+        Frame();
+    }
+
+    void Frame()
+    {
+        Invalidate();
+        Moved?.Invoke();
+        MotionClock.Run(timer, Appeared && Look.Offset > 0.05);
+    }
+
+    internal SceneMotion.Entrance Look => SceneMotion.MessageAt(MotionClock.Now - appeared, Appeared && !MotionClock.Animated);
 
     /// Shows the core's heading; its text (and accessible name) has the glyph in place of `{mic}`.
-    public void Show(string heading)
+    public void Show(string heading, bool appears = true)
     {
+        if (!appears) appeared = double.PositiveInfinity;
+        else if (!Appeared) appeared = double.NegativeInfinity;
         var parts = heading.Split("{mic}");
         tokens = parts.SelectMany((part, index) =>
             (index > 0 ? [(SkydiveSetup.MicrophoneGlyph, true)] : Array.Empty<(string, bool)>())
@@ -341,7 +432,10 @@ sealed class SetupHeading : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        int y = Padding.Top, gap = Gap;
+        var look = Look;
+        if (look.Opacity <= 0) return;
+        var ink = CapsulePaint.Mixed(ForeColor, BackColor, look.Opacity);
+        int y = Padding.Top + (int)Math.Round(look.Offset * LogicalToDeviceUnits(100) / 100), gap = Gap;
         foreach (var line in Lines(ClientSize.Width - Padding.Horizontal))
         {
             int x = Padding.Left + Math.Max(0, (ClientSize.Width - Padding.Horizontal - line.Width) / 2);
@@ -349,7 +443,7 @@ sealed class SetupHeading : Control
             {
                 var size = Measure(tokens[index]);
                 TextRenderer.DrawText(e.Graphics, tokens[index].Text, FontOf(tokens[index]),
-                    new Point(x, y + (line.Height - size.Height) / 2), ForeColor, Flags);
+                    new Point(x, y + (line.Height - size.Height) / 2), ink, Flags);
                 x += size.Width + gap;
             }
             y += line.Height;
@@ -360,6 +454,7 @@ sealed class SetupHeading : Control
     {
         if (disposing)
         {
+            timer.Dispose();
             words.Dispose();
             icon.Dispose();
         }

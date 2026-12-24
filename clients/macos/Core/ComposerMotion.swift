@@ -1,17 +1,13 @@
 import SkydiveCore
 
 enum ComposerMotion {
-    typealias Submit = SkydiveComposerSubmit
     typealias Spring = SkydiveComposerFoldSpring
     typealias FoldPath = SkydiveComposerFold
     typealias FoldSample = SkydiveComposerFoldSample
     typealias Highlight = SkydiveComposerHighlight
     typealias OrbTurn = SkydiveComposerOrbTurn
     typealias Shimmer = SkydiveComposerShimmer
-
-    static let submitDuration = skydive_composer_submit_duration()
-
-    static func submit(elapsed: Double) -> Submit { skydive_composer_submit(elapsed) }
+    typealias CloseHint = SkydiveComposerCloseHint
 
     static func foldSpring(to progress: Double) -> Spring { skydive_composer_fold_spring(progress) }
 
@@ -19,10 +15,6 @@ enum ComposerMotion {
 
     static func foldWidth(progress: Double, fieldWidth: Double, diameter: Double) -> Double {
         skydive_composer_fold_width(progress, fieldWidth, diameter)
-    }
-
-    static func foldDrop(progress: Double, diameter: Double, orb: Double) -> Double {
-        skydive_composer_fold_drop(progress, diameter, orb)
     }
 
     static func highlightTarget(enabled: Bool, hovered: Bool, pressed: Bool, reduceMotion: Bool) -> Highlight {
@@ -38,4 +30,6 @@ enum ComposerMotion {
     }
 
     static func shimmer(at time: Double) -> Shimmer { skydive_composer_shimmer(time) }
+
+    static func closeHint(elapsed: Double) -> CloseHint { skydive_composer_close_hint(elapsed) }
 }

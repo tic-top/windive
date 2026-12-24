@@ -32,6 +32,7 @@ struct VideoTarget {
     const wchar_t* name = L"";
     HMONITOR monitor = nullptr;
     // Thumbnails of every display (core layout), strip 0 = the active display alone.
+    double fps = 60, quality = 1;
     LONG strip = 0;
     int activeIndex = -1;
     std::vector<RECT> displays;
@@ -364,7 +365,7 @@ struct Composer {
     }
 
     void refresh(ID3D11DeviceContext* context, double now) {
-        if (!composed() || (now - refreshed < 1000 && thumbnailsReady())) return;
+        if (!composed() || (now - refreshed < 500 && thumbnailsReady())) return;
         bool all = true;
         for (auto& entry : thumbnails) {
             if (!entry || !entry->item) continue;
@@ -415,11 +416,25 @@ struct Composer {
         for (size_t index = 0; index < tiles.size(); ++index) {
             auto& tile = tiles[index];
             auto rect = D2D1::RectF(float(tile.x), float(tile.y), float(tile.x + tile.width), float(tile.y + tile.height));
-            brush->SetColor(int(index) == pointerTile ? D2D1::ColorF(1, 0, 0) : D2D1::ColorF(0.5f, 0.5f, 0.5f));
-            canvasTarget->FillRectangle(D2D1::RectF(rect.left - 2, rect.top - 2, rect.right + 2, rect.bottom + 2), brush.Get());
+            const float outline = int(index) == pointerTile ? float(skydive_display_outline(tile)) : 0;
+            if (outline > 0) {
+                brush->SetColor(D2D1::ColorF(1, 0, 0));
+                canvasTarget->FillRectangle(D2D1::RectF(rect.left - outline, rect.top - outline, rect.right + outline, rect.bottom + outline), brush.Get());
+            }
             ID2D1Bitmap* source = int(index) == active ? activeBitmap.Get()
                 : thumbnails[index] && thumbnails[index]->ready ? thumbnails[index]->bitmap.Get() : nullptr;
-            if (source) canvasTarget->DrawBitmap(source, rect, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            if (!source) {
+                constexpr float missing = float(SKYDIVE_DISPLAY_MISSING);
+                brush->SetColor(D2D1::ColorF(missing, missing, missing));
+                canvasTarget->FillRectangle(rect, brush.Get());
+                continue;
+            }
+            const auto size = source->GetSize();
+            const SkydiveRect fit = skydive_display_fit(tile, size.width, size.height);
+            brush->SetColor(D2D1::ColorF(0, 0, 0));
+            canvasTarget->FillRectangle(rect, brush.Get());
+            canvasTarget->DrawBitmap(source, D2D1::RectF(float(fit.x), float(fit.y), float(fit.x + fit.width), float(fit.y + fit.height)),
+                1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
         }
         canvasTarget->PopAxisAlignedClip();
         HR(canvasTarget->EndDraw());
@@ -492,6 +507,7 @@ void streamVideo(bool pattern) {
     }
     TailEncoder encoder;
     encoder.deliver = deliverEncoded;
+    encoder.quality = target.quality;
     Source source;
     source.card = pattern && (target.selected ? sourceWidth * 3 == sourceHeight * 4 : width == 640 && height == 480);
     source.blue = target.blue;
@@ -504,6 +520,7 @@ void streamVideo(bool pattern) {
         if (EnumDisplaySettingsW(*target.name ? target.name : nullptr, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1)
             refresh = mode.dmDisplayFrequency;
     }
+    encoder.fps = target.fps > 0 ? std::min(target.fps, std::max(60.0, refresh)) : refresh;
     source.setup(device.Get(), context.Get(), false, target.monitor);
     std::fprintf(stderr, "videoContext=1 sourceWidth=%u sourceHeight=%u refreshHz=%.0f\n", sourceWidth, sourceHeight, refresh);
     auto closed = std::make_shared<std::atomic_bool>(false);
@@ -726,7 +743,7 @@ int composeProbe(const std::wstring& directory) {
             auto& tile = composer.tiles[index];
             auto outline = at(tile.x - 1, tile.y - 1);
             bool red = int(index) == pointerTile;
-            if (!isNear(outline, red ? std::array<int, 3>{255, 0, 0} : std::array<int, 3>{128, 128, 128}))
+            if (!isNear(outline, red ? std::array<int, 3>{255, 0, 0} : std::array<int, 3>{0, 0, 0}))
                 problems.push_back("outline " + std::to_string(index));
             auto middle = at(tile.x + tile.width * 0.1, tile.y + tile.height * 0.9);
             if (int(index) != entry.active && !isNear(middle, {0, 0, 255})) problems.push_back("thumbnail " + std::to_string(index));
@@ -786,7 +803,19 @@ bool integer(const wchar_t* text, LONG& result) {
     return errno == 0 && end != text && *end == 0;
 }
 
+bool option(const wchar_t* text, const wchar_t* name, double low, double high, double& result) {
+    const size_t length = std::wcslen(name);
+    if (std::wcsncmp(text, name, length)) return false;
+    wchar_t* end = nullptr;
+    const double value = std::wcstod(text + length, &end);
+    if (end == text + length || *end || !(value >= low && value <= high)) return false;
+    result = value;
+    return true;
+}
+
 int wmain(int argc, wchar_t** argv) {
+    while (argc > 4 && (option(argv[argc - 1], L"--fps=", 0, 1000, target.fps) ||
+                        option(argv[argc - 1], L"--quality=", 0.1, 4, target.quality))) --argc;
     if (argc == 3 && !wcscmp(argv[1], L"--compose-probe")) {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         winrt::init_apartment(winrt::apartment_type::multi_threaded);

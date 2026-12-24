@@ -167,6 +167,11 @@ fn stateless(request: &Value) -> Result<Value, Failure> {
             optional_int(request, "y")?,
         )
         .map_or(Value::Null, |payload| json!(payload)),
+        "outline" => json!(super::outline(rect(request.get("tile"))?)),
+        "fit" => {
+            let source = size(request.get("source"))?;
+            rect_json(super::fit(rect(request.get("tile"))?, source.width, source.height))
+        }
         "cursorRect" => super::cursor_rect(
             point(request.get("pointer"))?,
             rect(request.get("bounds"))?,

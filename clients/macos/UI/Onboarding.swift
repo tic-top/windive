@@ -5,25 +5,36 @@ import SwiftUI
 @MainActor
 final class SetupState: ObservableObject {
     enum Step: String {
-        case welcome, permissions, shortcut, account, microphone, ready, complete
+        case welcome, permissions, shortcut, account, microphone
+        case expenseForm, scheduleMeeting, podcastTrim, removeDuplicates, ready, complete
     }
 
     private static let stepKey = "OpenSkydive.setupStep"
     /// Which step comes next, what each shows: the core (`core/src/ui/setup.rs`).
     private let core = UICore.Setup()
     @Published private(set) var step: Step
+    private(set) var returning = false
     @Published private(set) var checkingAccount = false
     @Published private(set) var accountNotice: String?
     @Published private(set) var microphoneDenied = false
+    @Published var shortcut: String?
+    @Published var composerHidden = false
     private let microphoneStatus: @MainActor () -> AVAuthorizationStatus
     private let checkMicrophone: @MainActor () async -> Bool
     private var requestingMicrophone = false
+    @Published private var requestedPermission: UICore.Setup.Permission?
+    let permissionRows = PermissionRows()
+    var onPermissionRequested: ((UICore.Setup.Permission) -> Void)?
+    var onPermissionSettled: (() -> Void)?
+    var onRequestEnded: (() -> Void)?
+    var requestSettlesItself: () -> Bool = { false }
+    var keepsProgress: Bool { store != nil }
     var onStepChanged: ((Step) -> Void)?
     /// Keeps the step across launches; nil keeps it in memory only (`--ui-snapshots`).
     private let store: UserDefaults?
 
     /// `step` opens at that step instead of the saved one (`--ui-snapshots`), like C# `SetupState`.
-    init(store: UserDefaults? = .standard, step: Step? = nil,
+    init(store: UserDefaults? = .standard, step: Step? = nil, practice: Any? = UICore.Practice.configured,
          microphoneStatus: @escaping @MainActor () -> AVAuthorizationStatus = { SessionController.microphoneStatus },
          requestMicrophone: @escaping @MainActor () async -> Bool = { await SessionController.requestMicrophone() }) {
         self.store = store
@@ -31,19 +42,51 @@ final class SetupState: ObservableObject {
         checkMicrophone = requestMicrophone
         let saved = step?.rawValue ?? store?.string(forKey: Self.stepKey)
         self.step = Step(rawValue: core.open(platform: "macos", step: saved,
-                                             requiresAccount: SessionController.requiresAccount).step) ?? .welcome
+                                             requiresAccount: SessionController.requiresAccount, practice: practice).step) ?? .welcome
     }
 
-    func view(capture: Bool, control: Bool) -> UICore.Setup.View {
-        core.view(capture: capture, control: control, checkingAccount: checkingAccount, microphoneDenied: microphoneDenied)
+    func view(capture: Bool, control: DeviceControlAccess, running: Bool = false) -> UICore.Setup.View {
+        core.view(capture: capture, control: control, checkingAccount: checkingAccount, microphoneDenied: microphoneDenied,
+                  requesting: requestedPermission?.id, shortcut: shortcut, running: running, composerHidden: composerHidden,
+                  accountNotice: accountNotice)
+    }
+
+    func practise(_ action: UICore.PracticeAction) {
+        objectWillChange.send()
+        core.practise(action)
     }
 
     /// Sends a setup event (`continue`, `back`, `shortcut`, `accountReady`, …) and shows the step the core moves to.
     func send(_ event: String) {
-        guard let name = core.send(event), let next = Step(rawValue: name) else { return }
+        guard let view = core.send(event), let next = Step(rawValue: view.step) else { return }
+        returning = view.returning
         step = next
-        store?.set(next.rawValue, forKey: Self.stepKey)
+        store?.set(view.saved, forKey: Self.stepKey)
+        if next != .permissions { endRequest() }
         onStepChanged?(next)
+    }
+
+    func request(_ permission: UICore.Setup.Permission, open: () -> Void) {
+        guard permission.enabled else { return }
+        requestedPermission = permission
+        open()
+        onPermissionRequested?(permission)
+    }
+
+    func endRequest() {
+        requestedPermission = nil
+        onRequestEnded?()
+    }
+
+    func checkPermissions(capture: Bool, control: DeviceControlAccess, launched: Bool = false) {
+        guard !requestSettlesItself() else { return }
+        let permissions = view(capture: capture, control: control).permissions
+        if let requested = requestedPermission, let current = permissions.first(where: { $0.id == requested.id }),
+           current.granted || current.limited && !requested.limited {
+            endRequest()
+            onPermissionSettled?()
+        }
+        send(launched ? "launched" : "permissionsChecked")
     }
 
     /// A memory-only setup (`--ui-snapshots`) reads no account.
@@ -110,12 +153,15 @@ enum SkydiveArtwork {
     }
 }
 
-private struct WelcomeMovie: NSViewRepresentable {
+struct WelcomeMovie: NSViewRepresentable {
     let url: URL
     let muted: Bool
+    let playing: Bool
 
     final class PlayerView: NSView {
-        private let player = AVPlayer()
+        private let player = AVQueuePlayer()
+        private var looper: AVPlayerLooper?
+        private var playing = false
 
         init(url: URL) {
             super.init(frame: .zero)
@@ -124,31 +170,49 @@ private struct WelcomeMovie: NSViewRepresentable {
             videoLayer.videoGravity = .resizeAspectFill
             layer = videoLayer
             player.isMuted = true
-            player.replaceCurrentItem(with: AVPlayerItem(url: url))
+            looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
         }
 
         required init?(coder: NSCoder) { nil }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if window != nil { player.play() } else { player.pause() }
+            follow()
         }
 
         func setMuted(_ muted: Bool) { player.isMuted = muted }
+
+        func setPlaying(_ playing: Bool) {
+            guard playing != self.playing else { return }
+            self.playing = playing
+            follow()
+        }
+
+        private func follow() {
+            if playing, window != nil { player.play() } else { player.pause() }
+        }
+
+        var state: (muted: Bool, playing: Bool, loops: Int) { (player.isMuted, player.rate > 0, looper?.loopCount ?? 0) }
     }
 
     func makeNSView(context: Context) -> PlayerView { PlayerView(url: url) }
-    func updateNSView(_ view: PlayerView, context: Context) { view.setMuted(muted) }
+    func updateNSView(_ view: PlayerView, context: Context) {
+        view.setMuted(muted)
+        view.setPlaying(playing)
+    }
 }
 
 struct SkydiveSetup: View {
     static let size: CGFloat = 600
     private let heroHeight: CGFloat = 395
+    private var shownStep: SetupState.Step { setup.step == .complete ? .ready : setup.step }
     @ObservedObject var setup: SetupState
     @ObservedObject private var run: ViewState
     private let controller: SessionController
     @Environment(\.colorScheme) private var colorScheme
     @State private var muted = true
+    @State private var showsReadyMessage = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let close: () -> Void
 
     init(setup: SetupState, controller: SessionController, close: @escaping () -> Void) {
@@ -161,16 +225,18 @@ struct SkydiveSetup: View {
     var body: some View {
         GeometryReader { proxy in
             let scale = min(proxy.size.width, proxy.size.height) / Self.size
-            page(setup.view(capture: run.hasCapture, control: run.hasControl))
+            page(setup.view(capture: run.hasCapture, control: run.control, running: controller.hasLiveSession))
                 .frame(width: Self.size, height: Self.size)
                 .scaleEffect(scale)
                 .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
         }
         .task(id: setup.step) {
             if setup.step == .account { await setup.checkAccount() }
-            while setup.step == .permissions, !Task.isCancelled {
+            while setup.keepsProgress, !Task.isCancelled,
+                  let interval = setup.view(capture: run.hasCapture, control: run.control).permissionPoll {
                 controller.refreshPermissions()
-                try? await Task.sleep(for: .milliseconds(700))
+                setup.checkPermissions(capture: run.hasCapture, control: run.control)
+                try? await Task.sleep(for: interval)
             }
         }
     }
@@ -178,33 +244,37 @@ struct SkydiveSetup: View {
     private func page(_ view: UICore.Setup.View) -> some View {
         VStack(spacing: 0) {
             ZStack {
-                sky
+                if let movie = SkydiveArtwork.url("SkydiveWelcome.mov") {
+                    WelcomeBackdrop(url: movie, shown: setup.step == .welcome, muted: muted)
+                }
+                if let sky = view.sky { OnboardingSky(progress: sky).transition(.identity) }
                 hero(view)
+                    .frame(width: Self.size, height: heroHeight)
+                    .transition(OnboardingContentTransition(height: SceneMotion.height(of: shownStep == .ready ? .landing : .hero), reduceMotion: reduceMotion) { [setup] in setup.returning })
+                    .id(shownStep)
             }
+            .animation(OnboardingContentTransition.animation(.arriving, returning: setup.returning, reduceMotion: reduceMotion), value: shownStep)
             .frame(width: Self.size, height: heroHeight)
             .clipped()
 
-            VStack(spacing: 8) {
-                heading(view.heading)
-                    .font(.system(size: 28, weight: .medium))
-                if let detail = view.detail {
-                    Text(detail).font(.system(size: 15)).foregroundStyle(.secondary)
-                }
-                if let note = setup.step == .account ? setup.accountNotice : view.note {
-                    Text(note)
-                        .font(.system(size: 13)).foregroundStyle(.secondary)
-                }
+            OnboardingWords(page: shownStep, returning: { [setup] in setup.returning }) {
+                words(view)
+                    .padding(.horizontal, 28)
+                    .modifier(ReadyMessage(shown: showsReadyMessage || shownStep != .ready))
             }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 32)
-            .padding(.bottom, 42)
-            .overlay(alignment: .bottom) { navigation(view) }
+            Spacer(minLength: 0)
+        }
+        .overlay(alignment: .bottom) { navigation(view) }
+        .onChange(of: shownStep) { if shownStep != .ready { showsReadyMessage = false } }
+        .task(id: view.practice?.advance) {
+            guard let advance = view.practice?.advance else { return }
+            try? await Task.sleep(for: advance)
+            if !Task.isCancelled { setup.send("advance") }
         }
         .background(colorScheme == .dark ? Color(white: 0.15) : Color(red: 0.89, green: 0.895, blue: 0.9))
         .overlay(alignment: .topLeading) {
             Button(action: close) {
-                Circle().fill(.white.opacity(0.25)).frame(width: 14, height: 14)
+                Circle().fill(view.sky == nil ? Color.primary.opacity(0.15) : .white.opacity(0.25)).frame(width: 14, height: 14)
             }
             .buttonStyle(.plain).accessibilityLabel(UICore.text("setup.close")).padding(9)
         }
@@ -212,76 +282,72 @@ struct SkydiveSetup: View {
         .accessibilityIdentifier("SkydiveOnboarding")
     }
 
-    private var sky: some View {
-        LinearGradient(stops: [.init(color: Color(red: 0.044, green: 0.061, blue: 0.20), location: 0),
-                               .init(color: Color(red: 0.11, green: 0.15, blue: 0.34), location: 0.38),
-                               .init(color: Color(red: 0.42, green: 0.36, blue: 0.59), location: 0.82),
-                               .init(color: Color(red: 0.93, green: 0.68, blue: 0.57), location: 1)],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    private func words(_ view: UICore.Setup.View) -> some View {
+        VStack(spacing: 11) {
+            Group {
+                if let practice = view.practice {
+                    PracticeSuggestion(heading: view.heading, practice: practice, send: send)
+                } else {
+                    heading(view.heading)
+                }
+            }
+            .font(.system(size: 28, weight: .medium))
+            if let detail = view.detail {
+                VStack(spacing: 2) {
+                    ForEach(Array(detail.components(separatedBy: "\n").enumerated()), id: \.offset) { index, line in
+                        Text(line).font(.system(size: 15)).foregroundStyle(.secondary)
+                            .modifier(OnboardingEntrance(delay: setup.step == .welcome ? VisualMotion.timings.entrance_detail + VisualMotion.timings.entrance_line * Double(index) : nil))
+                    }
+                }
+            }
+            if let note = view.note {
+                Text(note)
+                    .font(.system(size: 13)).foregroundStyle(.secondary)
+            }
+        }
+        .multilineTextAlignment(.center)
     }
 
     @ViewBuilder private func hero(_ view: UICore.Setup.View) -> some View {
         switch setup.step {
         case .welcome:
-            if let movie = SkydiveArtwork.url("SkydiveWelcome.mov") {
-                WelcomeMovie(url: movie, muted: muted)
+            if SkydiveArtwork.url("SkydiveWelcome.mov") != nil {
                 Button { muted.toggle() } label: {
                     Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .foregroundStyle(.white).padding(10).background(.black.opacity(0.24), in: Circle())
+                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 32, height: 32).background(.white.opacity(0.14), in: Circle())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityLabel(UICore.text(muted ? "setup.unmute" : "setup.mute"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(15)
             } else {
-                Text(UICore.text("setup.wordmark")).font(.system(size: 34, weight: .medium)).foregroundStyle(.white)
+                Text(UICore.text("setup.wordmark")).font(.system(size: 34, weight: .medium))
                     .padding(.horizontal, 42).padding(.vertical, 16)
-                    .background(.white.opacity(0.15), in: Capsule())
+                    .background(.primary.opacity(0.08), in: Capsule())
             }
         case .permissions:
             VStack(spacing: 14) {
                 ForEach(view.permissions) { permission in
                     let capture = permission.id == "capture"
-                    permissionRow(permission, symbol: capture ? "rectangle.dashed.badge.record" : "hand.tap",
-                                  action: capture ? controller.requestCapture : controller.requestControl)
+                    PermissionRow(permission: permission, rows: setup.permissionRows) {
+                        setup.request(permission, open: { Desktop.openPrivacySettings(capture: capture) })
+                    }
                 }
             }
             .padding(.horizontal, 38)
         case .shortcut:
-            if let url = SkydiveArtwork.url("OnboardingKeyboard@2x.png"), let keyboard = NSImage(contentsOf: url) {
-                Image(nsImage: keyboard).resizable().scaledToFit().frame(width: 575).accessibilityHidden(true)
-            } else {
-                Text(view.keys ?? "").font(.system(size: 66, weight: .medium)).foregroundStyle(.white)
-            }
+            OnboardingKeyboardView(shortcut: OnboardingKeyboardView.codes(view.keys ?? ""))
         case .account:
             if let url = SkydiveArtwork.url("OnboardingChatGPT.png"), let logo = NSImage(contentsOf: url) {
                 Image(nsImage: logo).resizable().frame(width: 64, height: 64).accessibilityHidden(true)
             }
         case .microphone:
-            Image(systemName: "arrow.up").font(.system(size: 90, weight: .light))
-                .rotationEffect(.degrees(18)).foregroundStyle(.white).accessibilityHidden(true)
+            MicrophoneArrow().frame(width: 100, height: 120).accessibilityHidden(true)
+        case .expenseForm, .scheduleMeeting, .podcastTrim, .removeDuplicates:
+            if let practice = view.practice { OnboardingPractice(page: practice.page, perform: setup.practise) }
         case .ready, .complete:
-            Image(systemName: "checkmark.circle").font(.system(size: 72, weight: .light)).foregroundStyle(.white)
-                .accessibilityHidden(true)
+            OnboardingParachute(showsReadyMessage: $showsReadyMessage)
         }
-    }
-
-    private func permissionRow(_ permission: UICore.Setup.Permission, symbol: String,
-                               action: @escaping () -> Void) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: symbol).font(.system(size: 24)).frame(width: 36).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(permission.title).font(.system(size: 16, weight: .semibold))
-                Text(permission.detail).font(.system(size: 13)).foregroundStyle(.white.opacity(0.8))
-            }
-            Spacer()
-            if permission.granted {
-                Image(systemName: "checkmark.circle.fill").accessibilityLabel(permission.label)
-            } else {
-                button(UICore.text("setup.permission.allow"), action: action).accessibilityLabel(permission.label)
-            }
-        }
-        .foregroundStyle(.white)
-        .padding(16)
-        .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func navigation(_ view: UICore.Setup.View) -> some View {
@@ -294,27 +360,38 @@ struct SkydiveSetup: View {
                 .buttonStyle(.plain).accessibilityLabel(UICore.text("setup.back"))
             }
             Spacer()
-            ForEach(view.actions) { item in
-                button(item.title) { perform(item.action) }.disabled(!item.enabled)
+            HStack(spacing: 15) {
+                ForEach(view.actions) { item in
+                    if item.prominent {
+                        button(item.title, prominent: true, width: item.width) { perform(item.action) }
+                            .keyboardShortcut(.defaultAction).disabled(!item.enabled)
+                    } else {
+                        button(item.title, width: item.width) { perform(item.action) }.disabled(!item.enabled)
+                    }
+                }
             }
+            .modifier(OnboardingEntrance(delay: setup.step == .welcome ? VisualMotion.timings.entrance_actions : nil))
+            .id(setup.step)
+            .transition(.onboardingButtons(reduceMotion: reduceMotion))
         }
+        .animation(.easeInOut(duration: 0.25), value: setup.step)
         .padding(12)
+    }
+
+    private func send(_ phrase: String) {
+        controller.submit(suggestion: phrase)
     }
 
     private func perform(_ action: UICore.Setup.Action) {
         switch action {
-        case .continue, .continueWithoutVoice, .openSkydive: setup.send(action.rawValue)
+        case .continue, .continueWithoutVoice, .skip, .done: setup.send(action.rawValue)
         case .checkAgain: Task { await setup.checkAccount() }
         case .openChatGPT: Task { await setup.openLoginApplication() }
         }
     }
 
-    private func button(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.system(size: 13, weight: .medium)).padding(.horizontal, 15).frame(height: 28)
-                .background(.primary.opacity(0.08), in: Capsule())
-        }
-        .buttonStyle(.plain)
+    private func button(_ title: String, prominent: Bool = false, width: Double? = nil, action: @escaping () -> Void) -> some View {
+        Button(title, action: action).buttonStyle(OnboardingCapsuleButtonStyle(prominent: prominent, width: width.map { CGFloat($0) }))
     }
 
     /// The microphone step shows the mic symbol where the core's heading says `{mic}`.

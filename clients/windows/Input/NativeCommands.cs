@@ -19,6 +19,7 @@ public sealed class NativeCommands
     public sealed record Result(string Status = "succeeded", string? Code = null, object? Output = null, bool Finish = false,
         bool Routed = false);
     public Action<IReadOnlyList<CommandCore.Preview>>? PreviewChanged { get; set; }
+    public Action<JsonObject?>? DraftChanged { get; set; }
     readonly Action<object> send;
     readonly Func<JsonElement, long, CancellationToken, Task<Result>> perform;
     readonly Func<Task> nextFrame;
@@ -46,6 +47,7 @@ public sealed class NativeCommands
     }
 
     const long NtpEpochOffset = 2208988800000;
+    const string Unsupported = "Unsupported command";
     static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(2);
     internal TimeProvider FrameClock { get; set; } = TimeProvider.System;
     static readonly Stopwatch clock = Stopwatch.StartNew();
@@ -62,12 +64,14 @@ public sealed class NativeCommands
     (double Timestamp, object? Output)? awaitingFrame;
     CancellationTokenSource? action;
     Task queue = Task.CompletedTask;
-    bool dragging, needsAbsoluteMove;
+    string? dragging;
+    bool needsAbsoluteMove;
     Point? reviewedTarget;
     Size reviewedSize;
     long reviewedStamp;
     Result? activeResult;
     string published = "[]";
+    string? drafted;
 
     public bool StrictFrames { get; set; }
     public long FrameGeneration => Interlocked.Read(ref generation);
@@ -75,6 +79,17 @@ public sealed class NativeCommands
     public bool Stopped { get; private set; }
     public bool Checking => application.State.Checking;
     internal ApplicationCore.Snapshot CurrentExecution => execution ?? throw new InvalidOperationException("No active command");
+    (string Id, KeyboardProtection.TextWindow Window)? textWindow;
+    internal KeyboardProtection.TextWindow? ActiveText
+    {
+        get
+        {
+            if (active is not { Type: "computer.text" } text) return null;
+            if (textWindow?.Id != text.Id) textWindow = (text.Id, new());
+            return textWindow?.Window;
+        }
+    }
+    internal string? ActiveId => active?.Id;
     public long ActionStamp => active?.Stamp ?? 0;
     public CancellationToken ActionToken => action?.Token ?? CancellationToken.None;
     public Action? ReleaseInput { get; set; }
@@ -82,6 +97,7 @@ public sealed class NativeCommands
     public Func<Point, bool>? IsAtTarget { get; set; }
     public Func<long, Size?>? ResolveFrameSize { get; set; }
     public Action? ReviewCancelled { get; set; }
+    public Action<string?, bool>? ActionFailed { get; set; }
     public string[] HeldModifiers => held.Values.OfType<string>().Distinct().ToArray();
     internal Func<long> NowNtp { get; set; } = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + NtpEpochOffset;
     internal Func<double> Timestamp { get; set; } = () => clock.Elapsed.TotalSeconds;
@@ -145,7 +161,32 @@ public sealed class NativeCommands
     }
 
     public void Takeover() => Drain("user_input", false);
+    internal bool? Yield(ApplicationCore.Takeover activity)
+    {
+        if (Stopped || reviewedTarget != null) return null;
+        var yielded = core.Yield(activity);
+        if (core.ReviewInterrupted)
+        {
+            Drain("review_cancelled", true, yielded.Skipped);
+            return null;
+        }
+        if (yielded.ReleaseKeys) ClearHeld();
+        else if (dragging is { } drag)
+        {
+            held.Remove(drag);
+            dragging = null;
+        }
+        needsAbsoluteMove = true;
+        PublishPreviews();
+        foreach (var skipped in yielded.Skipped) Skip(skipped);
+        return yielded.ReleaseKeys;
+    }
+    internal bool Executing => execution != null;
     public void ResetFrames() => Drain("stale_context", false);
+    public void InterruptQueue()
+    {
+        if (!Stopped) core.Interrupt(NowNtp());
+    }
 
     /// A display switch from the running command, as macOS `changeDisplay`: the queued commands referred
     /// to the old display, so they are skipped and its frames fenced off; the running command completes
@@ -153,7 +194,7 @@ public sealed class NativeCommands
     public void SkipPending(string code)
     {
         if (Stopped) return;
-        foreach (var entry in core.Drain()) Receipt(entry, code);
+        foreach (var entry in core.Drain(code)) Receipt(entry, code);
         if (core.ReviewInterrupted)
         {
             CancelReview();
@@ -202,9 +243,10 @@ public sealed class NativeCommands
 
     void Safety(ApplicationCore.Snapshot state)
     {
-        if (state.SafetyFailure is { } failure) throw new InvalidDataException(UICore.Text(failure));
+        if (state.SafetyNotice is { } notice) throw new InvalidDataException(notice);
         if (!Checking) return;
-        ClearPreviews();
+        core.SuspendPreviews();
+        PublishPreviews();
         if (active?.Type == "computer.confirm" || reviewedTarget != null) CancelReview();
     }
 
@@ -215,7 +257,7 @@ public sealed class NativeCommands
         var captures = CommandCore.Captures(updates);
         var stale = captures.Where(capture => !OwnsFrame(capture.Stamp, capture.NeedsFrame, capture.RequireRecordedFrame))
             .Select(capture => capture.Id).ToArray();
-        var change = core.Apply(updates, new CommandCore.Gate(application.UpdateControl().Allowed != 0, hasFrame, stale, now,
+        var change = core.Apply(updates, new CommandCore.Gate(application.UpdateControl().Submit != 0, hasFrame, stale, now,
             Reviewing: execution?.Action == ApplicationCore.Action.Review, Reviewed: reviewedTarget != null,
             InspectionID: execution?.Action == ApplicationCore.Action.Inspect ? active?.Id : null));
         foreach (var capture in captures)
@@ -225,7 +267,7 @@ public sealed class NativeCommands
             Receipt(cancel, CommandCore.ConfirmCancelValid(cancel) ? null : "unsupported");
         if (change.CancelReview || change.InvalidateReview)
         {
-            CancelReview();
+            Drain("review_cancelled", true, change.Skipped);
             return;
         }
         // Like macOS (RealtimeInput.invalidatePointer bumps the input revision), losing held
@@ -234,7 +276,7 @@ public sealed class NativeCommands
             change.InvalidatePointer && execution?.Action == ApplicationCore.Action.Input))
             action?.Cancel();
         if (change.InvalidatePointer) Release();
-        foreach (var skipped in change.Skipped) Receipt(skipped, "user_input");
+        foreach (var skipped in change.Skipped) Skip(skipped);
     }
 
     async Task RunAsync()
@@ -249,10 +291,10 @@ public sealed class NativeCommands
             action = source;
             try
             {
-                controlRevision = application.UpdateControl().Revision;
                 var state = application.Dispatch("execute", new() { ["generation"] = core.SessionGeneration,
                     ["kind"] = entry.Type, ["nowNs"] = ApplicationCore.NowNs });
-                if (state.Ignored) Receipt(entry, "user_input");
+                controlRevision = application.UpdateControl().Revision;
+                if (state.Ignored) Skip(entry);
                 else
                 {
                     execution = state;
@@ -260,18 +302,13 @@ public sealed class NativeCommands
                     await ExecuteAsync(entry, state, source.Token);
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (source.IsCancellationRequested)
             {
-                if (source.IsCancellationRequested)
+                if (ReferenceEquals(active, entry))
                 {
-                    if (ReferenceEquals(active, entry))
-                    {
-                        active = null;
-                        InterruptedReceipt(entry, awaitingFrame, "user_input", false);
-                    }
+                    active = null;
+                    InterruptedReceipt(entry, awaitingFrame, "user_input", false);
                 }
-                else if (!Stopped)
-                    Drain("unsupported", false);
             }
             catch
             {
@@ -286,6 +323,7 @@ public sealed class NativeCommands
                 action = null;
                 arrivals.Remove(entry.Id);
                 core.EndActive();
+                PublishDraft();
             }
         }
     }
@@ -295,12 +333,7 @@ public sealed class NativeCommands
         var type = entry.Type;
         if (!OwnsFrame(entry.Stamp, state.NeedsFrame, state.RequireRecordedFrame))
         {
-            if (state.Action == ApplicationCore.Action.Review || reviewedTarget != null) CancelReview();
-            else
-            {
-                if (type == "computer.move") Release();
-                Complete(entry, "stale_context");
-            }
+            Fault(entry, CommandCore.FaultReason.StaleFrame);
             return;
         }
         if (state.Action == ApplicationCore.Action.Review)
@@ -319,11 +352,9 @@ public sealed class NativeCommands
             CancelReview();
             return;
         }
-        if (dragging && type is "computer.click" or "computer.drag")
-            throw new InvalidDataException("Already dragging");
-        if (needsAbsoluteMove && entry.UsesPointerTarget)
+        if (dragging != null && type is "computer.click" or "computer.drag" || needsAbsoluteMove && entry.UsesPointerTarget)
         {
-            Abandon(entry);
+            Fault(entry, CommandCore.FaultReason.Execution, UICore.Failure("unsupported", type));
             return;
         }
         token.ThrowIfCancellationRequested();
@@ -331,6 +362,16 @@ public sealed class NativeCommands
         Result result;
         try { result = await perform(entry.Fields, entry.Stamp, token); }
         catch when (token.IsCancellationRequested) { throw new OperationCanceledException(token); }
+        catch (Exception error)
+        {
+            Fault(entry, CommandCore.FaultReason.Execution, error switch
+            {
+                OperationCanceledException => null,
+                InvalidDataException { Message: Unsupported } => UICore.Failure("unsupported", type),
+                _ => error.Message
+            });
+            return;
+        }
         double completedAt = Timestamp();
         long performed = Stopwatch.GetTimestamp();
         token.ThrowIfCancellationRequested();
@@ -339,17 +380,15 @@ public sealed class NativeCommands
         {
             if (outcome.Status is not ("failed" or "skipped" or "interrupted") || string.IsNullOrEmpty(outcome.Code))
                 throw new InvalidDataException("Invalid command result");
-            if (reviewedTarget != null) CancelReview();
-            else
-            {
-                if (type is "computer.move" or "computer.release") Release();
-                Complete(entry, outcome.Code, outcome.Status);
-            }
+            if (outcome.Code == "stale_context") Fault(entry, CommandCore.FaultReason.StaleFrame);
+            else if (outcome.Code == "too_many_canvases") Fault(entry, CommandCore.FaultReason.CanvasLimit);
+            else if (reviewedTarget != null) CancelReview();
+            else Complete(entry, outcome.Code, outcome.Status);
             return;
         }
         if (outcome.Code != null) throw new InvalidDataException("Unexpected success code");
         if (entry.SetsPointerTarget) needsAbsoluteMove = false;
-        if (type == "computer.drag") { dragging = true; held[entry.Id] = null; }
+        if (type == "computer.drag") { dragging = entry.Id; held[entry.Id] = null; }
         if (type == "computer.hold") held[entry.Id] = Modifier(entry.Fields);
         if (type == "computer.release") ClearHeld();
         if (state.ReleaseTarget) reviewedTarget = null;
@@ -363,7 +402,12 @@ public sealed class NativeCommands
         {
             awaitingFrame = (completedAt, outcome.Output);
             if (StrictFrames) Fence();
-            await nextFrame().WaitAsync(FrameTimeout, FrameClock, token);
+            try { await nextFrame().WaitAsync(FrameTimeout, FrameClock, token); }
+            catch (Exception) when (!token.IsCancellationRequested)
+            {
+                Fault(entry, CommandCore.FaultReason.MissingFrame);
+                return;
+            }
             token.ThrowIfCancellationRequested();
         }
         long finished = Stopwatch.GetTimestamp();
@@ -400,7 +444,7 @@ public sealed class NativeCommands
     void ClearHeld()
     {
         held.Clear();
-        dragging = false;
+        dragging = null;
     }
 
     /// Held keys, drags and the pointer target are no longer valid.
@@ -411,23 +455,39 @@ public sealed class NativeCommands
         ReleaseInput?.Invoke();
     }
 
-    /// The command cannot run here: skip it and what was queued behind it.
-    void Abandon(CommandCore.Command entry)
+    void Fault(CommandCore.Command entry, CommandCore.FaultReason reason, string? message = null)
     {
-        Complete(entry, "unsupported");
-        foreach (var rest in core.Drain()) Receipt(rest, "unsupported");
-        Release();
-        PublishPreviews();
+        if (Stopped) return;
+        var completed = awaitingFrame;
+        if (!EndExecution("complete")) return;
+        var fault = core.Fail(entry, reason, reviewedTarget != null, NowNtp());
+        if (ReferenceEquals(active, entry)) active = null;
+        Stopped = fault.EndsSession;
+        if (fault.NeedsNewFrame) Fence();
+        if (Stopped)
+        {
+            reviewedTarget = null;
+            core.ClearReceipts();
+        }
+        try { if (fault.ReleaseInput) Release(); }
+        finally
+        {
+            PublishPreviews();
+            Receipt(entry, fault.Code, fault.Status, completed?.Timestamp, completed?.Output);
+            foreach (var skipped in fault.Skipped) Receipt(skipped.Command, skipped.Code, skipped.Status);
+        }
+        if (Stopped) ReviewCancelled?.Invoke();
+        else if (fault.NeedsNewFrame || fault.Notice != null) ActionFailed?.Invoke(fault.Notice ?? message, fault.NeedsNewFrame);
     }
 
-    void Drain(string code, bool terminal)
+    void Drain(string code, bool terminal, CommandCore.Command[]? dropped = null)
     {
         if (Stopped) return;
         var current = active;
         var completed = awaitingFrame;
         if (execution != null) EndExecution("interrupt");
         active = null;
-        var rest = core.Drain();
+        CommandCore.Command[] rest = [.. dropped ?? [], .. core.Drain(code)];
         bool review = reviewedTarget != null || current?.Type == "computer.confirm" ||
             rest.Any(entry => entry.Type == "computer.confirm") || code == "review_cancelled" || core.ReviewInterrupted;
         Stopped = terminal || review;
@@ -439,27 +499,34 @@ public sealed class NativeCommands
         finally { Release(); }
         PublishPreviews();
         if (current != null) InterruptedReceipt(current, completed, code, review);
-        foreach (var entry in rest) Receipt(entry, code, entry.Type == "computer.confirm" ? "interrupted" : "skipped");
+        foreach (var entry in rest)
+        {
+            if (code == "user_input") Skip(entry);
+            else Receipt(entry, code, entry.Type == "computer.confirm" ? "interrupted" : "skipped");
+        }
         if (review) ReviewCancelled?.Invoke();
     }
 
     void InterruptedReceipt(CommandCore.Command entry, (double Timestamp, object? Output)? completed, string code, bool review)
     {
         if (completed is { } result) Receipt(entry, null, timestamp: result.Timestamp, output: result.Output);
-        else Receipt(entry, code, review ? "interrupted" : "skipped");
+        else Receipt(entry, code, review || code == "user_input" ? "interrupted" : "skipped");
     }
 
-    bool EndExecution(string op)
+    bool EndExecution(string op, string? status = null)
     {
         if (execution is not { } state) return false;
         execution = null;
-        return !application.Dispatch(op, new() { ["generation"] = state.Generation, ["operation"] = state.Operation }).Ignored;
+        return !application.Dispatch(op, new()
+        {
+            ["generation"] = state.Generation, ["operation"] = state.Operation, ["status"] = status
+        }).Ignored;
     }
 
     bool Complete(CommandCore.Command entry, string? code, string status = "skipped", double? timestamp = null,
         object? output = null)
     {
-        if (!EndExecution("complete")) return false;
+        if (!EndExecution("complete", code == null && !entry.Partial ? "succeeded" : status)) return false;
         if (ReferenceEquals(active, entry)) active = null;
         Receipt(entry, code, status, timestamp, output);
         return true;
@@ -468,14 +535,22 @@ public sealed class NativeCommands
     void Receipt(CommandCore.Command entry, string? code, string status = "skipped", double? timestamp = null,
         object? output = null)
     {
+        if (entry.Partial)
+        {
+            if (code == null) return;
+            foreach (var skipped in core.InterruptTyping(entry.Id, status, code)) Receipt(skipped, code, status);
+            return;
+        }
         send(ApplicationCore.Result(entry.Id, code == null ? "succeeded" : status, code,
             code == null ? timestamp ?? Timestamp() : null, output, HeldModifiers));
     }
 
+    void Skip(CommandCore.Command entry) => Receipt(entry, entry.SkipCode ?? "stale_context", entry.SkipStatus ?? "skipped");
+
     bool Permits(CommandCore.Command entry, Point target)
     {
         if (!frameIds.Contains(reviewedStamp) || Resolve(reviewedStamp) != reviewedSize ||
-            Resolve(entry.Stamp) != reviewedSize || entry.Stamp < reviewedStamp) return false;
+            Resolve(entry.Stamp) != reviewedSize || entry.Stamp <= reviewedStamp) return false;
         return CommandCore.ReviewPermits(entry, target, IsAtTarget?.Invoke(target) == true);
     }
 
@@ -516,7 +591,15 @@ public sealed class NativeCommands
         reviewedStamp = entry.Stamp;
         reviewedSize = size;
         reviewedTarget = new Point(at[0]!.GetValue<int>(), at[1]!.GetValue<int>());
+        var stale = core.Approved(NowNtp());
         Complete(entry, null);
+        foreach (var skipped in stale.Skipped) Receipt(skipped.Command, skipped.Code, skipped.Status);
+        if (stale.EndsSession)
+        {
+            CancelReview();
+            return;
+        }
+        ActionFailed?.Invoke(null, true);
     }
 
     void ClearPreviews()
@@ -527,11 +610,21 @@ public sealed class NativeCommands
 
     void PublishPreviews()
     {
+        PublishDraft();
         var snapshot = core.Previews;
         var text = JsonSerializer.Serialize(snapshot);
         if (text == published) return;
         published = text;
         PreviewChanged?.Invoke(snapshot);
+    }
+
+    void PublishDraft()
+    {
+        var draft = core.Draft;
+        var text = draft?.ToJsonString();
+        if (text == drafted) return;
+        drafted = text;
+        DraftChanged?.Invoke(draft);
     }
 
     /// Wheel carry for one input session: the core's points become wheel delta with the user's
@@ -579,7 +672,7 @@ public sealed class NativeCommands
                                         JsonArray? held = null, bool dragging = false, Wheel? wheel = null)
     {
         var parsed = CommandCore.Parse(JsonSerializer.SerializeToElement(new { op = "ready", command_id = "translate", command }))
-            ?? throw new InvalidDataException("Unsupported command");
+            ?? throw new InvalidDataException(Unsupported);
         if (frame.Width < 1 || frame.Height < 1 || screen.Width < 1 || screen.Height < 1)
             throw new InvalidDataException("Invalid screen");
         bool inside = cursor.X >= 0 && cursor.X < screen.Width && cursor.Y >= 0 && cursor.Y < screen.Height;
@@ -592,7 +685,7 @@ public sealed class NativeCommands
             neutral = CommandCore.Settle(CommandCore.Action(parsed, origin, clock.Elapsed.TotalSeconds), held ?? [], dragging,
                                          parsed.Type == "computer.hotkey");
         }
-        catch (InvalidDataException) { throw new InvalidDataException("Unsupported command"); }
+        catch (InvalidDataException) { throw new InvalidDataException(Unsupported); }
         return JsonSerializer.SerializeToElement(Windows(neutral, cursor, origin, frame, screen, wheel));
     }
 
@@ -618,14 +711,14 @@ public sealed class NativeCommands
         }
         static string[][] Chords(JsonNode? key) =>
             key?["chords"]?.AsArray().Select(chord => chord!.AsArray().Select(name => name!.GetValue<string>()).ToArray()).ToArray()
-            ?? throw new InvalidDataException("Unsupported command");
+            ?? throw new InvalidDataException(Unsupported);
         object Scroll()
         {
             var (right, up) = (wheel ?? new Wheel()).Deltas(neutral["dx"]!.GetValue<long>(), neutral["dy"]!.GetValue<long>());
             return new { type = "scroll", x = cursor.X, y = cursor.Y, scroll_x = right, scroll_y = -up };
         }
         object Key(JsonNode? key) => key?["character"]?.GetValue<string>() is { } character
-            ? new { type = "type", text = character }
+            ? new { type = "type", text = character, press = true }
             : new { type = "keypress", chords = Chords(key) };
         return neutral["kind"]!.GetValue<string>() switch
         {
@@ -642,7 +735,7 @@ public sealed class NativeCommands
             "text" => new { type = "type", text = neutral["text"]!.GetValue<string>() },
             // `core`: the hold action, which the host passes back to Settle while it holds the keys.
             "hold" => Chords(neutral["key"]) is [var chord] ? new { type = "hold", keys = chord, core = neutral }
-                : throw new InvalidDataException("Unsupported command"),
+                : throw new InvalidDataException(Unsupported),
             "release" => new { type = "release" },
             "wait" => new { type = "sleep", ms = neutral["seconds"]!.GetValue<double>() * 1000 },
             "finish" => new { type = "finish" },

@@ -1,10 +1,8 @@
 # History fixtures
 
-Language-neutral replays of history and the offline ledger. Rust, Swift and C# replay these files. Each file is
+Language-neutral replays of history. Rust, Swift and C# replay these files. Each file is
 one scenario: `{"name", "source", "let"?, "steps": [...]}`. Steps run in order and share named
 histories, continuations and snapshots.
-
-`ledger-format/known-answer.json` pins the v4 SQL schema, account tag, scope token, slot, AAD and sealed rows. Rust checks the ABI contract. Swift and C# read the same fixture rows and authenticate rows written by their storage adapters against the fixture key and AAD. The fixture ciphertext uses fixed nonces and a synthetic key.
 
 ## Values
 
@@ -38,14 +36,14 @@ Numbers compare by value, so `10` equals `10.0`.
 
 `now` is wall-clock Unix seconds and defaults to `1800000000`. `error` names the expected failure
 (`sessionMismatch`, `invalidArchive`, `invalidRequest`, `invalidUpdate`, `invalidAttachment`,
-`unavailable`, `unsupportedStream`, `unsupportedCommand`). Without `error`, the step must succeed.
+`unavailable`, `unsupportedCommand`). Without `error`, the step must succeed.
 
 | `op` | Fields | Does |
 |---|---|---|
 | `new` | `as`, optional `account`/`target`/`retain` | without `target`, a history with no owner; otherwise owned by account/target |
 | `resume` | `as`, `session_id`, `continuation`, `account`, `target` | resumes a saved continuation |
 | `restore` | `as`, `session_id`, `history`, `revision`, `user_text` | restores selected user prompts |
-| `receive` | `on`, `event`, `now`; checks `replies`, `reply_count`, `issue`, `repeat`, `chunk_bytes_each`, `pages` | feeds one server event |
+| `receive` | `on`, `event`, `now`; checks `replies`, `reply_count`, `issue`, `repeat`, `chunk_bytes_each`, `pages`, `stream` (all pages as gzip binary messages) | feeds one server event |
 | `chunked` | `on`, `update`, `update_id`, `split`, `now`, `between` | sends `update` as `memory.update` chunks; each must reply `[]` with no issue; runs `between` steps after every chunk but the last |
 | `record` | `on`, `text`, `session_id` | records a sent prompt |
 | `snapshot` | `as`, and `on` or `continuation` | saves a local snapshot |
@@ -55,9 +53,10 @@ Numbers compare by value, so `10` equals `10.0`.
 | `checkpoint_fields` | `history`, `revision`, `last_update_id`, `expect` | a session's checkpoint offer |
 | `make_pages` | `number`, `user_text`, `page_bytes` | page packing |
 | `apply_task` | `on`, `type`, `task_id` (may be absent), `result` | a `computer.task.*` command |
+| `show_stored` | `on`, `tasks` | shows the task store; only rows that differ from the last call change |
+| `leave_store` | `on`, `event` (the `session.created`, or `null`), `forget` | continues the session without the task store |
 | `close`, `clear_selected_text`, `invalidate` | `on` | lifecycle calls |
 | `take_attachment` | `on`, `id`, `expect` (base64 or `null`) | takes a received attachment |
-| `ledger` | `request`, optional `from`/`as`, `expect` | calls a ledger operation, selects and saves opaque snapshots by name, and checks the result without the candidate snapshot |
 | `check` | `on`, then any of `tasks` (`[[id, title, state]]`), `task_ids`, `task_states`, `previous_task_ids`, `texts` (`null` = no snapshot), `session_id`, `issue`, `attachments` | compares state |
 
 `pages` decodes `memory.history.page` replies. Every chunk must have:

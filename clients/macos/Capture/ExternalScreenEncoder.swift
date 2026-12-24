@@ -139,6 +139,10 @@ final class ExternalScreenEncoder {
         }
         guard !payload.isEmpty, parameters.count >= 2 else { throw failure }
         let format = try CMVideoFormatDescription(h264ParameterSets: parameters)
+        let extensions = CMFormatDescriptionGetExtensions(format) as? [CFString: Any] ?? [:]
+        guard extensions[kCMFormatDescriptionExtension_FullRangeVideo] as? Bool == true else {
+            throw OpenSkydiveError.message("H.264 参数集没有写明全范围。\(extensions)")
+        }
         let block = try CMBlockBuffer(length: payload.count)
         guard payload.withUnsafeBytes({
             CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block, offsetIntoDestination: 0,
@@ -148,7 +152,7 @@ final class ExternalScreenEncoder {
         let sample = try CMSampleBuffer(dataBuffer: block, formatDescription: format, numSamples: 1,
                                         sampleTimings: [timing], sampleSizes: [payload.count])
         var decoder: VTDecompressionSession?
-        let attributes = [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
+        let attributes = [kCVPixelBufferPixelFormatTypeKey: ModelPixels.format]
         guard VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil,
                                            imageBufferAttributes: attributes as CFDictionary, outputCallback: nil,
                                            decompressionSessionOut: &decoder) == noErr, let decoder else { throw failure }
@@ -224,10 +228,8 @@ final class ExternalScreenEncoder {
                        snapshot: Snapshot? = nil, expectedView: Data = Data()) throws -> Int64 {
             let width = Int(size.width)
             let height = Int(size.height)
-            var buffer: CVPixelBuffer?
-            guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                                      [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer) == noErr,
-                  let pixels = buffer, CVPixelBufferLockBaseAddress(pixels, []) == noErr else { throw failure() }
+            guard let pixels = ModelPixels.buffer(width: width, height: height),
+                  CVPixelBufferLockBaseAddress(pixels, []) == noErr else { throw failure() }
             let luma: Int32 = detail ? 210 : 32
             do {
                 defer { CVPixelBufferUnlockBaseAddress(pixels, []) }
@@ -262,10 +264,9 @@ final class ExternalScreenEncoder {
                   header & 31 == 7 else { throw failure() }
             guard CVPixelBufferLockBaseAddress(image, .readOnly) == noErr else { throw failure() }
             defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
-            let fullRange = CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-            let expected = fullRange ? ((luma - 16) * 255 + 109) / 219 : luma
-            guard let base = CVPixelBufferGetBaseAddressOfPlane(image, 0),
-                  abs(Int32(base.load(as: UInt8.self)) - expected) <= 4 else { throw failure() }
+            guard CVPixelBufferGetPixelFormatType(image) == ModelPixels.format,
+                  let base = CVPixelBufferGetBaseAddressOfPlane(image, 0),
+                  abs(Int32(base.load(as: UInt8.self)) - luma) <= 4 else { throw failure() }
             return stamp
         }
         let source = try roundTrip(size, index: 0, snapshot: (2, 1, -1, 0), expectedView: probeView)
@@ -341,6 +342,10 @@ final class ExternalScreenEncoder {
     private var session: VTCompressionSession?
     private var size: (Int, Int)?
     private var fps: Double = 1
+    private var estimate: Int64 = 0
+    var quality = 1.0 {
+        didSet { if quality != oldValue { closeSession() } }
+    }
     private var forceKey = true
     private(set) var warmed = false
     private(set) var reused = false
@@ -366,21 +371,17 @@ final class ExternalScreenEncoder {
         warmed = false
         forceKey = true
         self.fps = fps
-        let specification = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: true] as CFDictionary
-        let status = VTCompressionSessionCreate(allocator: nil, width: Int32(width),
-            height: Int32(height), codecType: kCMVideoCodecType_H264,
-            encoderSpecification: specification, imageBufferAttributes: nil, compressedDataAllocator: nil,
-            outputCallback: nil, refcon: nil, compressionSessionOut: &session)
-        if status == noErr, let session {
+        session = Self.createSession(width: width, height: height)
+        if let session {
             let properties: [CFString: Any] = [
                 kVTCompressionPropertyKey_RealTime: true,
                 kVTCompressionPropertyKey_AllowFrameReordering: false,
                 kVTCompressionPropertyKey_AllowTemporalCompression: true,
                 kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_Baseline_AutoLevel,
-                kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: 2
+                kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality: true
             ]
             if VTSessionSetProperties(session, propertyDictionary: properties as CFDictionary) == noErr,
-               configureRate(pixels: width * height, fps: fps) == noErr {
+               configureRate(width: width, height: height) == noErr {
                 VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 0))
                 if VTCompressionSessionPrepareToEncodeFrames(session) == noErr {
                     warmed = warmUp(session, width: width, height: height)
@@ -399,14 +400,12 @@ final class ExternalScreenEncoder {
     }
 
     private func warmUp(_ session: VTCompressionSession, width: Int, height: Int) -> Bool {
-        var buffer: CVPixelBuffer?
-        guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                                  [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer) == kCVReturnSuccess,
-              let buffer, CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { return false }
+        guard let buffer = ModelPixels.buffer(width: width, height: height),
+              CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { return false }
         for plane in 0..<CVPixelBufferGetPlaneCount(buffer) {
             let size = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane) * CVPixelBufferGetHeightOfPlane(buffer, plane)
             if let address = CVPixelBufferGetBaseAddressOfPlane(buffer, plane) {
-                memset(address, plane == 0 ? 16 : 128, size)
+                memset(address, plane == 0 ? ModelPixels.black : ModelPixels.neutral, size)
             }
         }
         CVPixelBufferUnlockBaseAddress(buffer, [])
@@ -420,27 +419,65 @@ final class ExternalScreenEncoder {
             && result.sample != nil
     }
 
-    private func configureRate(pixels: Int, fps: Double) -> OSStatus {
-        guard let session else { return -1 }
-        var properties: [CFString: Any] = [
-            kVTCompressionPropertyKey_ExpectedFrameRate: fps,
-            kVTCompressionPropertyKey_MaxKeyFrameInterval: Self.keyFrameInterval(fps: fps)
+    private static func createSession(width: Int, height: Int) -> VTCompressionSession? {
+        let hardware = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: true]
+        let specifications = [
+            hardware.merging([kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true]) { first, _ in first }, hardware
         ]
+        for specification in specifications {
+            var session: VTCompressionSession?
+            if VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height),
+                                          codecType: kCMVideoCodecType_H264, encoderSpecification: specification as CFDictionary,
+                                          imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil,
+                                          refcon: nil, compressionSessionOut: &session) == noErr { return session }
+        }
+        return nil
+    }
+
+    func setEstimate(_ bitrate: Int64) -> Bool {
+        estimate = bitrate
+        guard let size else { return true }
+        return configureRate(width: size.0, height: size.1) == noErr
+    }
+
+    static func rate(width: Int, height: Int, fps: Double, estimate: Int64, quality: Double = 1) -> SkydiveEncoderRate? {
+        var rate = SkydiveEncoderRate()
+        let ceiling = Int64(targetBitrate(pixels: width * height, fps: fps, scale: quality))
+        return skydive_encoder_rate(ceiling, estimate, &rate) ? rate : nil
+    }
+
+    private func configureRate(width: Int, height: Int) -> OSStatus {
+        guard let session, let rate = Self.rate(width: width, height: height, fps: fps, estimate: estimate, quality: quality) else { return -1 }
         if #available(macOS 15, *) {
             VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaximumRealTimeFrameRate,
                                  value: NSNumber(value: fps))
         }
-        let target = Self.targetBitrate(pixels: pixels, fps: fps, scale: 1)
-        properties[kVTCompressionPropertyKey_AverageBitRate] = target
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: rate.max_qp))
+        let limits: [NSNumber] = [
+            NSNumber(value: rate.burst_bytes), NSNumber(value: rate.burst_seconds),
+            NSNumber(value: rate.window_bytes), NSNumber(value: rate.window_seconds)
+        ]
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_DataRateLimits, value: limits as CFArray)
+        let properties: [CFString: Any] = [
+            kVTCompressionPropertyKey_ExpectedFrameRate: fps,
+            kVTCompressionPropertyKey_MaxKeyFrameInterval: rate.key_frame_frames,
+            kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: rate.key_frame_seconds,
+            kVTCompressionPropertyKey_AverageBitRate: rate.average
+        ]
         return VTSessionSetProperties(session, propertyDictionary: properties as CFDictionary)
-    }
-
-    static func keyFrameInterval(fps: Double) -> Int {
-        max(1, Int(ceil(fps * 2)))
     }
 
     static func targetBitrate(pixels: Int, fps: Double, scale: Double) -> Int {
         Int(skydive_target_bitrate(Int64(pixels), fps, scale))
+    }
+
+    func setting(_ key: CFString) -> Any? {
+        guard let session else { return nil }
+        var value: CFTypeRef?
+        let status = withUnsafeMutablePointer(to: &value) {
+            VTSessionCopyProperty(session, key: key, allocator: nil, valueOut: $0)
+        }
+        return status == noErr ? value : nil
     }
 
     private func closeSession() {

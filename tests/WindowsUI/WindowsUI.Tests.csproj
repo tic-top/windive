@@ -7,9 +7,26 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../clients/windows/UI/VoiceMeter.cs" />
+    <Compile Include="../../clients/windows/Core/NoticeGlyph.cs" />
     <Compile Include="../../clients/windows/UI/ComposerAnimation.cs" />
+    <Compile Include="../../clients/windows/UI/SubmitDecoration.cs" />
+    <Compile Include="../../clients/windows/UI/ComposerClearance.cs" />
+    <Compile Include="../../clients/windows/UI/ComposerMover.cs" />
     <Compile Include="../../clients/windows/Core/ComposerMotion.cs" />
+    <Compile Include="../../clients/windows/Core/DockFlight.cs" />
+    <Compile Include="../../clients/windows/Core/ComposerSwipe.cs" />
+    <Compile Include="../../clients/windows/UI/ReceiptFold.cs" />
+    <Compile Include="../../clients/windows/UI/SetupEntrance.cs" />
+    <Compile Include="../../clients/windows/Core/GlassMotion.cs" />
+    <Compile Include="../../clients/windows/Core/PermissionFlight.cs" />
+    <Compile Include="../../clients/windows/Core/ComposerPlacement.cs" />
+    <Compile Include="../../clients/windows/Core/InputGeometry.cs" />
+    <Compile Include="../../clients/windows/Core/GlassRegions.cs" />
+    <Compile Include="../../clients/windows/Core/SpeechMeter.cs" />
+    <Compile Include="../../clients/windows/UI/SetupKeyboardMotion.cs" />
+    <Compile Include="../../clients/windows/UI/SetupSkyMotion.cs" />
     <Compile Include="../../clients/windows/Session/VoiceCues.cs" />
+    <Compile Include="../../clients/windows/Session/PromptHistory.cs" />
     <Compile Include="../../clients/windows/Transport/IRealtimePeer.cs" />
   </ItemGroup>
   <Import Project="../SessionCore.targets" />

@@ -132,6 +132,11 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": []
+    },
+    {
+     "down": true,
      "key": "backspace",
      "mods": [
       "cmd"
@@ -140,6 +145,10 @@
     {
      "down": false,
      "key": "backspace"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 1,
@@ -271,6 +280,11 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": []
+    },
+    {
+     "down": true,
      "key": "tab",
      "mods": [
       "cmd"
@@ -279,6 +293,10 @@
     {
      "down": false,
      "key": "tab"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 4,
@@ -769,6 +787,11 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": []
+    },
+    {
+     "down": true,
      "key": "backspace",
      "mods": [
       "cmd"
@@ -777,6 +800,10 @@
     {
      "down": false,
      "key": "backspace"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 15,
@@ -821,6 +848,11 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": []
+    },
+    {
+     "down": true,
      "key": "left",
      "mods": [
       "cmd"
@@ -829,6 +861,10 @@
     {
      "down": false,
      "key": "left"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 17,
@@ -982,6 +1018,11 @@
    "events": [
     {
      "down": true,
+     "key": "shift",
+     "mods": []
+    },
+    {
+     "down": true,
      "key": "a",
      "mods": [
       "shift"
@@ -990,6 +1031,10 @@
     {
      "down": false,
      "key": "a"
+    },
+    {
+     "down": false,
+     "key": "shift"
     }
    ],
    "i": 24,
@@ -1710,6 +1755,18 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": []
+    },
+    {
+     "down": true,
+     "key": "shift",
+     "mods": [
+      "cmd"
+     ]
+    },
+    {
+     "down": true,
      "key": "t",
      "mods": [
       "cmd",
@@ -1719,6 +1776,14 @@
     {
      "down": false,
      "key": "t"
+    },
+    {
+     "down": false,
+     "key": "shift"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 37,

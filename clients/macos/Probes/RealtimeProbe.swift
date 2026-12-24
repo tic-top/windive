@@ -24,7 +24,7 @@ enum RealtimeProbe {
         try await run("move", ["x": ["relative": -280], "y": ["absolute": 150]])
         try await run("release")
         try await run("scroll", ["dx": 0, "dy": -120])
-        try await run("text", ["text": "sample"])
+        try await run("text", ["text": "s"])
         try await run("hold", ["key": "shift"])
         try await run("press", ["key": "tab"])
         try await run("release")
@@ -74,12 +74,17 @@ enum RealtimeProbe {
         guard application.permits(revision) else { throw failure }
         gate.control = application.updateControl(.focus)
         guard !gate.admit(.zero) else { throw failure }
-        _ = try application.dispatch("stop")
         gate.control = application.updateControl(.blur)
-        guard !gate.admit(.zero) else { throw failure }
-        _ = try application.dispatch("resume")
-        gate.control = application.control
         guard !application.permits(revision), application.permits(gate.control.revision) else { throw failure }
+        let beforeMenu = gate.control.revision
+        try withExtendedLifetime(MenuWatch { gate.control = application.updateControl($0 ? .menuOpened : .menuClosed) }) {
+            NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: NSMenu())
+            guard application.takeover == .everything, gate.control.focused == 0, !gate.admit(.zero),
+                  !application.permits(gate.control.revision) else { throw failure }
+            NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
+        }
+        guard !application.permits(beforeMenu), application.permits(gate.control.revision) else { throw failure }
+        print("PASS an open menu stops commands and frames until it closes")
         input.sleeper = { _ in
             application.updateControl(.keyDown, code: 12)
             application.updateControl(.keyUp, code: 12)
@@ -95,6 +100,10 @@ enum RealtimeProbe {
         gate.displayCutoff = CMTime(value: 1, timescale: 2)
         guard !gate.admit(CMTime(value: 500, timescale: 1000)),
               gate.admit(CMTime(value: 501, timescale: 1000)) else { throw failure }
+        _ = try application.dispatch("stop")
+        gate.control = application.control
+        guard gate.control.allowed == 0, !application.permits(gate.control.revision),
+              !gate.admit(CMTime(value: 2, timescale: 1)) else { throw failure }
         print("PASS input replay, interruption, focus and stop")
     }
 

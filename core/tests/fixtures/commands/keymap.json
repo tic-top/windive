@@ -2332,7 +2332,8 @@
    },
    "expect": {
     "ok": {
-     "symbolic": "spotlight"
+     "symbolic": "spotlight",
+     "id": 64
     }
    }
   },
@@ -2385,7 +2386,8 @@
    },
    "expect": {
     "ok": {
-     "symbolic": "space_left"
+     "symbolic": "space_left",
+     "id": 79
     }
    }
   },
@@ -2440,7 +2442,8 @@
    },
    "expect": {
     "ok": {
-     "symbolic": "space_right"
+     "symbolic": "space_right",
+     "id": 81
     }
    }
   },
@@ -2477,6 +2480,1551 @@
      39
     ]
    ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "focus_menu_bar"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "focus_menu_bar",
+     "id": 7
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "focus_menu_bar"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f10"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     121
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "focus_dock"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "focus_dock",
+     "id": 8
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "focus_dock"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "t"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     84
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "focus_next_window"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "focus_next_window",
+     "id": 9
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "focus_next_window"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "alt",
+       "escape"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     18,
+     27
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "focus_toolbar"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "focus_toolbar",
+     "id": 10
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "focus_toolbar"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "focus_floating_window"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "focus_floating_window",
+     "id": 11
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "focus_floating_window"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "toggle_full_keyboard_access"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "toggle_full_keyboard_access",
+     "id": 12
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "toggle_full_keyboard_access"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "focus_next_control"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "focus_next_control",
+     "id": 13
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "focus_next_control"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "toggle_zoom"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "toggle_zoom",
+     "id": 15
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "toggle_zoom"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "zoom_in"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "zoom_in",
+     "id": 17
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "zoom_in"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "="
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     187
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "zoom_out"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "zoom_out",
+     "id": 19
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "zoom_out"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "-"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     189
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "invert_screen"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "invert_screen",
+     "id": 21
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "invert_screen"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "toggle_zoom_smoothing"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "toggle_zoom_smoothing",
+     "id": 23
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "toggle_zoom_smoothing"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "increase_contrast"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "increase_contrast",
+     "id": 25
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "increase_contrast"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "decrease_contrast"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "decrease_contrast",
+     "id": 26
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "decrease_contrast"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "focus_application_window"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "focus_application_window",
+     "id": 27
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "focus_application_window"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "alt",
+       "escape"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     18,
+     27
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "screenshot"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "screenshot",
+     "id": 28
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "screenshot"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "shift",
+       "s"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     16,
+     83
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "screenshot_to_clipboard"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "screenshot_to_clipboard",
+     "id": 29
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "screenshot_to_clipboard"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "shift",
+       "s"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     16,
+     83
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "screenshot_region"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "screenshot_region",
+     "id": 30
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "screenshot_region"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "shift",
+       "s"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     16,
+     83
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "screenshot_region_to_clipboard"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "screenshot_region_to_clipboard",
+     "id": 31
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "screenshot_region_to_clipboard"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "shift",
+       "s"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     16,
+     83
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "mission_control"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "mission_control",
+     "id": 32
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "mission_control"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "tab"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     9
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "application_windows"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "application_windows",
+     "id": 33
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "application_windows"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "show_desktop"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "show_desktop",
+     "id": 36
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "show_desktop"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "d"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     68
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "character_viewer"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "character_viewer",
+     "id": 50
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "character_viewer"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "."
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     190
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "toggle_dock_autohide"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "toggle_dock_autohide",
+     "id": 52
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "toggle_dock_autohide"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "focus_status_items"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "focus_status_items",
+     "id": 57
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "focus_status_items"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "b"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     66
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "toggle_voice_over"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "toggle_voice_over",
+     "id": 59
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "toggle_voice_over"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "ctrl",
+       "enter"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     17,
+     13
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "previous_input_source"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "previous_input_source",
+     "id": 60
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "previous_input_source"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "shift",
+       "space"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     16,
+     32
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "next_input_source"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "next_input_source",
+     "id": 61
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "next_input_source"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "space"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     32
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "spotlight_window"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "spotlight_window",
+     "id": 65
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "spotlight_window"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "win",
+       "e"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     91,
+     69
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "look_up_word"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "look_up_word",
+     "id": 70
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "look_up_word"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "help"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "ok": {
+     "symbolic": "help",
+     "id": 98
+    }
+   }
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "help"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "windows"
+   },
+   "expect": {
+    "ok": {
+     "chords": [
+      [
+       "f1"
+      ]
+     ]
+    }
+   },
+   "codes": [
+    [
+     112
+    ]
+   ]
+  },
+  {
+   "request": {
+    "op": "key",
+    "command": {
+     "id": "k",
+     "type": "computer.hotkey",
+     "fields": {
+      "type": "computer.hotkey",
+      "name": "launchpad"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "platform": "macos"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
   },
   {
    "request": {

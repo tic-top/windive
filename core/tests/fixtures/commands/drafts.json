@@ -1,0 +1,1267 @@
+{
+ "name": "drafts",
+ "source": "Client behavior specification",
+ "steps": [
+  {
+   "case": "nothing streams",
+   "on": "s",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "case": "a stroke starts",
+   "on": "s",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "a",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen2",
+       "color": "blue",
+       "size": 2,
+       "points": [
+        "0,0"
+       ],
+       "drawing_id": "d"
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "the draft keeps the fields as sent",
+   "on": "s",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": {
+     "id": "a",
+     "fields": {
+      "tool": "pen2",
+      "color": "blue",
+      "size": 2,
+      "points": [
+       "0,0"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "points arrive, relative ones too",
+   "on": "s",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "delta",
+      "command_id": "a",
+      "field": "points",
+      "append": [
+       "+10.5,-0",
+       "19,23"
+      ]
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "all points so far",
+   "on": "s",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": {
+     "id": "a",
+     "fields": {
+      "points": [
+       "0,0",
+       "+10.5,-0",
+       "19,23"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "the stroke is ready",
+   "on": "s",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "a",
+      "command": {
+       "type": "computer.ink",
+       "tool": "pen2",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "its command is waiting",
+   "on": "s",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": {
+     "id": "a",
+     "fields": null
+    }
+   }
+  },
+  {
+   "case": "it runs",
+   "on": "s",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "a"
+    }
+   }
+  },
+  {
+   "case": "still waiting",
+   "on": "s",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": {
+     "id": "a",
+     "fields": null
+    }
+   }
+  },
+  {
+   "case": "it ends",
+   "on": "s",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "case": "another draft starts after the first one ended",
+   "on": "s",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "b",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "text1",
+       "points": [
+        "5,5"
+       ],
+       "text": "x"
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "the next draft",
+   "on": "s",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": {
+     "id": "b",
+     "fields": {
+      "tool": "text1",
+      "points": [
+       "5,5"
+      ],
+      "text": "x"
+     }
+    }
+   }
+  },
+  {
+   "case": "another command arrives",
+   "on": "s",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "c",
+      "command": {
+       "type": "computer.ink",
+       "tool": "pen",
+       "points": [
+        "1,1"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "drafts wait for earlier commands",
+   "on": "s",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": {
+     "id": "b",
+     "fields": null
+    }
+   }
+  },
+  {
+   "case": "it runs",
+   "on": "s",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "c"
+    }
+   }
+  },
+  {
+   "case": "it ends",
+   "on": "s",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "case": "the draft is withdrawn",
+   "on": "s",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "b"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "no draft",
+   "on": "s",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "case": "a refused draft",
+   "on": "s",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "e",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ],
+       "canvas_id": "x"
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "begin",
+      "command_id": "f",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "gesture": "lift",
+       "points": []
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "begin",
+      "command_id": "g",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "1;1"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "begin",
+      "command_id": "h",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ],
+       "text": "x"
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "none of them draws",
+   "on": "s",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "case": "markers, erasers and selections draw too",
+   "on": "s",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "i",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "bg",
+       "gesture": "move",
+       "points": [
+        "1,1"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "a marker",
+   "on": "s",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": {
+     "id": "i",
+     "fields": {
+      "gesture": "move"
+     }
+    }
+   }
+  },
+  {
+   "case": "a bad point ends the draft",
+   "on": "s",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "delta",
+      "command_id": "i",
+      "field": "points",
+      "append": [
+       "x,1"
+      ]
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "ended",
+   "on": "s",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "case": "one draft",
+   "on": "overlap",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "a",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "a second draft while the first one streams ends the session",
+   "on": "overlap",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "b",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "error": "overlappingInk"
+   }
+  },
+  {
+   "case": "one that was withdrawn is over",
+   "on": "overlap",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "a"
+     },
+     {
+      "op": "begin",
+      "command_id": "c",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "while input is paused two drafts neither draw nor overlap",
+   "on": "paused",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "a",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "begin",
+      "command_id": "b",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": false,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "no draft while input is paused",
+   "on": "paused",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "case": "without a picture two drafts neither draw nor overlap",
+   "on": "blind",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "a",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "begin",
+      "command_id": "b",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": false,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "no draft without a picture",
+   "on": "blind",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "case": "a draft without a capture time is skipped and the next one draws",
+   "on": "stamp",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "a",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      }
+     },
+     {
+      "op": "begin",
+      "command_id": "z",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 0
+     },
+     {
+      "op": "begin",
+      "command_id": "b",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "only the one with a capture time draws",
+   "on": "stamp",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": {
+     "id": "b",
+     "fields": {
+      "points": [
+       "0,0"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "a draft for a picture that is gone is skipped and the next one draws",
+   "on": "gone",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "a",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 90
+     },
+     {
+      "op": "begin",
+      "command_id": "b",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": [
+      "a"
+     ]
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "only the one with a current picture draws",
+   "on": "gone",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": {
+     "id": "b",
+     "fields": {
+      "points": [
+       "0,0"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "a skipped draft can still be committed",
+   "on": "gone",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "a",
+      "command": {
+       "type": "computer.ink",
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "case": "a stroke and a label start",
+   "on": "check",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "a",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "begin",
+      "command_id": "l",
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
+     },
+     {
+      "op": "delta",
+      "command_id": "a",
+      "field": "points",
+      "append": [
+       "5,5"
+      ]
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "a safety check starts",
+   "on": "check",
+   "request": {
+    "op": "safety",
+    "event": {
+     "type": "computer.safety.started",
+     "check_id": "check"
+    }
+   },
+   "expect": {
+    "state": {
+     "checking": true
+    }
+   }
+  },
+  {
+   "case": "the labels go",
+   "on": "check",
+   "request": {
+    "op": "suspendPreviews"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "case": "the stroke stays",
+   "on": "check",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "previewCount": 1
+    }
+   }
+  },
+  {
+   "case": "its points stay",
+   "on": "check",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": {
+     "id": "a",
+     "fields": {
+      "points": [
+       "0,0",
+       "5,5"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "points arrive during the check",
+   "on": "check",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "delta",
+      "command_id": "a",
+      "field": "points",
+      "append": [
+       "9,9"
+      ]
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "they join the same draft",
+   "on": "check",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": {
+     "id": "a",
+     "fields": {
+      "points": [
+       "0,0",
+       "5,5",
+       "9,9"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "case": "points arrive while no picture is current",
+   "on": "check",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "delta",
+      "command_id": "a",
+      "field": "points",
+      "append": [
+       "12,9"
+      ]
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": false,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "the final command arrives",
+   "on": "check",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "a",
+      "command": {
+       "type": "computer.ink",
+       "tool": "pen",
+       "points": [
+        "0,0",
+        "5,5",
+        "9,9",
+        "12,9"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "it continues the draft",
+   "on": "check",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": {
+     "id": "a",
+     "fields": null
+    }
+   }
+  },
+  {
+   "case": "a stroke starts before the user takes over",
+   "on": "taken",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "a",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "the takeover withdraws it",
+   "on": "taken",
+   "request": {
+    "op": "apply",
+    "updates": [],
+    "gate": {
+     "input": false,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "no draft is left",
+   "on": "taken",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "case": "a stroke starts before a review",
+   "on": "review",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "a",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "the review withdraws it",
+   "on": "review",
+   "request": {
+    "op": "apply",
+    "updates": [],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": [],
+     "reviewing": true
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "nothing is left to continue",
+   "on": "review",
+   "request": {
+    "op": "draft"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "case": "a stroke starts on a later picture",
+   "on": "earlier",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "a",
+      "command_type": "computer.ink",
+      "preview": {
+       "tool": "pen",
+       "points": [
+        "0,0"
+       ]
+      },
+      "input_video_capture_ntp_ms": 200
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {}
+   }
+  },
+  {
+   "case": "a click for an earlier picture still runs after a stroke starts",
+   "on": "earlier",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "c",
+      "command": {
+       "type": "computer.click"
+      },
+      "input_video_capture_ntp_ms": 150
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "case": "the click runs",
+   "on": "earlier",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "c"
+    }
+   }
+  }
+ ]
+}

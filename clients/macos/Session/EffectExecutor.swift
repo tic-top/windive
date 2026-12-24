@@ -4,7 +4,11 @@ import Foundation
 enum EffectExecutor {
     static func apply(_ state: ApplicationCore.Snapshot, event: [String: Any], to session: SessionController) throws {
         session.view.updateStatus(working: state.working, voiceOn: state.voiceOn,
-                                  voiceStarting: state.voiceStarting, suppressCommands: state.suppressCommands)
+                                  voiceStarting: state.voiceStarting, muted: state.muted,
+                                  replacing: state.waiting || state.connecting && state.reconnect?.replaying == true,
+                                  serverClosed: state.reconnect?.closeReason != nil,
+                                  checkingSafety: state.checking,
+                                  session: state.ready ? String(state.generation) : nil)
         session.voiceCues.play(state.voiceCue)
         for effect in state.effects {
             try execute(effect, state: state, event: event, session: session)
@@ -23,12 +27,19 @@ enum EffectExecutor {
             session.preserveSession(exitKind: state.exitKind)
         case .observe:
             if let reply = state.reply { try session.peer?.send(reply) }
+        case .refused:
+            if let refusal = state.refusal { session.returnRefused(refusal, event) }
+            try session.refuseStored(event)
         case .history:
-            for reply in try history.receive(event) { try session.peer?.send(reply) }
+            for reply in try history.receive(event) { try session.peer?.sendHistory(reply) }
         case .ready:
             session.setMicrophoneEnabled(session.application.control.microphone != 0)
             view.updateTasks(history.taskSummaries, previous: history.previousTaskSummaries)
+            if history.storeDeclined { session.tasksNotice.declined() }
+            session.showTasksNotice()
+            try session.trackStored(state.reconnect)
         case .commands:
+            session.ledger?.finishWrites()
             guard let updates = event["updates"] as? [[String: Any]] else {
                 throw OpenSkydiveError.message(UICore.failure("invalidUpdates"))
             }
@@ -38,42 +49,42 @@ enum EffectExecutor {
             runner.receiveInspection(event)
         case .tasks:
             view.updateTasks(history.taskSummaries)
-            if history.lastIssue != nil { view.notice = UICore.text("notice.tasksUnavailable") }
+            if history.lastIssue != nil { session.tasksFailed() }
         case .historyRequest:
-            if history.lastIssue != nil { view.notice = UICore.text("notice.historyUnavailable") }
+            guard history.lastIssue != nil else {
+                if let peer = session.peer { try session.sendPages(via: peer) }
+                break
+            }
+            if session.ledger != nil { session.tasksFailed() } else { view.notice = UICore.text("notice.historyUnavailable") }
         case .takeover:
             runner.takeoverFromInput()
         case .label:
             view.setActivity(state.label)
         case .safety:
-            if let key = state.safetyFailure {
-                let failure = UICore.text(key)
-                if let reason = event["explanation"] as? String, !reason.isEmpty {
-                    throw OpenSkydiveError.message("\(failure) \(reason.prefix(320))")
-                }
-                throw OpenSkydiveError.message(failure)
+            if let notice = state.safetyNotice {
+                guard event["outcome"] as? String == "blocked" else { throw OpenSkydiveError.message(notice) }
+                session.deny(event["explanation"] as? String, notice: notice)
+                return
             }
             runner.updateSafety()
         case .closed:
-            let notice = UICore.closed(event["reason"] as? String)
-            if notice == nil { runner.completeAnnotationsIfReady() }
-            session.finish(notice, cause: .sessionClosed, reason: event["reason"] as? String)
+            session.serverEnded(UICore.closed(event["reason"] as? String), cause: .sessionClosed,
+                                reason: event["reason"] as? String)
         case .failure:
-            session.finish(state.serverFailure?.notice ?? UICore.text("notice.sessionError"), cause: .serverFailure,
-                           serverFailure: state.serverFailure)
-            view.canReconnectVoice = state.serverFailure?.reconnectVoice == true
-        case .pause:
+            session.serverEnded(state.serverFailure?.notice ?? UICore.text("notice.sessionError"), cause: .serverFailure,
+                                serverFailure: state.serverFailure)
+        case .microphone:
             session.setMicrophoneEnabled(session.application.control.microphone != 0)
-            runner.pause()
-        case .resume:
-            runner.interruptQueue()
-            session.setMicrophoneEnabled(session.application.control.microphone != 0)
-            view.setActivity(nil)
-            session.setCompact(true)
-            session.capture?.updateSubmission(session.application.control)
         case .disconnect:
             session.lastExitKind = SessionDiagnostics.exitKind(source: state.finishTask ? "TaskFinished" : "StopButton")
             session.disconnect()
+            if state.finishTask { session.reservation?.refresh() }
+        case .wait:
+            session.waitToReconnect(state)
+        case .reconnect:
+            session.reconnect()
+        case .lost:
+            session.connectionEnded(state)
         }
     }
 }

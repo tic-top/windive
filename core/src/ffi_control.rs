@@ -49,26 +49,55 @@ pub extern "C" fn skydive_control_panel(
     working: bool,
     voice_on: bool,
     voice_starting: bool,
-    blocked: bool,
     expanded_visible: bool,
+    focused: bool,
+    has_draft: bool,
+    keep_session: bool,
 ) -> u32 {
+    let active = working || voice_on || voice_starting;
+    let editing = setup_complete && expanded_visible && focused;
     match intent {
         1 if !setup_complete => 1,
-        1 if working => 4,
+        1 if working && !keep_session => 4,
         1 if expanded_visible && voice_on => 2,
         1 if expanded_visible => 3,
         1 | 2 => 1,
-        3 if !setup_complete || !expanded_visible => 0,
-        3 if working || voice_on => 2,
-        3 if !voice_starting && !blocked => 3,
+        3 if setup_complete && expanded_visible && (voice_on || voice_starting) => 2,
+        4 if !editing => 1,
+        4 if active => 5,
+        5 if active && keep_session => 3,
+        4 | 5 => 4,
+        6 if !editing => 0,
+        6 if has_draft => 6,
+        6 if active => 7,
+        6 => 4,
+        7 if !setup_complete || !expanded_visible => 1,
+        7 if working => 8,
+        7 if active && keep_session => 3,
+        7 => 4,
         _ => 0,
     }
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn skydive_control_handback(has_cursor: bool, same_screen: bool, inside: bool, dx: f64, dy: f64) -> u32 {
-    if !has_cursor { 1 } else if !same_screen { 2 } else if !inside { 3 }
-    else if dx.abs() <= 1.0 && dy.abs() <= 1.0 { 0 } else { 4 }
+pub extern "C" fn skydive_control_clearance(contact: u32, visible: bool, focused: bool, over: bool) -> u32 {
+    let held = contact == 2;
+    match (visible, focused) {
+        (true, true) if over && contact != 0 => 2,
+        (true, false) if over || held => 1,
+        _ => 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn skydive_control_clearance_ended(held: bool, idle_ms: f64) -> bool {
+    const POINTER_SETTLE_MS: f64 = 250.0;
+    !held && idle_ms >= POINTER_SETTLE_MS
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn skydive_control_handback(has_cursor: bool, same_screen: bool, inside: bool) -> u32 {
+    if !has_cursor { 1 } else if !same_screen { 2 } else if !inside { 3 } else { 0 }
 }
 
 #[unsafe(no_mangle)]

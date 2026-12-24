@@ -1,11 +1,12 @@
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 
 sealed partial class Realtime
 {
-    sealed class CompactComposer : Form
+    sealed class CompactComposer : TopmostForm
     {
         const int OrbSize = 54, PillHeight = 27, Overlap = 3, NarrowWidth = 88, WideWidth = 170;
-        const int PillPadding = 9, Spacing = 3, StopSize = 16, ResumeWidth = 24, ResumeHeight = 26;
+        const int PillPadding = 9, Spacing = 3, StopSize = 16;
         /// The light compact glass (`glass(voice: false, compact: true)`) flattened to one colour.
         static readonly Color PillFill = Color.FromArgb(176, 176, 178);
         /// `composerInk`: near black, white while voice is on.
@@ -19,21 +20,31 @@ sealed partial class Realtime
         /// The orb (accessible name `view.Label("orb")`); clicking it is clicking `Expand`.
         internal Button Orb => orb;
         /// The compact label inside the pill; clicking it expands the composer.
-        internal Button Expand => label;
-        internal VoiceMeter? Meter { get => orb.Meter; set => orb.Meter = value; }
-        internal readonly Button Stop = new PillButton("stop"), Resume = new PillButton("resume");
+        internal PillButton Expand => label;
+        internal VoiceMeter? Meter
+        {
+            get => orb.Meter;
+            set
+            {
+                if (orb.Meter == value) return;
+                orb.Meter = value;
+                RenderRepeat();
+            }
+        }
+        internal readonly Button Stop = new PillButton("stop");
         readonly ToolTip tips = new();
-        (UICore.ComposerView View, bool VoiceOn)? shown;
+        (UICore.ComposerView View, string Title, bool VoiceOn)? shown;
         Rectangle capsule, shapedCapsule;
         int shapedDpi, drop;
+        readonly WidthAnimation widening = new();
         double fold = 1;
-        const int RepeatInterval = 33;
         readonly OrbAnimation turn = new();
         readonly System.Windows.Forms.Timer repeat;
         double angle;
         internal double OrbAngle => angle;
         internal bool Repeating => repeat.Enabled;
-        ComposerMotion.SubmitMotion submit = ComposerMotion.Submit(ComposerMotion.SubmitDuration);
+        internal bool Idling => repeat.Enabled && repeat.Interval == OrbAnimation.IdleInterval;
+        SubmitMotion.Motion submit = SubmitMotion.MotionAt(SubmitMotion.Animation.Pill, double.NaN);
         internal Rectangle Face => new(Left + capsule.Left, Top, capsule.Width, capsule.Bottom);
         internal Rectangle Guarded => fold < 1 || !submit.Settled ? Bounds : Face;
         protected override bool ShowWithoutActivation => true;
@@ -45,19 +56,19 @@ sealed partial class Realtime
         public CompactComposer(bool offscreen)
         {
             this.offscreen = offscreen;
-            repeat = MotionClock.Timer(RenderRepeat, RepeatInterval);
+            repeat = MotionClock.Timer(RenderRepeat, OrbAnimation.IdleInterval);
             StylePanel(this);
             BackColor = PillFill;
             ForeColor = PillInk;
             Text = UICore.Text("app.name");
             DoubleBuffered = true;
             Font = new Font("Segoe UI Semibold", 8.25f); // 11 px at 100 %
-            Controls.AddRange([orb, label, Stop, Resume]);
+            Controls.AddRange([orb, label, Stop]);
             orb.BringToFront(); // `zIndex(1)`: the orb overlaps the pill's top edge
             orb.Click += (_, _) => label.Press();
             DpiChanged += (_, _) =>
             {
-                if (shown is { } s) Render(s.View, s.VoiceOn);
+                if (shown is { } s) Render(s.View, s.Title, s.VoiceOn);
             };
             FormClosing += (_, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } };
         }
@@ -68,40 +79,24 @@ sealed partial class Realtime
             return WindowCapturePolicy.Share(this);
         }
 
-        internal void Render(UICore.ComposerView view, bool voiceOn)
+        internal void Render(UICore.ComposerView view, string title, bool voiceOn)
         {
-            shown = (view, voiceOn);
+            shown = (view, title, voiceOn);
             int Px(int n) => LogicalToDeviceUnits(n);
             ForeColor = voiceOn ? Color.White : PillInk;
-            label.Text = label.AccessibleName = view.CompactLabel;
+            label.Text = label.AccessibleName = title;
             label.Leading = view.CompactLeading;
             orb.Text = orb.AccessibleName = view.Label("orb");
             Stop.Text = Stop.AccessibleName = view.Label("stop");
-            // One action (`SessionController.Resume`) under the name of what it resumes.
-            Resume.Text = Resume.AccessibleName = view.Label("resumeVoice");
             Tip(orb, orb.Text);
             Tip(label, label.Text);
-            Tip(Stop, view.Label("stopHelp"));
-            Tip(Resume, Resume.Text);
+            Tip(Stop, view.StopTip);
 
             var size = new Size(Px(FieldWidth + 2 * HeaderRoom), Px(FaceHeight + BounceRoom));
-            int orbSize = Px(OrbSize), pillTop = Px(OrbSize - Overlap), pillWidth = Px(view.CompactWide ? WideWidth : NarrowWidth);
-            capsule = new Rectangle((size.Width - pillWidth) / 2, pillTop, pillWidth, Px(FaceHeight) - pillTop);
+            int orbSize = Px(OrbSize);
             orb.SetBounds((size.Width - orbSize) / 2, 0, orbSize, orbSize);
-            int right = capsule.Right - Px(PillPadding);
-            void Trailing(Button button, bool show, int width, int height)
-            {
-                button.Visible = show;
-                if (!show) return;
-                right -= Px(width);
-                button.SetBounds(right, pillTop + drop + (capsule.Height - Px(height)) / 2, Px(width), Px(height));
-                right -= Px(Spacing);
-            }
-            // HStack order: label, Stop, Resume; laid out from the trailing edge.
-            Trailing(Resume, view.CompactResume, ResumeWidth, ResumeHeight);
-            Trailing(Stop, view.CompactStop, StopSize, StopSize);
-            int left = capsule.Left + Px(PillPadding);
-            label.SetBounds(left, pillTop + drop, Math.Max(0, right - left), capsule.Height);
+            widening.Change(view.CompactWide ? WideWidth : NarrowWidth, MotionClock.Now, Visible && MotionClock.Animated);
+            ArrangePill(size.Width);
 
             bool resized = Size != size;
             if (resized) Size = size;
@@ -111,22 +106,45 @@ sealed partial class Realtime
             RenderRepeat();
         }
 
+        void ArrangePill(int across)
+        {
+            if (shown is not { View: var view }) return;
+            int Px(int n) => LogicalToDeviceUnits(n);
+            int pillTop = Px(OrbSize - Overlap), pillWidth = (int)Math.Round(Scaled(widening.At(MotionClock.Now)));
+            capsule = new Rectangle((across - pillWidth) / 2, pillTop, pillWidth, Px(FaceHeight) - pillTop);
+            int right = capsule.Right - Px(PillPadding);
+            void Trailing(Button button, bool show, int width, int height)
+            {
+                button.Visible = show;
+                if (!show) return;
+                right -= Px(width);
+                button.SetBounds(right, pillTop + drop + (capsule.Height - Px(height)) / 2, Px(width), Px(height));
+                right -= Px(Spacing);
+            }
+            Trailing(Stop, view.CompactStop, StopSize, StopSize);
+            int left = capsule.Left + Px(PillPadding);
+            label.SetBounds(left, pillTop + drop, Math.Max(0, right - left), capsule.Height);
+        }
+
         internal void RenderRepeat()
         {
-            if (Disposing || IsDisposed) return;
+            if (Disposing || IsDisposed || shown is not { View: var view }) return;
             double now = MotionClock.Now;
-            bool animated = Visible && MotionClock.Animated, active = animated && shown is { View.CompactActive: true };
+            bool animated = Visible && MotionClock.Animated, active = animated && view.CompactActive;
             turn.Turn(active, now, animated);
             var sample = turn.At(now);
-            if (angle != sample.Angle)
-            {
-                angle = sample.Angle;
-                Reshape();
-                Invalidate();
-                orb.Invalidate();
-            }
+            var look = turn.Live(now, orb.Meter?.Voice ?? 0, view.CompactLeading, animated);
+            bool widens = widening.Moving(now);
+            if (widens || shapedCapsule.Width != (int)Math.Round(Scaled(widening.At(now)))) ArrangePill(Width);
+            angle = sample.Angle;
+            orb.Look = look;
+            Reshape();
+            Invalidate();
+            orb.Invalidate();
             label.Shimmer = active ? ComposerMotion.ShimmerAt(now) : null;
-            MotionClock.Run(repeat, active || !sample.Settled);
+            int interval = widens ? MotionInterval : OrbAnimation.Interval(look, sample.Settled);
+            if (repeat.Interval != interval) repeat.Interval = interval;
+            MotionClock.Run(repeat, animated);
         }
 
         protected override void OnVisibleChanged(EventArgs e)
@@ -135,12 +153,12 @@ sealed partial class Realtime
             RenderRepeat();
         }
 
-        internal void Animate(double progress, ComposerMotion.SubmitMotion motion)
+        internal void Animate(double progress, SubmitMotion.Motion motion)
         {
             if (fold == progress && submit.Equals(motion)) return;
             (fold, submit) = (progress, motion);
-            int shift = (int)Math.Round(Scaled(submit.PillShift));
-            foreach (var button in new Control[] { label, Stop, Resume }) button.Top += shift - drop;
+            int shift = (int)Math.Round(Scaled(submit.ActivityShift));
+            foreach (var button in new Control[] { label, Stop }) button.Top += shift - drop;
             drop = shift;
             Reshape();
             Invalidate();
@@ -157,16 +175,34 @@ sealed partial class Realtime
 
         RectangleF Bounced()
         {
-            float scale = (float)submit.PillScale, width = capsule.Width * scale, height = capsule.Height * scale;
+            float scale = (float)submit.ActivityScale, width = capsule.Width * scale, height = capsule.Height * scale;
             return new(capsule.Left + (capsule.Width - width) / 2,
-                capsule.Top + (capsule.Height - height) / 2 + Scaled(submit.PillShift), width, height);
+                capsule.Top + (capsule.Height - height) / 2 + Scaled(submit.ActivityShift), width, height);
         }
 
-        RectangleF? Header()
+        GlassMotion.Header? Header() =>
+            fold >= 1 ? null : GlassMotion.HeaderAt(fold, FieldWidth, FieldHeight, OrbSize, reduceMotion: !MotionClock.Animated);
+
+        GraphicsPath HeaderShape(GlassMotion.Header header, float inset)
         {
-            if (fold >= 1) return null;
-            float width = Scaled(ComposerMotion.FoldWidth(fold, FieldWidth, FieldHeight));
-            return Pressed(new((Width - width) / 2, Scaled(ComposerMotion.FoldDrop(fold, FieldHeight, OrbSize)), width, Scaled(FieldHeight)));
+            float width = Scaled(header.Width);
+            return Realtime.HeaderShape(RectangleF.Inflate(Pressed(new((Width - width) / 2, 0, width, Scaled(header.Height))), -inset, -inset),
+                Scaled(header.Radius) * (float)submit.PressScale - inset, header.Petals);
+        }
+
+        RectangleF Breathing(RectangleF rest)
+        {
+            float grown = orb.Look is { } look ? (look.Scale - 1) / 2 : 0;
+            return RectangleF.Inflate(rest, rest.Width * grown, rest.Height * grown);
+        }
+
+        internal Rectangle? Berth => Visible && fold >= 1 ? orb.RectangleToScreen(orb.ClientRectangle) : null;
+
+        internal void Ripple()
+        {
+            if (!Visible) return;
+            Reshape();
+            orb.Invalidate();
         }
 
         internal void Present(Screen screen)
@@ -180,26 +216,25 @@ sealed partial class Realtime
             if (tips.GetToolTip(control) != text) tips.SetToolTip(control, text);
         }
 
+        Color HeaderFill => shown is { VoiceOn: true } ? VoiceFill : CapsuleFill;
+
         void Reshape()
         {
             shapedCapsule = capsule;
             shapedDpi = DeviceDpi;
-            var blossom = Pressed(orb.Bounds);
-            using var orbShape = Blossom(blossom with { X = blossom.X - orb.Left, Y = blossom.Y - orb.Top }, angle);
+            var header = Header();
+            using var placed = header is { } folding ? HeaderShape(folding, 0) : Blossom(Breathing(Pressed(orb.Bounds)), angle);
+            using var orbShape = (GraphicsPath)placed.Clone();
+            using (var toOrb = new Matrix(1, 0, 0, 1, -orb.Left, -orb.Top)) orbShape.Transform(toOrb);
             var oldOrb = orb.Region;
             orb.Region = new Region(orbShape);
             oldOrb?.Dispose();
             orb.Shrink = (float)submit.PressScale;
             orb.Angle = angle;
-            using var placed = Blossom(blossom, angle);
+            orb.Folding = header is { } shownHeader ? (HeaderFill, (float)shownHeader.FaceOpacity) : null;
             using var pillShape = Capsule(Bounced());
             var shape = new Region(placed);
             shape.Union(pillShape);
-            if (Header() is { } header)
-            {
-                using var headerShape = Capsule(header);
-                shape.Union(headerShape);
-            }
             var old = Region;
             Region = shape;
             old?.Dispose();
@@ -214,9 +249,10 @@ sealed partial class Realtime
             if (Header() is { } header)
             {
                 using var edge = new SolidBrush(Edge);
-                using var face = new SolidBrush(shown is { VoiceOn: true } ? VoiceFill : CapsuleFill);
-                g.FillRectangle(edge, header);
-                using var inner = Capsule(RectangleF.Inflate(header, -line, -line));
+                using var face = new SolidBrush(HeaderFill);
+                using var outer = HeaderShape(header, 0);
+                using var inner = HeaderShape(header, line);
+                g.FillPath(edge, outer);
                 g.FillPath(face, inner);
             }
             var bar = Bounced();
@@ -238,36 +274,13 @@ sealed partial class Realtime
             return path;
         }
 
-        /// macOS `Blossom`: twelve cubic curves in an 811-unit box starting at (106, 107).
-        static readonly float[] BlossomPoints =
-        [
-            604, 168,
-            672, 150, 749, 168, 802, 222,
-            856, 275, 874, 352, 856, 420,
-            906, 471, 929, 545, 909, 619,
-            889, 693, 832, 746, 763, 764,
-            745, 833, 692, 890, 618, 910,
-            544, 930, 470, 907, 419, 857,
-            351, 875, 274, 857, 221, 803,
-            167, 750, 149, 673, 167, 605,
-            117, 554, 94, 480, 114, 406,
-            134, 332, 191, 279, 260, 261,
-            278, 192, 331, 135, 405, 115,
-            479, 95, 553, 118, 604, 168,
-        ];
+        static BlossomWall Wall => CursorHarbor.Shared.Wall;
 
         static GraphicsPath Blossom(RectangleF rect, double angle)
         {
-            var points = new PointF[BlossomPoints.Length / 2];
-            for (int i = 0; i < points.Length; i++)
-                points[i] = new PointF(rect.X + (BlossomPoints[2 * i] - 106) * rect.Width / 811,
-                    rect.Y + (BlossomPoints[2 * i + 1] - 107) * rect.Height / 811);
             var path = new GraphicsPath();
-            path.AddBeziers(points);
-            path.CloseFigure();
-            using var turned = new Matrix();
-            turned.RotateAt((float)double.RadiansToDegrees(angle), new PointF(rect.X + rect.Width / 2, rect.Y + rect.Height / 2));
-            path.Transform(turned);
+            path.AddPolygon(Wall.Contour(rect.Width, rect.Height, angle)
+                .Select(point => new PointF(rect.X + (float)point.X, rect.Y + (float)point.Y)).ToArray());
             return path;
         }
 
@@ -292,7 +305,6 @@ sealed partial class Realtime
             return path;
         }
 
-        /// The orb, the pill's label, the 16 pt Stop and the ▶ Resume, each drawn like its macOS view.
         internal sealed class PillButton : IconButton
         {
             readonly string kind;
@@ -307,13 +319,20 @@ sealed partial class Realtime
                 set { if (shrink != value) { shrink = value; Invalidate(); } }
             }
             internal double Angle { get; set; }
+            internal BlossomLife.Look? Look { get; set; }
+            (Color Fill, float FaceOpacity)? folding;
+            internal (Color Fill, float FaceOpacity)? Folding
+            {
+                get => folding;
+                set { if (folding != value) { folding = value; Invalidate(); } }
+            }
             ComposerMotion.Shimmer? shimmer;
             internal ComposerMotion.Shimmer? Shimmer
             {
                 get => shimmer;
                 set { if (shimmer != value) { shimmer = value; Invalidate(); } }
             }
-            protected override bool Highlighted => kind == "resume";
+            protected override bool Highlighted => false;
 
             internal PillButton(string kind)
             {
@@ -350,14 +369,7 @@ sealed partial class Realtime
                         using (var fill = new SolidBrush(Color.FromArgb(184, 184, 185)))
                             g.FillPath(fill, square);
                         break;
-                    default:
-                        // `play.fill` at 14 pt in a 24 × 26 frame.
-                        g.Clear(PillFill);
-                        g.ScaleTransform(Width / 24f, Height / 26f);
-                        PaintHighlight(g, new RectangleF(0, 1, 24, 24));
-                        using (var ink = new SolidBrush(ForeColor))
-                            g.FillPolygon(ink, new PointF[] { new(8.5f, 7.5f), new(18, 13), new(8.5f, 18.5f) });
-                        break;
+                    default: throw new InvalidDataException($"Unknown pill control {kind}");
                 }
             }
 
@@ -376,12 +388,38 @@ sealed partial class Realtime
 
             void PaintOrb(Graphics g)
             {
+                if (folding is not { } header)
+                {
+                    PaintFace(g);
+                    return;
+                }
+                g.Clear(header.Fill);
+                if (header.FaceOpacity <= 0) return;
+                using var bitmap = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb);
+                using (var face = Graphics.FromImage(bitmap))
+                {
+                    face.SmoothingMode = SmoothingMode.AntiAlias;
+                    using var outline = Blossom(ClientRectangle, Angle);
+                    face.SetClip(outline);
+                    PaintFace(face);
+                }
+                using var faded = new ImageAttributes();
+                faded.SetColorMatrix(new ColorMatrix { Matrix33 = header.FaceOpacity });
+                g.DrawImage(bitmap, ClientRectangle, 0, 0, Width, Height, GraphicsUnit.Pixel, faded);
+            }
+
+            void PaintFace(Graphics g)
+            {
                 // The orb's control is clipped to the blossom; the edge colour keeps its antialiased rim light.
                 g.Clear(Color.FromArgb(206, 222, 236));
                 g.ScaleTransform(Width / (float)OrbSize, Height / (float)OrbSize);
                 g.TranslateTransform(OrbSize * (1 - shrink) / 2, OrbSize * (1 - shrink));
                 g.ScaleTransform(shrink, shrink);
                 using var shape = Blossom(new RectangleF(0, 0, OrbSize, OrbSize), Angle);
+                var still = g.Save();
+                float breath = Look?.Scale ?? 1;
+                g.TranslateTransform(OrbSize * (1 - breath) / 2, OrbSize * (1 - breath) / 2);
+                g.ScaleTransform(breath, breath);
                 // RadialGradient 9db8d3 → afc9e0 → e4edf4 from (0.49, 0.60), radius 1 to 34; the blossom's
                 // edge sits near radius 27, where the gradient is about (206, 222, 236).
                 using (var fill = new PathGradientBrush(shape)
@@ -394,16 +432,39 @@ sealed partial class Realtime
                     }
                 })
                     g.FillPath(fill, shape);
+                if (Look is { } look) PaintGlow(g, look, Angle);
                 using (var rim = new Pen(Color.FromArgb(166, Color.White), 0.5f))
                     g.DrawPath(rim, shape);
+                g.Restore(still);
                 if (voiceMeter is { } meter) PaintVoiceMeter(g, meter, Color.FromArgb(51, 62, 80), OrbSize / 2f, 40);
                 const float glyph = 18;
                 float inset = (OrbSize - glyph) / 2;
                 g.TranslateTransform(inset, voiceMeter == null ? inset : inset - 4);
                 using var pointer = Pointer(glyph);
-                using var ink = new LinearGradientBrush(new RectangleF(0, 0, glyph, glyph),
-                    Color.FromArgb(64, 85, 105), Color.FromArgb(51, 62, 80), LinearGradientMode.Vertical);
+                using var ink = CursorHarbor.Shared.Ink(new RectangleF(0, 0, glyph, glyph));
                 g.FillPath(ink, pointer);
+            }
+
+            static void PaintGlow(Graphics g, BlossomLife.Look look, double angle)
+            {
+                var state = g.Save();
+                g.TranslateTransform(OrbSize / 2f, OrbSize / 2f);
+                g.RotateTransform((float)(angle * 180 / Math.PI));
+                foreach (var glow in look.Glows)
+                {
+                    int alpha = (int)Math.Round(255 * glow.Opacity);
+                    if (alpha == 0) continue;
+                    float radius = (float)glow.Radius * OrbSize;
+                    using var circle = new GraphicsPath();
+                    circle.AddEllipse((float)(glow.X - 0.5) * OrbSize - radius, (float)(glow.Y - 0.5) * OrbSize - radius, 2 * radius, 2 * radius);
+                    using var light = new PathGradientBrush(circle)
+                    {
+                        CenterColor = Color.FromArgb(alpha, Color.White),
+                        SurroundColors = [Color.FromArgb(0, Color.White)]
+                    };
+                    g.FillPath(light, circle);
+                }
+                g.Restore(state);
             }
 
             static GraphicsPath RoundedSquare(float x, float y, float side, float radius)

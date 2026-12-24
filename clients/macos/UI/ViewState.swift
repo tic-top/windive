@@ -1,104 +1,292 @@
+import AppKit
 import Combine
-import Foundation
 
 @MainActor
 final class ViewState: ObservableObject {
     @Published var task = "" {
-        didSet { onTaskEdited?(task) }
+        didSet { updateBar() }
     }
-    // Launch defaults of every setting: the core (`core/src/ui/settings.rs`).
-    @Published var reasoning = Reasoning(rawValue: UICore.string(.reasoning)) ?? .medium
-    @Published var offerInk = UICore.flag(.offerInk)
+    let settings = SettingsStore()
+    var reasoning: Reasoning { Reasoning(rawValue: settings.string(.reasoning)) ?? .xhigh }
+    var offerInk: Bool { settings.flag(.offerInk) }
     @Published private(set) var savedSession: RealtimeHistory.Continuation?
     @Published var resumeNext = false
+    var holdsWork: Bool {
+        savedSession != nil || !previousTasks.isEmpty || canvases.contains(where: \.isRetained)
+    }
     @Published private(set) var previousTasks: [RealtimeHistory.TaskSummary] = []
     var canResume: Bool { UICore.menu(menuInput).canResume }
     /// What the composer menu shows (`core/src/ui/composer.rs` `menu`).
     var menuInput: UICore.MenuInput {
-        UICore.MenuInput(connected: connected, rememberPrompts: rememberPrompts,
+        UICore.MenuInput(connected: connected, rememberPrompts: rememberPrompts, rememberTasks: rememberTasks,
                          resumeNext: resumeNext, saved: savedSession,
                          canvases: canvases.map { ($0.title, $0.isOpen, $0.isRetained) },
                          previousTasks: previousTasks, tasks: tasks, recentPrompts: recentPrompts)
     }
-    @Published var multiDisplay = UICore.flag(.multiDisplay) {
+    @Published var multiDisplay: Bool {
         didSet { if oldValue != multiDisplay { onCaptureSettingsChanged?() } }
     }
-    @Published var captureOptions = RealtimeCaptureOptions(includeUI: UICore.flag(.includeUI),
-                                                           compositeCursor: UICore.flag(.compositeCursor)) {
-        didSet { if oldValue != captureOptions { onCaptureSettingsChanged?() } }
+    @Published var captureOptions: RealtimeCaptureOptions {
+        didSet {
+            if oldValue.compositeCursor != captureOptions.compositeCursor {
+                try? settings.change(.compositeCursor, to: captureOptions.compositeCursor)
+            }
+            if oldValue != captureOptions { onCaptureSettingsChanged?() }
+        }
     }
-    @Published var rememberPrompts = UICore.flag(.rememberPrompts) {
-        didSet { if !rememberPrompts { onForgetPrompts?() } }
+    let prompts: PromptHistory
+    @Published var rememberPrompts: Bool {
+        didSet {
+            if rememberPrompts != prompts.enabled, prompts.enable(rememberPrompts, text: task) { task = "" }
+            if rememberPrompts != prompts.enabled { rememberPrompts = prompts.enabled }
+            recentPrompts = prompts.recent
+            if !rememberPrompts { onForgetPrompts?() }
+        }
     }
-    @Published private(set) var recentPrompts: [String] = []
+    @Published var rememberTasks = UICore.flag(.rememberTasks) {
+        didSet {
+            try? settings.change(.rememberTasks, to: rememberTasks)
+            if !rememberTasks { onForgetTasks?() }
+        }
+    }
+    @Published private(set) var recentPrompts: [String]
     @Published private(set) var tasks: [RealtimeHistory.TaskSummary] = []
-    @Published var canReconnectVoice = false
     @Published var canSendDiagnostics = false
     @Published var notice: String? {
         didSet {
-            canReconnectVoice = false
             canSendDiagnostics = false
+            guard !failing else { return }
+            releaseFailed()
+            bar.show(notice.map { .message($0) }, from: .work)
         }
     }
+    private var failing = false
     @Published var voiceCoach = false
-    @Published private(set) var needsPermissions = false
+    let bar = BarState()
+    private var needsPermissions = false
     @Published private(set) var hasCapture = false
-    @Published private(set) var hasControl = false
+    @Published private(set) var control = DeviceControlAccess.none
+    var hasControl: Bool { control.allowsControl }
     @Published private(set) var working = false
     @Published private(set) var voiceOn = false
     @Published private(set) var voiceStarting = false
     @Published private(set) var microphoneEnabled = false
     @Published private(set) var voiceLevel = 0.0
-    @Published private(set) var compact = false
+    var compact: Bool { bar.presentation.form == .orb }
     @Published private(set) var focusRequest = 0
-    @Published private(set) var submissions = 0
-    var onPresentationChanged: ((Bool, Bool) -> Void)?
-    var onTaskEdited: ((String) -> Void)?
+    @Published private(set) var submission = Submission()
+    var submittedInk: (() -> SubmittedInk?)?
+    @Published private(set) var closeHints = 0
+    @Published var hovered = false
+    @Published private(set) var erasures = 0
+    enum Focus { case claim, regain, keep, release }
+    var onPresentationChanged: ((Focus) -> Void)?
+    var onEditorResized: (() -> Void)?
     var onCaptureSettingsChanged: (() -> Void)?
     var onForgetPrompts: (() -> Void)?
+    var onNoticeClosed: ((ComposerBar.Source) -> Void)?
+    var onForgetTasks: (() -> Void)?
+    var onDisconnect: (() -> Void)?
+    var clearMemory: ((() async -> Bool) async -> String?)?
+    @Published var sessionID: String?
+    var onConnectedChanged: ((Bool) -> Void)?
     @Published private var connected = false
     @Published private(set) var canvases: [CanvasItem] = []
-    @Published private(set) var suppressCommands = false
+    @Published private(set) var muted = false
+    private let promptMeasure = PromptMeasure()
+    @Published private var inputLimits = InputGeometry.limits(panelWidth: 509, visibleHeight: .greatestFiniteMagnitude)
+    private var session: String?
+    private(set) var contentHeight = 0.0
+    private var checkingSafety = false
     @Published private(set) var activityLabel: String?
+    @Published private(set) var transportInterrupted = false
+    @Published private var replacingConnection = false
+    var menuOpen = false { didSet { if menuOpen != oldValue { updateBar() } } }
+    @Published var stopShortcut: String?
+    var reconnecting: Bool { transportInterrupted || replacingConnection }
+    private var serverClosed = false
+    var statusLabel: String? {
+        if transportInterrupted { return UICore.text("reconnect.title") }
+        return activityLabel ?? (replacingConnection ? UICore.text("reconnect.title") : nil)
+    }
     @Published private(set) var previewLabel: String?
 
-    func updateStatus(working: Bool, voiceOn: Bool, voiceStarting: Bool, suppressCommands: Bool) {
+    init(promptStore: UserDefaults? = nil) {
+        prompts = PromptHistory(store: promptStore)
+        rememberPrompts = prompts.enabled
+        recentPrompts = prompts.recent
+        multiDisplay = settings.flag(.multiDisplay)
+        captureOptions = RealtimeCaptureOptions(includeUI: settings.flag(.includeUI),
+                                                compositeCursor: settings.flag(.compositeCursor))
+        bar.onClosed = { [weak self] source in
+            if source == .work { self?.notice = nil }
+            self?.onNoticeClosed?(source)
+        }
+    }
+
+    func openSettings(_ defaults: UserDefaults, existing: Bool) {
+        settings.open(defaults, existing: existing)
+        captureOptions.compositeCursor = settings.flag(.compositeCursor)
+        if rememberTasks || settings.flag(.rememberTasks) { rememberTasks = true }
+    }
+
+    func updateStatus(working: Bool, voiceOn: Bool, voiceStarting: Bool, muted: Bool,
+                      replacing: Bool = false, serverClosed: Bool = false, checkingSafety: Bool = false, session: String? = nil) {
         if self.working != working { self.working = working }
         if self.voiceOn != voiceOn { self.voiceOn = voiceOn }
         if self.voiceStarting != voiceStarting { self.voiceStarting = voiceStarting }
-        if self.suppressCommands != suppressCommands { self.suppressCommands = suppressCommands }
+        if self.muted != muted { self.muted = muted }
+        if replacingConnection != replacing { replacingConnection = replacing }
+        self.serverClosed = serverClosed
+        self.checkingSafety = checkingSafety
+        self.session = session
+        updateBar()
     }
 
-    func permissions(capture: Bool, control: Bool) {
+    func showFailure(_ text: String?, record: () -> String) {
+        failing = true
+        notice = text
+        failing = false
+        replaceDraft(record())
+    }
+
+    private func updateBar() {
+        var facts = bar.facts
+        facts.text = task
+        let size = promptMeasure.size(of: task, limits: inputLimits)
+        facts.fitsOneLine = size.fitsOneLine
+        facts.textHeight = size.height
+        facts.voiceOn = voiceOn
+        facts.voiceStarting = voiceStarting
+        facts.muted = muted
+        facts.session = session
+        facts.working = working
+        facts.task = working ? (reconnecting ? statusLabel : previewLabel ?? activityLabel) : nil
+        facts.interrupted = transportInterrupted
+        facts.replacing = replacingConnection
+        facts.serverClosed = serverClosed
+        facts.checkingSafety = checkingSafety
+        facts.menuOpen = menuOpen
+        bar.facts = facts
+    }
+
+    func permissions(capture: Bool, control: DeviceControlAccess) {
         hasCapture = capture
-        hasControl = control
-        if hasCapture, hasControl { needsPermissions = false }
+        self.control = control
+        if needsPermissions { showMissingPermission() }
     }
 
     func requirePermissions() -> Bool {
-        needsPermissions = !hasCapture || !hasControl
+        if needsPermissions || !hasCapture || !hasControl { showMissingPermission() }
         return !needsPermissions
     }
 
-    func present(compact: Bool) {
-        self.compact = compact
-        onPresentationChanged?(compact, !compact)
-        if !compact { focusRequest += 1 }
+    private func showMissingPermission() {
+        let issue: ComposerBar.Issue? = !hasCapture ? .screenRecording : !hasControl ? .accessibility : nil
+        needsPermissions = issue != nil
+        releaseFailed()
+        bar.show(issue.map { .issue($0) }, from: .work)
     }
 
-    func acceptSubmission() { submissions += 1 }
+    func present(_ event: ComposerBar.Event, focus: Focus) {
+        bar.send(event)
+        onPresentationChanged?(focus)
+        if focus == .claim || focus == .regain { focusRequest += 1 }
+    }
+
+    var panelHeight: Double {
+        max(compact ? 154 : 80 + headerSize.height, contentHeight + 24)
+    }
+
+    func measured(height: Double) {
+        guard contentHeight != height else { return }
+        contentHeight = height
+        Task { onEditorResized?() }
+    }
+
+    var panelLayout: ComposerMover.Layout {
+        let width: Double = switch (compact, activityLabel == nil && previewLabel == nil) {
+        case (false, _): headerSize.width
+        case (true, true): 88
+        case (true, false): 170
+        }
+        return .init(contentWidth: width, height: panelHeight, movable: !voiceCoach, compact: compact)
+    }
+
+    var inputExpanded: Bool { bar.presentation.form == .expanded && !voiceCoach }
+
+    var headerSize: CGSize {
+        guard inputExpanded else { return CGSize(width: inputLimits.collapsed_width, height: 36) }
+        let width = inputLimits.expanded_width
+        return CGSize(width: width, height: InputGeometry.layout(width: width, buttons: 0, textHeight: bar.presentation.textHeight,
+                                                                 expansion: 1).height)
+    }
+
+    func fitInput(panelWidth: Double, visibleHeight: Double) {
+        let limits = InputGeometry.limits(panelWidth: panelWidth, visibleHeight: visibleHeight)
+        guard limits != inputLimits else { return }
+        inputLimits = limits
+        updateBar()
+    }
+
+    func setSlowConnection(_ slow: Bool) { bar.show(slow ? .issue(.slowConnection) : nil, from: .latency) }
+
+    func hintClose() { closeHints += 1 }
+
+    struct SentPrompt {
+        var animation: SubmitMotion.Animation?
+        var ink: SubmittedInk?
+    }
+
+    func takePrompt(_ animation: SubmitMotion.Animation?, sending text: String? = nil,
+                    reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) -> SentPrompt {
+        let text = text ?? task
+        let typed = text == task.trimmingCharacters(in: .whitespacesAndNewlines) || text == task
+        let sent = SentPrompt(animation: animation, ink: animation == nil || reduceMotion || !typed ? nil : submittedInk?())
+        self.sent(text)
+        return sent
+    }
+
+    func acceptSubmission(_ sent: SentPrompt) {
+        if let animation = sent.animation {
+            submission.start(animation, ink: sent.ink)
+            if submission.ink != nil { forgetInk(after: SubmitMotion.inkDuration(of: animation)) }
+        }
+        bar.submitted(sent.animation)
+    }
+
+    private func forgetInk(after seconds: Double) {
+        let number = submission.number
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if let self, self.submission.number == number { self.submission.ink = nil }
+        }
+    }
 
     func recordPrompt(_ prompt: String) {
-        recentPrompts.removeAll { $0 == prompt }
-        recentPrompts.insert(prompt, at: 0)
-        if recentPrompts.count > 10 { recentPrompts.removeLast() }
+        prompts.record(prompt)
+        followPrompts()
     }
 
     func clearPrompts() {
-        recentPrompts.removeAll()
+        releaseFailed()
+        if prompts.clear(text: task) { task = "" }
+        submission.ink = nil
+        followPrompts()
+    }
+
+    private func followPrompts() {
+        recentPrompts = prompts.recent
+        if rememberPrompts != prompts.enabled { rememberPrompts = prompts.enabled }
+    }
+
+    func forgetSession() {
+        erasures += 1
+        submission.ink = nil
         savedSession = nil
         previousTasks = []
         resumeNext = false
+        bar.show(nil, from: .denial)
     }
 
     func updateTasks(_ current: [RealtimeHistory.TaskSummary], previous: [RealtimeHistory.TaskSummary]? = nil) {
@@ -107,8 +295,22 @@ final class ViewState: ObservableObject {
     }
 
     func save(_ continuation: RealtimeHistory.Continuation?) { savedSession = continuation }
-    func setActivity(_ label: String?) { activityLabel = label }
-    func setPreview(_ label: String?) { previewLabel = label }
+    func setActivity(_ label: String?) {
+        activityLabel = label
+        updateBar()
+    }
+
+    func setTransportInterrupted(_ interrupted: Bool) {
+        guard transportInterrupted != interrupted else { return }
+        transportInterrupted = interrupted
+        updateBar()
+    }
+
+    func setPreview(_ label: String?) {
+        previewLabel = label
+        updateBar()
+    }
+
     func setMicrophoneEnabled(_ enabled: Bool) {
         if microphoneEnabled != enabled { microphoneEnabled = enabled }
         if !enabled { setVoiceLevel(0) }
@@ -119,6 +321,10 @@ final class ViewState: ObservableObject {
         if voiceLevel != visibleLevel { voiceLevel = visibleLevel }
     }
 
-    func setConnected(_ value: Bool) { connected = value }
+    func setConnected(_ value: Bool) {
+        guard connected != value else { return }
+        connected = value
+        onConnectedChanged?(value)
+    }
     func setCanvases(_ items: [CanvasItem]) { canvases = items }
 }

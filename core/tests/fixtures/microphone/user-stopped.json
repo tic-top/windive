@@ -1,0 +1,6 @@
+[
+  {"request": {"version": 1, "now": 0, "event": {"type": "enable", "device": "usb"}}, "response": {"version": 1, "revision": 1, "phase": "starting", "wakeAt": null, "action": {"type": "start", "revision": 1, "device": "usb"}}},
+  {"request": {"version": 1, "now": 1, "event": {"type": "started", "revision": 1}}, "response": {"version": 1, "revision": 1, "phase": "running", "wakeAt": null, "action": null}},
+  {"request": {"version": 1, "now": 2, "event": {"type": "stopped", "revision": 9, "device": "usb", "userStopped": true}}, "response": {"version": 1, "revision": 1, "phase": "running", "wakeAt": null, "action": null}},
+  {"request": {"version": 1, "now": 3, "event": {"type": "stopped", "revision": 1, "device": "built-in", "userStopped": true}}, "response": {"version": 1, "revision": 2, "phase": "failed", "wakeAt": null, "action": {"type": "fail"}}}
+]

@@ -8,7 +8,7 @@ Windows 和 macOS 在展开空闲输入框时可先启动本地 RTC 进程，最
 
 | 组件 | 分工 |
 |---|---|
-| [TailRemote](https://github.com/LewisOrton/tailremote/tree/1337acd67440b6a2463724e3be6c0294875066b2) | 使用原版 `rtp_rtcp.c` 分割 H.264 载荷，使用 `TailOpus.c` 编码 PCM。只取载荷，不把上游的临时 RTP 头发到网络。 |
+| [TailRemote](https://github.com/LewisOrton/tailremote/tree/1337acd67440b6a2463724e3be6c0294875066b2) | 使用上游 `rtp_rtcp.c` 分割 H.264 载荷，使用 `TailOpus.c` 编码 PCM。只取载荷，不把上游的临时 RTP 头发到网络。 |
 | [SkydiveCore](../../core/APPLICATION.md) | 计算 AUD 后的插入位置、写入 STIME v3 和可选 SVIEW v1、校验会话并返回有序效果。 |
 | [str0m](https://github.com/algesten/str0m) | 主动创建 Offer，处理 ICE、DTLS、SRTP、RTCP 和 SCTP，管理序号、包头、双向音频与预协商通道 0。上游 TailRTC 是回答 Offer 的媒体发送端，不能直接承担这些客户端职责。 |
 | [opus-decoder](https://crates.io/crates/opus-decoder) | 给 macOS、Linux 返回 48 kHz 双声道 PCM。Windows 复用原有 Opus 播放设备和解码器。 |
@@ -83,12 +83,33 @@ node tools/sd-probe.mjs "$app"
 | 4 | `captureNtpUs:u64`、`submittedUs:i64`、`displayUs:i64`、Annex B | Linux 上行，进程插入 STIME |
 | 5 | `timestamp:u32`、`capture:u64`、`submittedUs:i64`、`displayUs:i64`、`viewLength:u8`、`view`、Annex B | 上行，`view` 长度仅允许 0 或 10 字节 |
 
-默认只绑定 `127.0.0.1`。`--bind auto` 按默认 IPv4 路由选择一个本地地址，也可用 `--bind IP` 指定单个本地地址。ICE 报告断开后进程直接报错退出，由宿主处理。默认双向 Opus；不发送麦克风时用 `--recv-audio-only`。宿主应持续读取输出并按实时速率写入，勿记录媒体、SDP 或完整消息。
+默认只绑定 `127.0.0.1`。`--bind auto` 按默认 IPv4 路由选择一个本地地址，也可用 `--bind IP` 指定单个本地地址。ICE 失败后进程报错退出，由宿主处理；断开和恢复见下节。默认双向 Opus；不发送麦克风时用 `--recv-audio-only`。宿主应持续读取输出并按实时速率写入，勿记录媒体、SDP 或完整消息。
 
 1. 读取 `{"type":"offer","sdp":"…"}`。宿主交换信令，30 秒内写入 `{"type":"answer","sdp":"…","sessionId":"…"}`。桌面宿主已用核心核对 ID，省略 `sessionId`，避免运行两份状态机。`--linux-view` 则输出包含 `request` 的 offer，强制传回 `sessionId`，通过 `outbound` 的 `id` 和 `request` 让核心产生文字、结果或关闭消息。非回环宿主用 `--bind auto`。
 2. `{"type":"ready"}` 仅代表有序通道 0 已打开。双向 `data` 的 `text` 是 UTF-8 消息，最多 65536 字节。提供了 `sessionId` 时，入站 `data` 另带核心快照 `state`，只有核对过 `session.created` 后的 `state.connection == "ready"` 才表示 SD 会话就绪。协议错误会结束进程。
 3. 每个 Annex B 载荷为一个 H.264 访问单元，最多 8 MiB。类型 4 和 5 不预插入 SD 前缀。`keyframe` 输出通知宿主请求 IDR。采集刷新和动作后的新鲜度检查仍由宿主处理；RTP 时间戳不能替代采集时钟。
 4. 默认输出 Opus，加 `--pcm-output` 改为双声道交错 PCM。音视频 RTP 时钟分别为 48 kHz 和 90 kHz，均为独立递增的无符号 32 位整数，允许回绕。`--no-video` 不协商视频；`--linux-view` 默认仅收音，加 `--duplex` 开启双向音频。
 5. `{"type":"close"}` 或输入 EOF 结束进程。中途断开、非法输入或超时以非零状态退出。
+
+## ICE 断开与失败
+
+`windive-rtc` 按 libwebrtc 的默认规则判断当前在用的候选对，在 `clients/tailrtc/src/health.rs` 中实现。来源是 libwebrtc main `80f30909c9224c46ab0b68a2f5e5d80157d66a88`（2026-12-22）。
+
+| 状态 | 条件 | 出处 |
+|---|---|---|
+| 断开（约 5 秒） | 两个条件同时成立才从可写变为不可靠。`TooManyFailures`：自上次回执起至少发出 `kConnectionWriteConnectFailures` = 5 个 binding 请求，且当前时间晚于第 5 个的发送时间加 clamp(2 × RTT, 100 ms, 60 s)。`TooLongWithoutResponse`：当前时间晚于第一个未回执请求的发送时间加 `kConnectionWriteConnectTimeout` = 5000 ms。 | `p2p/base/connection.cc:70-96,1018,1040-1055`，`p2p/base/p2p_constants.h:86-89` |
+| 失败（15 秒） | 不可靠或从未可写，且当前时间晚于第一个未回执请求的发送时间加 `kConnectionWriteTimeout` = 15000 ms。 | `p2p/base/connection.cc:1057-1064`，`p2p/base/p2p_constants.h:90-91` |
+| 恢复 | 收到任一已发请求的成功回执即清空未回执列表，重新可写。 | `p2p/base/connection.cc:1294,1297` |
+
+通道在不可写但曾经可写时报告断开（`p2p/base/p2p_transport_channel.cc:595-596`），没有可用连接时报告失败（`p2p_transport_channel.cc:586-592`）。检查每 max(50 ms, 2500 ms / 10) = 250 ms 执行一次（`p2p_transport_channel.cc:1039-1042`，`p2p_constants.h:52-54`）。RTT 初值是 `kDefaultRtt` = 3000 ms，第一次回执直接取样本，之后按 (3 × 旧值 + 样本) / 4 平滑（`connection.cc:157-166,254,1301-1306`）。branch-heads/4430（M90）和 6099（M122）的 `p2p/base/p2p_constants.cc:62-63,70` 中三个常量与 main 相同。
+
+宿主传 `--ice-events` 时，断开输出 `{"type":"ice","state":"disconnected"}`，恢复输出 `{"type":"ice","state":"connected"}`，连接保持不变；不传则不输出，未识别该消息的旧宿主不受影响。失败时进程以 `peer disconnected` 退出，宿主按断线处理。str0m 自己报告的 `Disconnected`（9 次未回执加 3 秒，约 21.5 秒）仍按失败处理，通常晚于上面的 15 秒。
+
+连接变慢时还会输出 `{"type":"network","slow":true}`，恢复时输出 `false`，每秒采样一次，只在变化时输出。
+
+与 libwebrtc 的差别：
+
+- 检查节奏由 str0m 决定。已回执的候选对约每 3 秒检查一次（`StunTiming::max_rto`，`is` 0.12.1 `pair.rs:450-485`），超过 1.5 秒未回执后按 250、500、1000、2000 ms 退避；libwebrtc 稳定时每 2.5 秒、不稳定时每 0.9 秒（`p2p_constants.h:71-76`）。因此断网后先要等下一次检查，回环实测断开约 7 秒、失败约 15.5 秒。
+- 只看当前在用的候选对，即最近一次发送非 STUN 数据的目标地址，不汇总其他候选对。libwebrtc 在所有连接都失效后才报告失败。
 
 Linux `windive-capture` 输出小端长度（4 字节）、单调微秒（8 字节）和 Annex B，标准输入 `K` 请求关键帧。宿主校准 NTP 后发送类型 4。类型 1 和 4 均将微秒换算为 90 kHz RTP 时间戳，忽略过期帧。

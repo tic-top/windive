@@ -1,0 +1,990 @@
+{
+ "name": "scopes",
+ "source": "Synthetic desktop client fixtures",
+ "steps": [
+  {
+   "on": "held",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "hold",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.hold",
+       "key": "ctrl"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "drag",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.drag",
+       "button": "left"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 1000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "held",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "hold"
+    }
+   }
+  },
+  {
+   "on": "held",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "held",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "drag"
+    }
+   }
+  },
+  {
+   "on": "held",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "held",
+   "request": {
+    "op": "yield",
+    "activity": 1,
+    "code": "user_input"
+   },
+   "expect": {
+    "ok": {
+     "skipped": [],
+     "releaseKeys": false
+    }
+   }
+  },
+  {
+   "on": "held",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "drag"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 1000
+   },
+   "expect": {
+    "ok": {
+     "invalidatePointer": false
+    }
+   }
+  },
+  {
+   "on": "held",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "hold"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 1000
+   },
+   "expect": {
+    "ok": {
+     "invalidatePointer": true
+    }
+   }
+  },
+  {
+   "on": "keys",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "hold",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.hold",
+       "key": "ctrl"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 1000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "keys",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "hold"
+    }
+   }
+  },
+  {
+   "on": "keys",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "keys",
+   "request": {
+    "op": "yield",
+    "activity": 2,
+    "code": "user_input"
+   },
+   "expect": {
+    "ok": {
+     "skipped": [],
+     "releaseKeys": true
+    }
+   }
+  },
+  {
+   "on": "keys",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "hold"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 1000
+   },
+   "expect": {
+    "ok": {
+     "invalidatePointer": false
+    }
+   }
+  },
+  {
+   "on": "typing",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text",
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Every eve"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 1000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "typing",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "t",
+     "partial": true,
+     "fields": {
+      "text": "Every ev"
+     }
+    }
+   }
+  },
+  {
+   "on": "typing",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "typing",
+   "request": {
+    "op": "yield",
+    "activity": 1,
+    "code": "user_input"
+   },
+   "expect": {
+    "ok": {
+     "skipped": [],
+     "releaseKeys": false
+    }
+   }
+  },
+  {
+   "on": "typing",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "ning"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 1000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "typing",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "t",
+     "partial": true,
+     "fields": {
+      "text": "enin"
+     }
+    }
+   }
+  },
+  {
+   "on": "typing",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "typing",
+   "request": {
+    "op": "yield",
+    "activity": 2,
+    "code": "user_input"
+   },
+   "expect": {
+    "ok": {
+     "skipped": [],
+     "releaseKeys": true
+    }
+   }
+  },
+  {
+   "on": "typing",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "t",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.text",
+       "text": "Every evening"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 1000
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "t",
+       "skipStatus": "interrupted",
+       "skipCode": "user_input"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "behind",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "click",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text",
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Every eve"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 1000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "behind",
+   "request": {
+    "op": "yield",
+    "activity": 1,
+    "code": "user_input"
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "click"
+      }
+     ],
+     "releaseKeys": false
+    },
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "behind",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "t",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.text",
+       "text": "Every evening"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 1000
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "t",
+       "skipStatus": "interrupted",
+       "skipCode": "user_input"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "behind",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "old",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.press",
+       "key": "tab"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 1000
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "old"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "behind",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "new",
+      "input_video_capture_ntp_ms": 101,
+      "command": {
+       "type": "computer.press",
+       "key": "tab"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 1000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "drawing1",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "l",
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "ink",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.label",
+       "text": "x",
+       "at": [
+        1,
+        1
+       ]
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "wait",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.sleep",
+       "ms": 1
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "up",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.release"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 1000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "drawing1",
+   "request": {
+    "op": "yield",
+    "activity": 1,
+    "code": "user_input"
+   },
+   "expect": {
+    "ok": {
+     "skipped": [],
+     "releaseKeys": false
+    },
+    "state": {
+     "previewCount": 1
+    }
+   }
+  },
+  {
+   "on": "drawing1",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "ink"
+    }
+   }
+  },
+  {
+   "on": "drawing1",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "drawing1",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "wait"
+    }
+   }
+  },
+  {
+   "on": "drawing1",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "drawing1",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "up"
+    }
+   }
+  },
+  {
+   "on": "drawing1",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "drawing2",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "l",
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "ink",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.label",
+       "text": "x",
+       "at": [
+        1,
+        1
+       ]
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "wait",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.sleep",
+       "ms": 1
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "up",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.release"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 1000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "drawing2",
+   "request": {
+    "op": "yield",
+    "activity": 2,
+    "code": "user_input"
+   },
+   "expect": {
+    "ok": {
+     "skipped": [],
+     "releaseKeys": true
+    },
+    "state": {
+     "previewCount": 1
+    }
+   }
+  },
+  {
+   "on": "drawing2",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "ink"
+    }
+   }
+  },
+  {
+   "on": "drawing2",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "drawing2",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "wait"
+    }
+   }
+  },
+  {
+   "on": "drawing2",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "drawing2",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "up"
+    }
+   }
+  },
+  {
+   "on": "drawing2",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "drawing3",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "l",
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "ink",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.label",
+       "text": "x",
+       "at": [
+        1,
+        1
+       ]
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "wait",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.sleep",
+       "ms": 1
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "up",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.release"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 1000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "drawing3",
+   "request": {
+    "op": "yield",
+    "activity": 3,
+    "code": "user_input"
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "wait"
+      }
+     ],
+     "releaseKeys": true
+    },
+    "state": {
+     "previewCount": 1
+    }
+   }
+  },
+  {
+   "on": "drawing3",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "ink"
+    }
+   }
+  },
+  {
+   "on": "drawing3",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "drawing3",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "up"
+    }
+   }
+  },
+  {
+   "on": "drawing3",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "review",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "confirm",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.confirm",
+       "action": "Send",
+       "at": [
+        1,
+        1
+       ]
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "click",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.click"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 1000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "review",
+   "request": {
+    "op": "yield",
+    "activity": 1,
+    "code": "user_input"
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "confirm"
+      },
+      {
+       "id": "click"
+      }
+     ],
+     "releaseKeys": false
+    },
+    "state": {
+     "reviewInterrupted": true
+    }
+   }
+  },
+  {
+   "on": "review",
+   "request": {
+    "op": "yield",
+    "activity": 0,
+    "code": "user_input"
+   },
+   "expect": {
+    "error": "badRequest"
+   }
+  },
+  {
+   "on": "review",
+   "request": {
+    "op": "yield",
+    "activity": 4,
+    "code": "user_input"
+   },
+   "expect": {
+    "error": "badRequest"
+   }
+  }
+ ]
+}
