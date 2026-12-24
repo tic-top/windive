@@ -32,8 +32,10 @@ fn panel_rules_cover_every_state() {
                 state["working"],
                 state["voiceOn"],
                 state["voiceStarting"],
-                state["blocked"],
                 state["expandedVisible"],
+                state["focused"],
+                state["hasDraft"],
+                state["keepSession"],
             );
             assert_eq!(*expected, action, "{name} {state:?}");
             reached.insert(u64::from(action));

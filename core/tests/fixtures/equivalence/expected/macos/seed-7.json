@@ -1402,6 +1402,11 @@
    "events": [
     {
      "down": true,
+     "key": "alt",
+     "mods": []
+    },
+    {
+     "down": true,
      "key": "backspace",
      "mods": [
       "alt"
@@ -1410,6 +1415,10 @@
     {
      "down": false,
      "key": "backspace"
+    },
+    {
+     "down": false,
+     "key": "alt"
     }
    ],
    "i": 27,

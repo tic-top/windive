@@ -1,0 +1,3601 @@
+{
+ "cases": [
+  {
+   "name": "paged_tasks",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 14,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001
+         },
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999002
+         },
+         {
+          "id": 3,
+          "title": "T3",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999003
+         },
+         {
+          "id": 4,
+          "title": "T4",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999004
+         },
+         {
+          "id": 5,
+          "title": "T5",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999005
+         },
+         {
+          "id": 6,
+          "title": "T6",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999006
+         },
+         {
+          "id": 7,
+          "title": "T7",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999007
+         },
+         {
+          "id": 8,
+          "title": "T8",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999008
+         },
+         {
+          "id": 9,
+          "title": "T9",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999009
+         },
+         {
+          "id": 10,
+          "title": "T10",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999010
+         },
+         {
+          "id": 11,
+          "title": "T11",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999011
+         },
+         {
+          "id": 12,
+          "title": "T12",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999012
+         },
+         {
+          "id": 13,
+          "title": "T13",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": true,
+          "created": 999991000
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "f2",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f2b",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f12",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 12
+         },
+         {
+          "id": "s",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": []
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000002",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000003",
+          "kind": "assistant_text",
+          "task_ids": [],
+          "created": 1000000003,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "history": {
+       "id": "00000001-0000-4000-8000-000000000000",
+       "number": 1,
+       "resume": false,
+       "retention_days": 30,
+       "remaining_items": 3,
+       "last_item_sequence": null
+      },
+      "state_snapshot": {
+       "version": 1,
+       "revision": 1,
+       "next_task_id": 14,
+       "last_update_id": "u1",
+       "tasks": [
+        {
+         "id": 3
+        },
+        {
+         "id": 4
+        },
+        {
+         "id": 5
+        },
+        {
+         "id": 6
+        },
+        {
+         "id": 7
+        },
+        {
+         "id": 8
+        },
+        {
+         "id": 9
+        },
+        {
+         "id": 10
+        },
+        {
+         "id": 11
+        },
+        {
+         "id": 12
+        }
+       ],
+       "files": [
+        {
+         "id": "f12"
+        },
+        {
+         "id": "s"
+        }
+       ],
+       "deferred_tasks": {
+        "ids": [
+         13,
+         2,
+         1
+        ],
+        "visible_count": 2,
+        "submission_ids": [],
+        "wire_bytes": 307
+       },
+       "deferred_files": [
+        {
+         "task_id": 2,
+         "count": 2,
+         "wire_bytes": 169
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 1
+      },
+      "transferId": "t1"
+     },
+     "error": "unknownPage"
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 2,
+       "page_index": 0
+      },
+      "transferId": "t1"
+     },
+     "error": "unknownPage"
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 0
+      },
+      "transferId": "t1"
+     },
+     "replies": [
+      {
+       "type": "memory.history.page",
+       "origin_revision": 1,
+       "page_index": 0,
+       "chunk_index": 0,
+       "chunk_count": 1
+      }
+     ],
+     "page": [
+      {
+       "id": 13
+      },
+      {
+       "id": 2
+      },
+      {
+       "id": 1
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 0
+      },
+      "transferId": "t1"
+     },
+     "page": [
+      {
+       "id": 13
+      },
+      {
+       "id": 2
+      },
+      {
+       "id": 1
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 1
+      },
+      "transferId": "t1"
+     },
+     "page": [
+      {
+       "id": "f2"
+      },
+      {
+       "id": "f2b"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 2
+      },
+      "transferId": "t1"
+     },
+     "page": [
+      {
+       "id": "session1/window0/item000003",
+       "kind": "assistant_text",
+       "task_ids": [],
+       "created": 1000000003,
+       "expires_at": 1002592000,
+       "revision": 1,
+       "ciphertext": "x"
+      },
+      {
+       "id": "session1/window0/item000002",
+       "kind": "user_text",
+       "task_ids": [],
+       "created": 1000000002,
+       "expires_at": 1002592000,
+       "revision": 1,
+       "text": "hello"
+      },
+      {
+       "id": "session1/window0/item000001",
+       "kind": "user_text",
+       "task_ids": [],
+       "created": 1000000001,
+       "expires_at": 1002592000,
+       "revision": 1,
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 1
+      },
+      "transferId": "t1"
+     },
+     "error": "unknownPage"
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 3
+      },
+      "transferId": "t1"
+     },
+     "error": "unknownPage"
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 2,
+       "stream": "gzip-binary-v1"
+      },
+      "transferId": "t1"
+     },
+     "replies": [
+      {
+       "type": "memory.history.page",
+       "page_index": 2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "deferred_files_follow_the_last_access",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 14,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001,
+          "last_accessed": 999999900
+         },
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999002
+         },
+         {
+          "id": 3,
+          "title": "T3",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999003
+         },
+         {
+          "id": 4,
+          "title": "T4",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999004
+         },
+         {
+          "id": 5,
+          "title": "T5",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999005
+         },
+         {
+          "id": 6,
+          "title": "T6",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999006
+         },
+         {
+          "id": 7,
+          "title": "T7",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999007
+         },
+         {
+          "id": 8,
+          "title": "T8",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999008
+         },
+         {
+          "id": 9,
+          "title": "T9",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999009
+         },
+         {
+          "id": 10,
+          "title": "T10",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999010
+         },
+         {
+          "id": 11,
+          "title": "T11",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999011
+         },
+         {
+          "id": 12,
+          "title": "T12",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999012
+         },
+         {
+          "id": 13,
+          "title": "T13",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": true,
+          "created": 999991000
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "f2",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f1",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 1
+         },
+         {
+          "id": "f13",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 13
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "state_snapshot": {
+       "deferred_files": [
+        {
+         "task_id": 1
+        },
+        {
+         "task_id": 2
+        },
+        {
+         "task_id": 13
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "paged_with_sequence_inlines_tasks",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 14,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001
+         },
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999002
+         },
+         {
+          "id": 3,
+          "title": "T3",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999003
+         },
+         {
+          "id": 4,
+          "title": "T4",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999004
+         },
+         {
+          "id": 5,
+          "title": "T5",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999005
+         },
+         {
+          "id": 6,
+          "title": "T6",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999006
+         },
+         {
+          "id": 7,
+          "title": "T7",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999007
+         },
+         {
+          "id": 8,
+          "title": "T8",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999008
+         },
+         {
+          "id": 9,
+          "title": "T9",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999009
+         },
+         {
+          "id": 10,
+          "title": "T10",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999010
+         },
+         {
+          "id": 11,
+          "title": "T11",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999011
+         },
+         {
+          "id": 12,
+          "title": "T12",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999012
+         },
+         {
+          "id": 13,
+          "title": "T13",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": true,
+          "created": 999991000
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "f2",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f2b",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f12",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 12
+         },
+         {
+          "id": "s",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": []
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000002",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000003",
+          "kind": "assistant_text",
+          "task_ids": [],
+          "created": 1000000003,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedWithSequence"
+     },
+     "ok": {
+      "history": {
+       "id": "00000001-0000-4000-8000-000000000000",
+       "number": 1,
+       "resume": false,
+       "retention_days": 30,
+       "remaining_items": 3,
+       "last_item_sequence": null
+      },
+      "state_snapshot": {
+       "tasks": [
+        {
+         "id": 1
+        },
+        {
+         "id": 2
+        },
+        {
+         "id": 3
+        },
+        {
+         "id": 4
+        },
+        {
+         "id": 5
+        },
+        {
+         "id": 6
+        },
+        {
+         "id": 7
+        },
+        {
+         "id": 8
+        },
+        {
+         "id": 9
+        },
+        {
+         "id": 10
+        },
+        {
+         "id": 11
+        },
+        {
+         "id": 12
+        },
+        {
+         "id": 13
+        }
+       ],
+       "files": [
+        {
+         "id": "f12"
+        },
+        {
+         "id": "s"
+        }
+       ],
+       "deferred_tasks": null,
+       "deferred_files": [
+        {
+         "task_id": 2,
+         "count": 2,
+         "wire_bytes": 169
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 0
+      },
+      "transferId": "t1"
+     },
+     "page": [
+      {
+       "id": "f2"
+      },
+      {
+       "id": "f2b"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "paged_has_no_sequence",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 14,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001
+         },
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999002
+         },
+         {
+          "id": 3,
+          "title": "T3",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999003
+         },
+         {
+          "id": 4,
+          "title": "T4",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999004
+         },
+         {
+          "id": 5,
+          "title": "T5",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999005
+         },
+         {
+          "id": 6,
+          "title": "T6",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999006
+         },
+         {
+          "id": 7,
+          "title": "T7",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999007
+         },
+         {
+          "id": 8,
+          "title": "T8",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999008
+         },
+         {
+          "id": 9,
+          "title": "T9",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999009
+         },
+         {
+          "id": 10,
+          "title": "T10",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999010
+         },
+         {
+          "id": 11,
+          "title": "T11",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999011
+         },
+         {
+          "id": 12,
+          "title": "T12",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999012
+         },
+         {
+          "id": 13,
+          "title": "T13",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": true,
+          "created": 999991000
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "f2",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f2b",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f12",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 12
+         },
+         {
+          "id": "s",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": []
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000002",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000003",
+          "kind": "assistant_text",
+          "task_ids": [],
+          "created": 1000000003,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "paged"
+     },
+     "ok": {
+      "history": {
+       "id": "00000001-0000-4000-8000-000000000000",
+       "number": 1,
+       "resume": false,
+       "retention_days": 30,
+       "remaining_items": 3,
+       "last_item_sequence": null
+      },
+      "state_snapshot": {
+       "deferred_files": [
+        {
+         "task_id": 2,
+         "count": 2,
+         "wire_bytes": 169
+        }
+       ],
+       "items": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "complete_inlines_everything",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 14,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001
+         },
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999002
+         },
+         {
+          "id": 3,
+          "title": "T3",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999003
+         },
+         {
+          "id": 4,
+          "title": "T4",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999004
+         },
+         {
+          "id": 5,
+          "title": "T5",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999005
+         },
+         {
+          "id": 6,
+          "title": "T6",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999006
+         },
+         {
+          "id": 7,
+          "title": "T7",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999007
+         },
+         {
+          "id": 8,
+          "title": "T8",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999008
+         },
+         {
+          "id": 9,
+          "title": "T9",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999009
+         },
+         {
+          "id": 10,
+          "title": "T10",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999010
+         },
+         {
+          "id": 11,
+          "title": "T11",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999011
+         },
+         {
+          "id": 12,
+          "title": "T12",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999012
+         },
+         {
+          "id": 13,
+          "title": "T13",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": true,
+          "created": 999991000
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "f2",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f2b",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f12",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 12
+         },
+         {
+          "id": "s",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": []
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000002",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000003",
+          "kind": "assistant_text",
+          "task_ids": [],
+          "created": 1000000003,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "complete"
+     },
+     "ok": {
+      "history": {
+       "id": "00000001-0000-4000-8000-000000000000",
+       "number": 1,
+       "resume": false,
+       "retention_days": 30,
+       "remaining_items": 0,
+       "last_item_sequence": null
+      },
+      "state_snapshot": {
+       "files": [
+        {
+         "id": "f12"
+        },
+        {
+         "id": "f2"
+        },
+        {
+         "id": "f2b"
+        },
+        {
+         "id": "s"
+        }
+       ],
+       "deferred_files": null,
+       "items": [
+        {
+         "id": "session1/window0/item000003",
+         "kind": "assistant_text",
+         "task_ids": [],
+         "created": 1000000003,
+         "expires_at": 1002592000,
+         "revision": 1,
+         "ciphertext": "x"
+        },
+        {
+         "id": "session1/window0/item000002",
+         "kind": "user_text",
+         "task_ids": [],
+         "created": 1000000002,
+         "expires_at": 1002592000,
+         "revision": 1,
+         "text": "hello"
+        },
+        {
+         "id": "session1/window0/item000001",
+         "kind": "user_text",
+         "task_ids": [],
+         "created": 1000000001,
+         "expires_at": 1002592000,
+         "revision": 1,
+         "text": "hello"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 0
+      },
+      "transferId": "t1"
+     },
+     "error": "unknownPage"
+    }
+   ]
+  },
+  {
+   "name": "checkpoint_needs_resume",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 14,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001
+         },
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999002
+         },
+         {
+          "id": 3,
+          "title": "T3",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999003
+         },
+         {
+          "id": 4,
+          "title": "T4",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999004
+         },
+         {
+          "id": 5,
+          "title": "T5",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999005
+         },
+         {
+          "id": 6,
+          "title": "T6",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999006
+         },
+         {
+          "id": 7,
+          "title": "T7",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999007
+         },
+         {
+          "id": 8,
+          "title": "T8",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999008
+         },
+         {
+          "id": 9,
+          "title": "T9",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999009
+         },
+         {
+          "id": 10,
+          "title": "T10",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999010
+         },
+         {
+          "id": 11,
+          "title": "T11",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999011
+         },
+         {
+          "id": 12,
+          "title": "T12",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999012
+         },
+         {
+          "id": 13,
+          "title": "T13",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": true,
+          "created": 999991000
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "f2",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f2b",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f12",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 12
+         },
+         {
+          "id": "s",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": []
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000002",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000003",
+          "kind": "assistant_text",
+          "task_ids": [],
+          "created": 1000000003,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "checkpoint"
+     },
+     "error": "checkpointNeedsResume"
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "complete"
+     }
+    },
+    {
+     "request": {
+      "op": "created",
+      "session": {
+       "id": "s",
+       "history": {
+        "id": "00000001-0000-4000-8000-000000000000",
+        "number": 1,
+        "resume": false,
+        "retention_days": 30,
+        "remaining_items": 0
+       },
+       "state_revision": 1
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000002-0000-4000-8000-000000000000"
+     },
+     "ok": {
+      "id": "00000001-0000-4000-8000-000000000000",
+      "number": 1,
+      "resume": true,
+      "retention_days": 30,
+      "remaining_items": 0
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "checkpoint"
+     },
+     "ok": {
+      "history": {
+       "id": "00000001-0000-4000-8000-000000000000",
+       "number": 1,
+       "resume": true,
+       "retention_days": 30,
+       "remaining_items": 0
+      },
+      "state_checkpoint": {
+       "revision": 1,
+       "last_update_id": "u1"
+      },
+      "state_snapshot": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "fallback_order",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 14,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001
+         },
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999002
+         },
+         {
+          "id": 3,
+          "title": "T3",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999003
+         },
+         {
+          "id": 4,
+          "title": "T4",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999004
+         },
+         {
+          "id": 5,
+          "title": "T5",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999005
+         },
+         {
+          "id": 6,
+          "title": "T6",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999006
+         },
+         {
+          "id": 7,
+          "title": "T7",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999007
+         },
+         {
+          "id": 8,
+          "title": "T8",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999008
+         },
+         {
+          "id": 9,
+          "title": "T9",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999009
+         },
+         {
+          "id": 10,
+          "title": "T10",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999010
+         },
+         {
+          "id": 11,
+          "title": "T11",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999011
+         },
+         {
+          "id": 12,
+          "title": "T12",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999012
+         },
+         {
+          "id": 13,
+          "title": "T13",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": true,
+          "created": 999991000
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "f2",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f2b",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f12",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 12
+         },
+         {
+          "id": "s",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": []
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000002",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000003",
+          "kind": "assistant_text",
+          "task_ids": [],
+          "created": 1000000003,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     }
+    },
+    {
+     "request": {
+      "op": "reject",
+      "code": "invalid_session",
+      "message": "Unsupported field in session.state_snapshot."
+     },
+     "ok": "pagedWithSequence"
+    },
+    {
+     "request": {
+      "op": "reject",
+      "code": "invalid_session",
+      "message": "Unsupported field in session.history."
+     },
+     "ok": "paged"
+    },
+    {
+     "request": {
+      "op": "reject",
+      "code": "invalid_session",
+      "message": "other"
+     },
+     "ok": null
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedWithSequence"
+     }
+    },
+    {
+     "request": {
+      "op": "reject",
+      "code": "invalid_session",
+      "message": "Unsupported field in session.history."
+     },
+     "ok": "paged"
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "paged"
+     }
+    },
+    {
+     "request": {
+      "op": "reject",
+      "code": "invalid_session",
+      "message": "other"
+     },
+     "ok": "complete"
+    },
+    {
+     "request": {
+      "op": "reject",
+      "code": "state_resync_required"
+     },
+     "ok": null
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "complete"
+     }
+    },
+    {
+     "request": {
+      "op": "reject",
+      "code": "invalid_session",
+      "message": "other"
+     },
+     "ok": null
+    },
+    {
+     "request": {
+      "op": "reject",
+      "code": "history_already_started"
+     },
+     "ok": "complete"
+    },
+    {
+     "request": {
+      "op": "reject",
+      "code": "history_already_started"
+     },
+     "ok": null
+    }
+   ]
+  },
+  {
+   "name": "paged_without_folders_has_no_complete_fallback",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "paged"
+     }
+    },
+    {
+     "request": {
+      "op": "reject",
+      "code": "invalid_session",
+      "message": "other"
+     },
+     "ok": null
+    }
+   ]
+  },
+  {
+   "name": "checkpoint_resync_falls_back_to_paged",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "complete"
+     }
+    },
+    {
+     "request": {
+      "op": "created",
+      "session": {
+       "id": "s",
+       "history": {
+        "id": "00000001-0000-4000-8000-000000000000",
+        "number": 1,
+        "resume": false,
+        "retention_days": 30,
+        "remaining_items": 0
+       },
+       "state_revision": 0
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000002-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "checkpoint"
+     }
+    },
+    {
+     "request": {
+      "op": "reject",
+      "code": "state_resync_required"
+     },
+     "ok": "paged"
+    }
+   ]
+  },
+  {
+   "name": "pending_operations_keep_tasks_inline",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "submit",
+      "id": "s1",
+      "text": "go"
+     }
+    },
+    {
+     "request": {
+      "op": "intend",
+      "id": "i1",
+      "action": "resume",
+      "taskIds": [
+       2
+      ]
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 14,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "queued",
+          "hidden": false,
+          "created": 999999001,
+          "submission_id": "s1"
+         },
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999002
+         },
+         {
+          "id": 3,
+          "title": "T3",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999003
+         },
+         {
+          "id": 4,
+          "title": "T4",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999004
+         },
+         {
+          "id": 5,
+          "title": "T5",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999005
+         },
+         {
+          "id": 6,
+          "title": "T6",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999006
+         },
+         {
+          "id": 7,
+          "title": "T7",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999007
+         },
+         {
+          "id": 8,
+          "title": "T8",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999008
+         },
+         {
+          "id": 9,
+          "title": "T9",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999009
+         },
+         {
+          "id": 10,
+          "title": "T10",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999010
+         },
+         {
+          "id": 11,
+          "title": "T11",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999011
+         },
+         {
+          "id": 12,
+          "title": "T12",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999012
+         },
+         {
+          "id": 13,
+          "title": "T13",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": true,
+          "created": 999991000
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "state_snapshot": {
+       "tasks": [
+        {
+         "id": 1
+        },
+        {
+         "id": 2
+        },
+        {
+         "id": 3
+        },
+        {
+         "id": 4
+        },
+        {
+         "id": 5
+        },
+        {
+         "id": 6
+        },
+        {
+         "id": 7
+        },
+        {
+         "id": 8
+        },
+        {
+         "id": 9
+        },
+        {
+         "id": 10
+        },
+        {
+         "id": 11
+        },
+        {
+         "id": 12
+        }
+       ],
+       "deferred_tasks": {
+        "ids": [
+         13
+        ],
+        "visible_count": 0
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "large_folders_split_pages",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 14,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001
+         },
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999002
+         },
+         {
+          "id": 3,
+          "title": "T3",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999003
+         },
+         {
+          "id": 4,
+          "title": "T4",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999004
+         },
+         {
+          "id": 5,
+          "title": "T5",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999005
+         },
+         {
+          "id": 6,
+          "title": "T6",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999006
+         },
+         {
+          "id": 7,
+          "title": "T7",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999007
+         },
+         {
+          "id": 8,
+          "title": "T8",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999008
+         },
+         {
+          "id": 9,
+          "title": "T9",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999009
+         },
+         {
+          "id": 10,
+          "title": "T10",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999010
+         },
+         {
+          "id": 11,
+          "title": "T11",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999011
+         },
+         {
+          "id": 12,
+          "title": "T12",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999012
+         },
+         {
+          "id": 13,
+          "title": "T13",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": true,
+          "created": 999991000
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "f2",
+          "ciphertext": {
+           "$repeat": [
+            "x",
+            200000
+           ]
+          },
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f1",
+          "ciphertext": {
+           "$repeat": [
+            "x",
+            100000
+           ]
+          },
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 1
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedWithSequence"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 0
+      },
+      "transferId": "t1"
+     },
+     "page": [
+      {
+       "id": "f2"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 1
+      },
+      "transferId": "t1"
+     },
+     "page": [
+      {
+       "id": "f1"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 2
+      },
+      "transferId": "t1"
+     },
+     "error": "unknownPage"
+    }
+   ]
+  },
+  {
+   "name": "large_folders_stream_in_slices",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 14,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001
+         },
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999002
+         },
+         {
+          "id": 3,
+          "title": "T3",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999003
+         },
+         {
+          "id": 4,
+          "title": "T4",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999004
+         },
+         {
+          "id": 5,
+          "title": "T5",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999005
+         },
+         {
+          "id": 6,
+          "title": "T6",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999006
+         },
+         {
+          "id": 7,
+          "title": "T7",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999007
+         },
+         {
+          "id": 8,
+          "title": "T8",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999008
+         },
+         {
+          "id": 9,
+          "title": "T9",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999009
+         },
+         {
+          "id": 10,
+          "title": "T10",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999010
+         },
+         {
+          "id": 11,
+          "title": "T11",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999011
+         },
+         {
+          "id": 12,
+          "title": "T12",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999012
+         },
+         {
+          "id": 13,
+          "title": "T13",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": true,
+          "created": 999991000
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "f2",
+          "ciphertext": {
+           "$repeat": [
+            "x",
+            200000
+           ]
+          },
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f1",
+          "ciphertext": {
+           "$repeat": [
+            "x",
+            100000
+           ]
+          },
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 1
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedWithSequence"
+     }
+    },
+    {
+     "request": {
+      "op": "stream"
+     },
+     "ok": false,
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 0,
+       "stream": "gzip-binary-v1"
+      },
+      "transferId": "t1"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "stream"
+     },
+     "ok": true,
+     "replies": [
+      {
+       "type": "memory.history.stream"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "stream"
+     },
+     "ok": false,
+     "replies": [
+      {
+       "type": "memory.history.stream"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "stream"
+     },
+     "ok": false,
+     "replies": []
+    }
+   ]
+  },
+  {
+   "name": "item_pages_split_and_oversize_stands_alone",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000002",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": {
+           "$repeat": [
+            "x",
+            300000
+           ]
+          }
+         },
+         {
+          "id": "session1/window0/item000003",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000003,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000004",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000004,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "paged"
+     },
+     "ok": {
+      "history": {
+       "remaining_items": 4
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 0
+      },
+      "transferId": "t1"
+     },
+     "page": [
+      {
+       "id": "session1/window0/item000004"
+      },
+      {
+       "id": "session1/window0/item000003"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 1
+      },
+      "transferId": "t1"
+     },
+     "page": [
+      {
+       "id": "session1/window0/item000002"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 2
+      },
+      "transferId": "t1"
+     },
+     "page": [
+      {
+       "id": "session1/window0/item000001"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "archive_is_frozen_at_offer",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 14,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001
+         },
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999002
+         },
+         {
+          "id": 3,
+          "title": "T3",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999003
+         },
+         {
+          "id": 4,
+          "title": "T4",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999004
+         },
+         {
+          "id": 5,
+          "title": "T5",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999005
+         },
+         {
+          "id": 6,
+          "title": "T6",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999006
+         },
+         {
+          "id": 7,
+          "title": "T7",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999007
+         },
+         {
+          "id": 8,
+          "title": "T8",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999008
+         },
+         {
+          "id": 9,
+          "title": "T9",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999009
+         },
+         {
+          "id": 10,
+          "title": "T10",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999010
+         },
+         {
+          "id": 11,
+          "title": "T11",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999011
+         },
+         {
+          "id": 12,
+          "title": "T12",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999012
+         },
+         {
+          "id": 13,
+          "title": "T13",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": true,
+          "created": 999991000
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "f2",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f2b",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f12",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 12
+         },
+         {
+          "id": "s",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": []
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000002",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000003",
+          "kind": "assistant_text",
+          "task_ids": [],
+          "created": 1000000003,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "paged"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u2",
+        "base_revision": 1,
+        "next_task_id": 14,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": [
+         "session1/window0/item000001"
+        ]
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 0
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 1
+      },
+      "transferId": "t1"
+     },
+     "page": [
+      {
+       "id": "session1/window0/item000003"
+      },
+      {
+       "id": "session1/window0/item000002"
+      },
+      {
+       "id": "session1/window0/item000001"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "snapshot_limit",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "a",
+          "ciphertext": {
+           "$repeat": [
+            "x",
+            3700000
+           ]
+          },
+          "revision": 1,
+          "referenced_task_ids": []
+         },
+         {
+          "id": "b",
+          "ciphertext": {
+           "$repeat": [
+            "x",
+            3700000
+           ]
+          },
+          "revision": 1,
+          "referenced_task_ids": []
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     },
+     "error": "snapshotTooLarge",
+     "state": {
+      "files": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "sequence_covers_task_origins",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 2,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001,
+          "origin_item_id": "session1/window0/item000042"
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000007",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000007,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session2/window0/item000090",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000090,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "history": {
+       "resume": false,
+       "last_item_sequence": null
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "created",
+      "session": {
+       "id": "s",
+       "history": {
+        "id": "00000001-0000-4000-8000-000000000000",
+        "number": 1,
+        "resume": false,
+        "retention_days": 30,
+        "remaining_items": 2
+       },
+       "state_revision": 1
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000002-0000-4000-8000-000000000000"
+     },
+     "ok": {
+      "resume": true
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "history": {
+       "resume": true,
+       "last_item_sequence": 42
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "created",
+      "session": {
+       "id": "s",
+       "history": {
+        "id": "00000001-0000-4000-8000-000000000000",
+        "number": 1,
+        "resume": true,
+        "retention_days": 30,
+        "remaining_items": 2
+       },
+       "state_revision": 1
+      }
+     },
+     "error": "sessionMismatch"
+    },
+    {
+     "request": {
+      "op": "created",
+      "session": {
+       "id": "s",
+       "history": {
+        "id": "00000001-0000-4000-8000-000000000000",
+        "number": 1,
+        "resume": true,
+        "retention_days": 30,
+        "remaining_items": 2,
+        "last_item_sequence": 42
+       },
+       "state_revision": 1
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

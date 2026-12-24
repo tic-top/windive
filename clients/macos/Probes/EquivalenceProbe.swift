@@ -42,6 +42,8 @@ enum EquivalenceProbe {
         let frame = ScreenGeometry(width: size[0], height: size[1],
                                    displayBounds: CGRect(x: origin[0], y: origin[1], width: points[0], height: points[1]))
         var events: [[String: Any]] = []
+        var textStep = false
+        var typing = false
         func at(_ location: CGPoint) -> Any {
             Desktop.pixel(at: location, in: frame).map { [$0.0, $0.1] } ?? NSNull()
         }
@@ -74,12 +76,14 @@ enum EquivalenceProbe {
                 event.keyboardGetUnicodeString(maxStringLength: units.count, actualStringLength: &length,
                                                unicodeString: &units)
                 let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
-                if code == 0, length == 0, event.type == .keyUp, events.last?["text"] != nil { return }
-                // Text arrives as key code 0 with a Unicode string (`Desktop.typeText`). Code 0 is
-                // also the A key, whose own string is "a"/"A"; fixtures never type a lone "a".
+                if code == 0, event.type == .keyUp, typing {
+                    typing = false
+                    return
+                }
                 let unicode = String(utf16CodeUnits: units, count: length)
-                if code == 0, length > 0, unicode != "a", unicode != "A" {
-                    if event.type == .keyDown { events.append(["text": unicode]) }
+                if code == 0, textStep {
+                    typing = true
+                    events.append(["text": (events.popLast()?["text"] as? String ?? "") + unicode])
                     return
                 }
                 let name = keyNames[code] ?? "code\(code)"
@@ -95,6 +99,7 @@ enum EquivalenceProbe {
         var trace: [[String: Any]] = []
         for (index, step) in steps.enumerated() {
             events.removeAll()
+            textStep = (step["command"] as? [String: Any])?["type"] as? String == "computer.text"
             guard let fields = step["command"] as? [String: Any] else { throw OpenSkydiveError.message("步骤 \(index) 缺少 command") }
             var entry: [String: Any] = ["i": index]
             if let command = RealtimeCommand(["op": "ready", "command_id": "s\(index)", "command": fields]) {

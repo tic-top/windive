@@ -33,9 +33,16 @@ sealed partial class Realtime
     internal static readonly string[] ComposerStates =
     [
         "composer-idle", "composer-hover", "composer-typing", "composer-working", "composer-hover-working",
-        "composer-compact", "composer-paused", "composer-starting", "composer-voice", "composer-voice-working",
-        "composer-voice-stopped", "composer-notice", "composer-coach", "composer-takeover", "composer-takeover-compact"
+        "composer-compact", "composer-starting", "composer-voice", "composer-voice-working",
+        "composer-voice-muted", "composer-notice", "composer-coach", "composer-takeover", "composer-takeover-compact"
     ];
+
+    static void Settle(Realtime window)
+    {
+        window.UpdateComposer();
+        window.viewState.Bar.Send(ComposerBar.Event.Synchronize, MotionClock.Now + 1);
+        window.UpdateComposer();
+    }
 
     static void RunSnapshots(string directory)
     {
@@ -54,9 +61,12 @@ sealed partial class Realtime
 
         foreach (var (name, step, denied) in new[] { ("setup-welcome", "welcome", false), ("setup-shortcut", "shortcut", false),
                      ("setup-microphone", "microphone", false), ("setup-microphone-denied", "microphone", true),
+                     ("setup-practice-calendar", "scheduleMeeting", false), ("setup-practice-podcast", "podcastTrim", false),
+                     ("setup-practice-expense", "expenseForm", false), ("setup-practice-duplicates", "removeDuplicates", false),
                      ("setup-ready", "ready", false) })
         {
-            using var state = new SetupState(null, step);
+            using var state = new SetupState(null, step, practice: System.Text.Json.Nodes.JsonNode.Parse(
+                """{"screens":["schedule_meeting","podcast_trim","expense_form","remove_duplicates"]}"""));
             if (state.View.Step != step) throw new InvalidDataException($"Setup did not open on {step}");
             if (denied) state.Microphone(false);
             using var window = new SkydiveSetup(state);
@@ -84,7 +94,7 @@ sealed partial class Realtime
             void Shot(string name, Action change, string title = "OpenSkydive", bool hover = false)
             {
                 change();
-                composer.UpdateComposer();
+                Settle(composer);
                 composer.HoverComposer(hover);
                 if (composer.Text != title) throw new InvalidDataException($"{name} shows \"{composer.Text}\", not \"{title}\"");
                 if (composer.hovering != hover) throw new InvalidDataException($"{name}: the hover × is {(hover ? "missing" : "showing")}");
@@ -100,6 +110,7 @@ sealed partial class Realtime
             {
                 composer.prompt.Text = "";
                 session.SetupProbeTask(connected: true);
+                composer.viewState.Bar.Submitted(composer.viewState.Bar.NextAnimation);
                 composer.displays.Enabled = false;
                 composer.UpdateSharingStatus();
             }, "OpenSkydive · Working");
@@ -115,48 +126,42 @@ sealed partial class Realtime
             // The compact form (orb and pill), on its own. It shows only while the composer is collapsed.
             var compact = Collapse();
             CompactShot("composer-takeover-compact");
-            if (compact.Resume.Visible || !compact.Stop.Visible) throw new InvalidDataException("Takeover paused the session");
+            if (!compact.Stop.Visible) throw new InvalidDataException("Takeover ended the session");
             composer.UpdateSharingStatus();
             CompactShot("composer-compact");
-            if (!compact.Stop.Visible || compact.Resume.Visible) throw new InvalidDataException("Missing stop");
+            if (!compact.Stop.Visible) throw new InvalidDataException("Missing stop");
             var desktopBounds = session.Bounds;
             var target = compact.Bounds.Location + new Size(compact.Width / 2, compact.Height / 2) - (Size)desktopBounds.Location;
             ((ISessionHost)composer).ProtectControls("move", target, false);
-            if (compact.Visible) throw new InvalidDataException("Floating panel obstructs pointer");
+            if (!compact.Visible || !composer.passthrough.Active || OwnWindow(compact.Handle))
+                throw new InvalidDataException("Floating panel obstructs pointer");
+            composer.passthrough.End(false, long.MaxValue);
+            if (composer.passthrough.Active || !OwnWindow(compact.Handle)) throw new InvalidDataException("Floating panel stayed click-through");
             Expand();
 
-            // Voice: starting, listening, working on a spoken task, stopped (macOS `suppressCommands`).
             Shot("composer-starting", () =>
             {
                 session.EndProbeSession();
                 session.SetupProbeConnecting(voiceSession: true);
                 session.SetupProbeVoice();
                 composer.UpdateSharingStatus();
-            }, "OpenSkydive · Starting");
+            }, "OpenSkydive");
             Shot("composer-voice", () =>
             {
                 session.SetupProbeListening();
                 composer.UpdateSharingStatus();
-            }, "OpenSkydive · Listening");
+            }, "OpenSkydive");
             Shot("composer-voice-working", () =>
             {
                 session.SetupProbeVoiceWorking();
                 composer.UpdateSharingStatus();
             }, "OpenSkydive · Working");
-            Shot("composer-voice-stopped", () =>
+            Shot("composer-voice-muted", () =>
             {
-                // Stop opens the composer (`host.Expand`), which would activate and focus it; hidden, it stays put.
-                composer.Hide();
-                session.StopPressed();
-                if (!session.VoicePaused || !session.Live) throw new InvalidDataException("Voice Stop did not pause");
-                Expand();
+                session.ToggleMute();
+                if (!session.Muted || !session.Live) throw new InvalidDataException("Mute did not keep the voice session");
                 composer.UpdateSharingStatus();
-            }, "OpenSkydive · Paused");
-            // macOS `composer-paused`: the compact form of a stopped voice session.
-            Collapse();
-            CompactShot("composer-paused");
-            if (!compact.Resume.Visible) throw new InvalidDataException("Missing resume");
-            Expand();
+            }, "OpenSkydive · Working");
 
             Shot("composer-notice", () =>
             {
@@ -178,7 +183,7 @@ sealed partial class Realtime
                     throw new InvalidDataException($"{name} missing");
 
             Settings.Set("rememberPrompts", true);
-            SessionController.SetupProbePrompts("Open the calendar and add lunch on Friday", "Summarize the open document");
+            SessionController.SetupProbePrompts("Summarize the open document", "Open the calendar and add lunch on Friday");
             if (!composer.BuildMenu()) throw new InvalidDataException("Empty composer menu");
             composer.menu.PerformLayout();
             using (var image = Draw(composer.menu, composer.menu.Size))
@@ -197,7 +202,7 @@ sealed partial class Realtime
             }
             void CompactShot(string name)
             {
-                composer.UpdateComposer();
+                Settle(composer);
                 using var image = Composite(compact, CompactCanvas);
                 Save(name, image);
             }

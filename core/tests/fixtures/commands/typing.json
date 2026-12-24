@@ -1,0 +1,2995 @@
+{
+ "name": "typing",
+ "source": "Synthetic desktop client fixtures",
+ "steps": [
+  {
+   "on": "a",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text",
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Every"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": " eve"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "empty": false,
+     "previewCount": 0
+    }
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "t",
+     "type": "computer.text",
+     "fields": {
+      "text": "Every ev"
+     },
+     "partial": true,
+     "captureNTP": 100
+    }
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "ning"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": " M"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "ara 👩"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "t",
+     "type": "computer.text",
+     "fields": {
+      "text": "ening Mara "
+     },
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "‍👧"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "  "
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "t",
+     "type": "computer.text",
+     "fields": {
+      "text": "👩‍👧 "
+     },
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "Every evening Mara 👩‍👧  "
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "ready",
+      "command_id": "enter",
+      "command": {
+       "type": "computer.press",
+       "key": "enter"
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "begin",
+      "command_id": "u",
+      "command_type": "computer.text",
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "delta",
+      "command_id": "u",
+      "field": "text",
+      "append": "ok"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "t",
+     "type": "computer.text",
+     "fields": {
+      "text": " "
+     }
+    }
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "enter"
+    }
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "u",
+     "type": "computer.text",
+     "fields": {
+      "text": "o"
+     },
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "u",
+      "command": {
+       "type": "computer.text",
+       "text": "ok"
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "again"
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "u",
+     "type": "computer.text",
+     "fields": {
+      "text": "k"
+     }
+    }
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "a",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "whole",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "done"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "whole",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "t",
+     "type": "computer.text",
+     "fields": {
+      "text": "done"
+     }
+    }
+   }
+  },
+  {
+   "on": "takeover",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Every evening"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "takeover",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "t",
+     "type": "computer.text",
+     "fields": {
+      "text": "Every evenin"
+     },
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "takeover",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": " Mara"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "takeover",
+   "request": {
+    "op": "drain"
+   },
+   "expect": {
+    "ok": []
+   }
+  },
+  {
+   "on": "takeover",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "takeover",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": " climbed"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "takeover",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "takeover",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "Every evening Mara climbed"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "t",
+       "type": "computer.text"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "takeover",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "cancelled",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Every evening"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "cancelled",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "t",
+     "type": "computer.text",
+     "fields": {
+      "text": "Every evenin"
+     },
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "cancelled",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": " Mara"
+     },
+     {
+      "op": "cancelled",
+      "command_id": "t"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": true,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "cancelled",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "cancelled",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "cancelled",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "next",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "ready",
+      "command_id": "next",
+      "command": {
+       "type": "computer.text",
+       "text": "after"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "cancelled",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "next",
+     "type": "computer.text",
+     "fields": {
+      "text": "after"
+     }
+    }
+   }
+  },
+  {
+   "on": "order",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Every"
+     },
+     {
+      "op": "ready",
+      "command_id": "c",
+      "command": {
+       "type": "computer.click",
+       "button": "left"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "error": "incompleteCommand"
+   }
+  },
+  {
+   "on": "order",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "mismatch",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Every evening"
+     },
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "Each evening"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "t",
+       "skipStatus": "failed",
+       "skipCode": "invalid_command"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "mismatch",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "t",
+     "fields": {
+      "text": "Every evenin"
+     },
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "mismatch",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "mismatch",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "after",
+      "command": {
+       "type": "computer.click"
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "mismatch",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "after"
+    }
+   }
+  },
+  {
+   "on": "held-mismatch",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text",
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "cat"
+     },
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "car"
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "t",
+       "skipStatus": "failed",
+       "skipCode": "invalid_command"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "held-mismatch",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "fields": {
+      "text": "ca"
+     },
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "other-capture",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text",
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "cat"
+     },
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "cat"
+      },
+      "input_video_capture_ntp_ms": 101
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "t",
+       "skipStatus": "failed",
+       "skipCode": "invalid_command"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "other-kind",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text",
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "cat"
+     },
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.click"
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "t",
+       "skipStatus": "failed",
+       "skipCode": "invalid_command"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "spaces",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text",
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "a  "
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "spaces",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "fields": {
+      "text": "a "
+     },
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "spaces",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "spaces",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "a  "
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "spaces",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "fields": {
+      "text": " "
+     }
+    }
+   }
+  },
+  {
+   "on": "empty",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text",
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "late"
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "empty",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "fields": {
+      "text": "late"
+     }
+    }
+   }
+  },
+  {
+   "on": "limit",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text",
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "limit",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "t",
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "over-limit",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text",
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "x"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "error": "incompleteCommand"
+   }
+  },
+  {
+   "on": "taken",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text",
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "abc"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "taken",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "taken",
+   "request": {
+    "op": "drain",
+    "code": "user_input"
+   },
+   "expect": {
+    "ok": []
+   }
+  },
+  {
+   "on": "taken",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "taken",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "abcd"
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "t",
+       "skipStatus": "interrupted",
+       "skipCode": "user_input"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "taken-last",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text",
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "abc"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "taken-last",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "taken-last",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "abcd"
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "ready",
+      "command_id": "next",
+      "command": {
+       "type": "computer.click"
+      },
+      "input_video_capture_ntp_ms": 100
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "taken-last",
+   "request": {
+    "op": "drain",
+    "code": "user_input"
+   },
+   "expect": {
+    "ok": [
+     {
+      "id": "t",
+      "skipStatus": "interrupted",
+      "skipCode": "user_input"
+     },
+     {
+      "id": "next"
+     }
+    ]
+   }
+  },
+  {
+   "on": "stop",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Every"
+     },
+     {
+      "op": "ready",
+      "command_id": "s",
+      "command": {
+       "type": "computer.stop"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "stop",
+   "request": {
+    "op": "state"
+   },
+   "expect": {
+    "state": {
+     "hasStop": true
+    }
+   }
+  },
+  {
+   "on": "blocked",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Every"
+     }
+    ],
+    "gate": {
+     "input": false,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "state": {
+     "empty": true,
+     "previewCount": 0
+    }
+   }
+  },
+  {
+   "on": "blocked",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "Every evening"
+      }
+     }
+    ],
+    "gate": {
+     "input": false,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "t"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "stale",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text",
+      "input_video_capture_ntp_ms": 5
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Every"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": [
+      "t"
+     ]
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "bad",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": 3
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "error": "incompleteCommand"
+   }
+  },
+  {
+   "request": {
+    "op": "captures",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text",
+      "input_video_capture_ntp_ms": 5
+     },
+     {
+      "op": "begin",
+      "command_id": "l",
+      "command_type": "computer.text",
+      "preview": {
+       "at": [
+        1,
+        2
+       ]
+      }
+     }
+    ]
+   },
+   "expect": {
+    "ok": [
+     {
+      "id": "t",
+      "type": "computer.text",
+      "captureNTP": 5,
+      "needsFrame": true
+     }
+    ]
+   }
+  },
+  {
+   "on": "late-cancel",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "hello"
+     },
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "hello"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "late-cancel",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "t"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "late-cancel",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "same-batch",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "hello"
+     },
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "hello"
+      }
+     },
+     {
+      "op": "cancelled",
+      "command_id": "t"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "same-batch",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "running-cancel",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "hello"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "running-cancel",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "fields": {
+      "text": "hell"
+     }
+    }
+   }
+  },
+  {
+   "on": "running-cancel",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": " world"
+     },
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "hello world"
+      }
+     },
+     {
+      "op": "cancelled",
+      "command_id": "t"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": true
+    }
+   }
+  },
+  {
+   "on": "running-cancel",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "running-cancel",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "broken",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Hello "
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "broken",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "broken",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "world"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "broken",
+   "request": {
+    "op": "interruptTyping",
+    "id": "t",
+    "code": "stale_context",
+    "status": "skipped"
+   },
+   "expect": {
+    "ok": []
+   }
+  },
+  {
+   "on": "broken",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "broken",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": " again"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "broken",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "broken",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "Hello world again"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "t",
+       "skipCode": "stale_context"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "broken-late",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Hello "
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "broken-late",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "broken-late",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "world"
+     },
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "Hello world"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "broken-late",
+   "request": {
+    "op": "interruptTyping",
+    "id": "t",
+    "code": "unsupported",
+    "status": "skipped"
+   },
+   "expect": {
+    "ok": [
+     {
+      "id": "t",
+      "fields": {
+       "text": " world"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "on": "broken-late",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "broken-late",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "repeat",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "old",
+      "command": {
+       "type": "computer.text",
+       "text": "done"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "repeat",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "old"
+    }
+   }
+  },
+  {
+   "on": "repeat",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "repeat",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "ab"
+     },
+     {
+      "op": "ready",
+      "command_id": "old",
+      "command": {
+       "type": "computer.text",
+       "text": "done"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "repeat",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "t",
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "review",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "ab"
+     },
+     {
+      "op": "ready",
+      "command_id": "c",
+      "command": {
+       "type": "computer.confirm"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "error": "reviewStopped"
+   }
+  },
+  {
+   "on": "full",
+   "request": {
+    "op": "apply",
+    "updates": {
+     "$repeat": [
+      {
+       "op": "ready",
+       "command_id": "w{i}",
+       "command": {
+        "type": "computer.text",
+        "text": "x"
+       }
+      },
+      255
+     ]
+    },
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "full",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "hello"
+     },
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "hello"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "overlap",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "one"
+     },
+     {
+      "op": "begin",
+      "command_id": "u",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "u",
+      "field": "text",
+      "append": "two"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "state": {
+     "previewCount": 1,
+     "previewLabel": "Preparing text"
+    }
+   }
+  },
+  {
+   "on": "overlap",
+   "request": {
+    "op": "marks",
+    "frame": {
+     "width": 640,
+     "height": 480,
+     "bounds": [
+      0,
+      0,
+      640,
+      480
+     ]
+    }
+   },
+   "expect": {
+    "ok": [
+     {
+      "points": [
+       [
+        16,
+        444
+       ]
+      ],
+      "text": "two"
+     }
+    ]
+   }
+  },
+  {
+   "on": "overlap",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "one"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "u",
+      "command": {
+       "type": "computer.text",
+       "text": "two"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    },
+    "state": {
+     "previewCount": 0
+    }
+   }
+  },
+  {
+   "on": "overlap",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "t",
+     "fields": {
+      "text": "one"
+     }
+    }
+   }
+  },
+  {
+   "on": "overlap",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "overlap",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "u",
+     "fields": {
+      "text": "two"
+     }
+    }
+   }
+  },
+  {
+   "on": "switched",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Hello world"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "switched",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "switched",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "switched",
+   "request": {
+    "op": "drain",
+    "code": "stale_context"
+   },
+   "expect": {
+    "ok": []
+   }
+  },
+  {
+   "on": "switched",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "Hello world!"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "t",
+       "skipCode": "stale_context"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "split",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "abc"
+     },
+     {
+      "op": "ready",
+      "command_id": "c",
+      "command": {
+       "type": "computer.confirm.cancel"
+      }
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "def"
+     },
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "abcdef"
+      }
+     },
+     {
+      "op": "cancelled",
+      "command_id": "t"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 3000000000000
+   }
+  },
+  {
+   "on": "split",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "c"
+    }
+   }
+  },
+  {
+   "on": "split",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "split",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "click ahead fails",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "c",
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Hello world"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 100
+   }
+  },
+  {
+   "on": "click ahead fails",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "c"
+    }
+   }
+  },
+  {
+   "on": "click ahead fails",
+   "request": {
+    "op": "fail",
+    "command": {
+     "id": "c",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": null,
+     "invalidCapture": false
+    },
+    "reason": "execution",
+    "reviewed": false,
+    "nowNtp": 200
+   },
+   "expect": {
+    "ok": {
+     "status": "failed",
+     "code": "execution_failed",
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "click ahead fails",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "click ahead fails",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "Hello world!"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 100
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "t",
+       "skipStatus": "skipped",
+       "skipCode": "stale_context"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "piece fails with its tail queued",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Hello world"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 100
+   }
+  },
+  {
+   "on": "piece fails with its tail queued",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "t",
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "piece fails with its tail queued",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "Hello world!"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 100
+   }
+  },
+  {
+   "on": "piece fails with its tail queued",
+   "request": {
+    "op": "fail",
+    "command": {
+     "id": "t",
+     "type": "computer.text",
+     "fields": {
+      "type": "computer.text",
+      "text": "Hello worl"
+     },
+     "captureNTP": null,
+     "invalidCapture": false,
+     "partial": true
+    },
+    "reason": "execution",
+    "reviewed": false,
+    "nowNtp": 200
+   },
+   "expect": {
+    "ok": {
+     "status": "failed",
+     "code": "execution_failed",
+     "skipped": [
+      {
+       "command": {
+        "id": "t"
+       },
+       "status": "failed",
+       "code": "execution_failed"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "piece fails with its tail queued",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "piece fails with its tail queued",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "piece fails before ready",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Hello world"
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 100
+   }
+  },
+  {
+   "on": "piece fails before ready",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "t",
+     "partial": true
+    }
+   }
+  },
+  {
+   "on": "piece fails before ready",
+   "request": {
+    "op": "fail",
+    "command": {
+     "id": "t",
+     "type": "computer.text",
+     "fields": {
+      "type": "computer.text",
+      "text": "Hello worl"
+     },
+     "captureNTP": null,
+     "invalidCapture": false,
+     "partial": true
+    },
+    "reason": "execution",
+    "reviewed": false,
+    "nowNtp": 200
+   },
+   "expect": {
+    "ok": {
+     "status": "failed",
+     "code": "execution_failed",
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "piece fails before ready",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "piece fails before ready",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "Hello world!"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 100
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "t",
+       "skipStatus": "failed",
+       "skipCode": "execution_failed"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "piece fails before ready",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  },
+  {
+   "on": "click withdrawn while typing",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "begin",
+      "command_id": "t",
+      "command_type": "computer.text"
+     },
+     {
+      "op": "delta",
+      "command_id": "t",
+      "field": "text",
+      "append": "Hello world"
+     },
+     {
+      "op": "ready",
+      "command_id": "c",
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "cancelled",
+      "command_id": "c"
+     },
+     {
+      "op": "ready",
+      "command_id": "t",
+      "command": {
+       "type": "computer.text",
+       "text": "Hello world!"
+      }
+     }
+    ],
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    },
+    "nowNtp": 100
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "click withdrawn while typing",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "t"
+    }
+   }
+  },
+  {
+   "on": "click withdrawn while typing",
+   "request": {
+    "op": "endActive"
+   }
+  },
+  {
+   "on": "click withdrawn while typing",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": null
+   }
+  }
+ ]
+}

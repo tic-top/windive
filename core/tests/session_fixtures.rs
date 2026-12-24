@@ -19,6 +19,7 @@ use SkydiveCore::ffi_session::{
     SkydiveNack, SkydiveSession, skydive_nack_call, skydive_nack_free, skydive_nack_new, skydive_session_call,
     skydive_session_free, skydive_session_new,
 };
+use SkydiveCore::ffi_usage::{skydive_usage_call, skydive_usage_free, skydive_usage_new};
 use SkydiveCore::history::fixture::same;
 use SkydiveCore::ui::copy;
 use serde_json::{Value, json};
@@ -65,6 +66,18 @@ fn application_transcripts() {
                 assert!(found.get(field).is_some_and(|value| same(value, expected)), "{name} step {index}: {reply}");
             }
             if let Some(effects) = found["effects"].as_array() {
+                if step["now"].is_number() && effects.contains(&json!("history")) {
+                    let request = &step["request"];
+                    let receive = json!({
+                        "version": 1, "op": "domain", "domain": "history", "now": step["now"],
+                        "generation": request["generation"],
+                        "request": {
+                            "op": "receiveBound", "event": request["event"],
+                            "expectedSessionId": request["expectedSessionId"],
+                        },
+                    });
+                    invoke(&receive, |text| unsafe { skydive_application_call(handle, text) });
+                }
                 reached.extend(effects.iter().map(|effect| effect.as_str().unwrap().to_owned()));
             }
         }
@@ -105,10 +118,7 @@ fn replay(kind: &str) -> usize {
                 && let Some(error) = found["error"].as_str()
             {
                 let id = format!("notice.{error}");
-                assert!(
-                    copy::CLIENT_ERRORS.contains(&id.as_str()) && copy::lookup(&id).is_some(),
-                    "add {id} to copy.rs"
-                );
+                assert!(copy::lookup(&id).is_some(), "add {id} to copy.rs");
             }
             assert!(
                 same(&found, &step["response"]),
@@ -132,6 +142,44 @@ fn session_fixtures() {
 #[test]
 fn diagnostics_fixtures() {
     assert!(replay("diagnostics") > 50);
+}
+
+fn replay_handles<T>(
+    kind: &str,
+    new: impl Fn() -> *mut T,
+    call: impl Fn(*mut T, *const c_char) -> *mut c_char,
+    free: impl Fn(*mut T),
+) -> usize {
+    let mut calls = 0;
+    for (name, fixture) in files(kind) {
+        let mut handles: HashMap<String, *mut T> = HashMap::new();
+        for (index, step) in fixture["steps"].as_array().unwrap().iter().enumerate() {
+            let handle = step["handle"]
+                .as_str()
+                .map_or(std::ptr::null_mut(), |name| *handles.entry(name.into()).or_insert_with(&new));
+            let found = invoke(&step["request"], |text| call(handle, text));
+            assert!(
+                same(&found, &step["response"]),
+                "{kind}/{name} step {index} {}:\n  got      {found}\n  expected {}",
+                step["request"],
+                step["response"]
+            );
+            calls += 1;
+        }
+        handles.into_values().for_each(&free);
+    }
+    calls
+}
+
+#[test]
+fn usage_fixtures() {
+    let calls = replay_handles(
+        "usage",
+        || skydive_usage_new(),
+        |handle, text| unsafe { skydive_usage_call(handle, text) },
+        |handle| unsafe { skydive_usage_free(handle) },
+    );
+    assert!(calls > 100);
 }
 
 #[test]

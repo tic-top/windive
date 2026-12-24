@@ -3,8 +3,13 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use serde_json::{Value, json};
 
 use crate::commands::command::valid_id;
+use crate::reservation;
+use crate::ui::{copy, issues};
 
 const OFFICIAL: &str = "https://chatgpt.com/realtime/sd";
+const ANSWER_BYTES: usize = 1024 * 1024;
+const EVENT_BYTES: u64 = 65_536;
+const GATEWAY_FAILED: &str = "gateway_error";
 
 #[derive(Clone, Copy)]
 pub(super) enum Event<'a> {
@@ -41,21 +46,129 @@ pub(super) fn classify<'a>(event: &'a Value, expected: &Value) -> Result<Event<'
     })
 }
 
+pub(super) fn event_fault(request: &Value) -> super::Reply {
+    let bytes = request["bytes"].as_u64().ok_or("badRequest")?;
+    let [json, typed] = [&request["json"], &request["typed"]].map(Value::as_bool);
+    let (json, typed) = (json.ok_or("badRequest")?, typed.ok_or("badRequest")?);
+    let notice = match (json, typed) {
+        _ if bytes > EVENT_BYTES => "notice.eventTooLarge",
+        (false, _) => "notice.eventNotJson",
+        (true, false) => "notice.eventNotUnderstood",
+        (true, true) => return Ok(json!({"notice": null})),
+    };
+    Ok(json!({"notice": copy::text(notice, &[])}))
+}
+
 pub(super) fn handshake(request: &Value) -> super::Reply {
     let event = &request["event"];
     Ok(match classify(event, &request["expectedSessionId"])? {
         Event::Created(id) => json!({"kind": "created", "sessionId": id}),
         Event::Mismatch => json!({"kind": "mismatch"}),
         Event::Closed => json!({"kind": "closed"}),
-        Event::Failure => json!({
-            "kind": "failure", "code": event["error"]["code"].as_str(), "message": event["error"]["message"].as_str()
-        }),
+        Event::Failure => {
+            json!({"kind": "failure", "failure": server_failure(&event["error"], Verdict::Startup, false)})
+        }
         _ => json!({"kind": "other"}),
     })
 }
 
-pub(super) fn server_failure(event: &Value, listening: bool) -> Value {
-    let error = &event["error"];
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Verdict {
+    Startup,
+    Plain,
+    Continue,
+    Refused,
+}
+
+pub(super) fn running_error(error: &Value, official: bool, pending: bool, stored: bool) -> Verdict {
+    let optional = |key: &str| error[key].is_null() || error[key].is_string();
+    let decodes = error["code"].is_string()
+        && error["message"].is_string()
+        && optional("type")
+        && optional("client_event_id");
+    match error["code"].as_str() {
+        Some("input_too_large") if (pending || stored) && decodes => Verdict::Refused,
+        Some("input_too_large") => Verdict::Plain,
+        Some("rate_limit_exceeded") if official => Verdict::Startup,
+        _ if super::reconnect::model_stuck(error) => Verdict::Startup,
+        Some(
+            "forbidden"
+            | "state_resync_required"
+            | "history_unavailable"
+            | "history_store_unavailable"
+            | "history_writer_fenced"
+            | "history_checkpoint_failed",
+        ) => Verdict::Startup,
+        Some("task_state_conflict" | GATEWAY_FAILED) => Verdict::Plain,
+        _ if decodes && super::reconnect::service_busy(error) => Verdict::Continue,
+        _ if pending || !decodes => Verdict::Plain,
+        _ => Verdict::Continue,
+    }
+}
+
+pub(crate) fn server_issue(code: &str, kind: Option<&str>) -> Option<&'static str> {
+    Some(match code {
+        GATEWAY_FAILED if kind == Some("model_stuck") => return None,
+        "forbidden" => "accessDenied",
+        "model_not_found" => "modelUnavailable",
+        "state_resync_required"
+        | "history_unavailable"
+        | "history_already_started"
+        | "history_writer_fenced"
+        | "history_checkpoint_failed"
+        | "history_store_unavailable" => "historyUnavailable",
+        _ => "serviceUnavailable",
+    })
+}
+
+pub(super) fn startup() -> Value {
+    json!({
+        "preparedSeconds": 8, "candidateSeconds": 8, "exchangeSeconds": 20, "channelSeconds": 8, "createdSeconds": 20,
+        "answerBytes": ANSWER_BYTES, "reservation": reservation::ENABLED,
+        "reservedChannelSeconds": reservation::CHANNEL_SECONDS,
+        "approvalId": crate::ui::denial::APPROVAL_ID,
+    })
+}
+
+pub(super) fn answer(request: &Value) -> super::Reply {
+    if request.get("status") == Some(&Value::Null) {
+        return Ok(rejected("notice.connectionFailed", "timeout".into(), false));
+    }
+    let status = request["status"].as_u64().ok_or("badRequest")?;
+    let official = request["official"].as_bool().ok_or("badRequest")?;
+    let body: Value = request["body"]
+        .as_str()
+        .filter(|body| body.len() <= ANSWER_BYTES)
+        .and_then(|body| serde_json::from_str(body).ok())
+        .unwrap_or_default();
+    if if official { status == 201 } else { (200..300).contains(&status) } {
+        let id = body["session"]["id"].as_str().filter(|id| !id.is_empty());
+        let transport = &body["transport"];
+        let sdp = transport["sdp"].as_str().filter(|sdp| transport["type"] == "webrtc" && sdp.starts_with("v=0"));
+        return Ok(match (id, sdp) {
+            (Some(id), Some(sdp)) => json!({"sessionId": id, "sdp": sdp, "failure": null, "event": null, "channelAuth": false}),
+            _ => rejected("notice.invalidAnswer", "invalid_answer".into(), false),
+        });
+    }
+    let error = &body["error"];
+    let code = error["code"].as_str();
+    if status == 401 || status == 403 && code != Some("forbidden") {
+        return Ok(rejected("notice.connectionUnverified", format!("http_{status}"), true));
+    }
+    if code.is_none() {
+        return Ok(rejected("notice.connectionFailed", format!("http_{status}"), false));
+    }
+    let failure = server_failure(error, Verdict::Startup, false);
+    let event = json!({"type": "error", "error": error});
+    Ok(json!({"sessionId": null, "sdp": null, "failure": failure, "event": event, "channelAuth": false}))
+}
+
+fn rejected(notice: &str, code: String, channel_auth: bool) -> Value {
+    let failure = json!({"notice": copy::lookup(notice), "logCode": code, "logType": null});
+    json!({"sessionId": null, "sdp": null, "failure": failure, "event": null, "channelAuth": channel_auth})
+}
+
+pub(super) fn server_failure(error: &Value, verdict: Verdict, ready: bool) -> Value {
     fn field(value: &Value) -> Option<&str> {
         (!value.is_null()).then(|| value.as_str().unwrap_or("other"))
     }
@@ -83,34 +196,35 @@ pub(super) fn server_failure(event: &Value, listening: bool) -> Value {
             | "authentication_error"
             | "permission_denied"
             | "permission_error"
-            | "session_expired"),
+            | "session_expired"
+            | "service_unavailable_error"
+            | "model_busy"
+            | "model_not_found"
+            | "main_dot_unavailable"
+            | "main_dot_recap_unavailable"
+            | "state_resync_required"
+            | "task_state_conflict"
+            | "history_unavailable"
+            | "history_already_started"
+            | "history_writer_fenced"
+            | "history_checkpoint_failed"
+            | "history_store_unavailable"
+            | "invalid_session"
+            | "gateway_error"
+            | "model_stuck"),
         ) => json!(known),
         Some(_) => json!("other"),
         None => Value::Null,
     };
-    let message = error["message"].as_str().filter(|text| !text.trim().is_empty());
-    let transient = match code {
-        Some("service_unavailable" | "temporarily_unavailable" | "service_temporarily_unavailable" | "overloaded") => {
-            true
-        }
-        None | Some("server_error" | "internal_error" | "internal_server_error" | "unknown_error") => {
-            message.map(str::trim) == Some("The service is temporarily unavailable. Please try again shortly.")
-        }
-        _ => false,
+    let notice = match error["code"].as_str().filter(|_| verdict != Verdict::Plain) {
+        _ if super::reconnect::model_stuck(error) => copy::lookup("notice.modelStuck"),
+        Some(code) => server_issue(code, category).and_then(issues::title),
+        None if ready => copy::lookup("notice.connectionLost"),
+        None => copy::lookup("notice.connectionFailed"),
     };
-    let reconnect_voice =
-        listening && transient && matches!(category, None | Some("server_error" | "service_unavailable"));
-    let identifier = error["code"].as_str().filter(|text| {
-        !text.is_empty()
-            && text.len() <= 64
-            && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
-    });
-    let detail = message.unwrap_or_else(|| crate::ui::copy::lookup("notice.sessionError").unwrap());
-    let notice = match identifier {
-        Some(code) => format!("SD · {code} · {detail}"),
-        None => format!("SD · {detail}"),
-    };
-    json!({"notice":notice, "logCode":diagnostic(code), "logType":diagnostic(category), "reconnectVoice":reconnect_voice})
+    json!({
+        "notice": notice, "logCode": diagnostic(code), "logType": diagnostic(category),
+    })
 }
 
 fn host_is_loopback(authority: &str) -> Option<bool> {
@@ -172,12 +286,30 @@ pub(super) fn endpoint(signal: &str) -> Result<Value, &'static str> {
     Ok(json!({"url": signal, "official": false}))
 }
 
+pub(crate) const TEXT_LIMIT: usize = 8192;
+
 pub(super) fn text(request: &Value) -> super::Reply {
     let text = request["text"].as_str().ok_or("badRequest")?;
-    if text.len() > 8192 {
+    if text.len() > TEXT_LIMIT {
         return Err("textTooLong");
     }
-    Ok(json!({"type":"input.text.append", "source":"typed", "text":text}))
+    let feedback = match request.get("feedback") {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| item.as_str().map(|item| format!("{item}\n\n")))
+            .collect::<Option<String>>()
+            .ok_or("badRequest")?,
+        Some(_) => return Err("badRequest"),
+    };
+    let sent = if feedback.len() + text.len() > TEXT_LIMIT { text.to_owned() } else { feedback + text };
+    let mut event = json!({"type":"input.text.append", "source":"typed", "text":sent});
+    match request.get("submissionId") {
+        None | Some(Value::Null) => (),
+        Some(Value::String(id)) if valid_id(id) => event["submission_id"] = json!(id),
+        Some(_) => return Err("badRequest"),
+    }
+    Ok(event)
 }
 
 pub(super) fn result(request: &Value) -> Result<Value, &'static str> {
@@ -306,6 +438,26 @@ mod tests {
         let limit = "字".repeat(2730) + "ab";
         assert!(text(&json!({"text":limit})).is_ok());
         assert_eq!(text(&json!({"text":limit + "c"})), Err("textTooLong"));
+    }
+
+    #[test]
+    fn text_starts_with_command_feedback_when_it_fits() {
+        let sent = |request: Value| text(&request).unwrap()["text"].clone();
+        assert_eq!(sent(json!({"text":"a","feedback":[]})), "a");
+        assert_eq!(sent(json!({"text":"a","feedback":["Cleared.", "Paused."]})), "Cleared.\n\nPaused.\n\na");
+        let full = "b".repeat(8190);
+        assert_eq!(sent(json!({"text":full,"feedback":["Cleared."]})), full);
+        assert_eq!(text(&json!({"text":"a","feedback":[1]})), Err("badRequest"));
+    }
+
+    #[test]
+    fn text_carries_an_optional_submission_id_beside_the_text() {
+        assert_eq!(text(&json!({"text":"a"})).unwrap().get("submission_id"), None);
+        assert_eq!(text(&json!({"text":"a","submissionId":null})).unwrap().get("submission_id"), None);
+        assert_eq!(text(&json!({"text":"a","submissionId":"s1"})).unwrap()["submission_id"], "s1");
+        for id in [json!(""), json!(" "), json!(1)] {
+            assert_eq!(text(&json!({"text":"a","submissionId":id})), Err("badRequest"));
+        }
     }
 
     #[test]

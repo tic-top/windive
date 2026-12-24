@@ -131,6 +131,11 @@ struct DisplaySource {
     private let uuid: CFUUID
     private let rotation: Double
 
+    static func pointed(_ pointer: CGPoint?, in displays: [(id: CGDirectDisplayID, bounds: CGRect)]) -> CGDirectDisplayID? {
+        guard displays.count > 1 else { return nil }
+        return pointer.flatMap { location in displays.first { $0.bounds.contains(location) }?.id }
+    }
+
     init?(_ display: SCDisplay, exclusion: DesktopCaptureExclusion) {
         let id = display.displayID
         guard CGDisplayIsActive(id) != 0, CGDisplayMirrorsDisplay(id) == kCGNullDirectDisplay,
@@ -155,14 +160,19 @@ final class MultiDisplayComposition {
     let layout: MultiDisplayLayout
     private let pool: CVPixelBufferPool
     private let context = CIContext(options: [.cacheIntermediates: false])
-    private var thumbnails: [CGDirectDisplayID: CIImage] = [:]
+    private var thumbnails: [CGDirectDisplayID: (image: CIImage, captured: ContinuousClock.Instant)] = [:]
+    private static let missing = CIColor(red: SKYDIVE_DISPLAY_MISSING, green: SKYDIVE_DISPLAY_MISSING, blue: SKYDIVE_DISPLAY_MISSING)
+
+    private static func rect(_ rect: CGRect) -> SkydiveRect {
+        SkydiveRect(x: Double(rect.minX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
+    }
 
     init(layout: MultiDisplayLayout) throws {
         self.layout = layout
         let attributes: [CFString: Any] = [
             kCVPixelBufferWidthKey: layout.width,
             kCVPixelBufferHeightKey: layout.height,
-            kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            kCVPixelBufferPixelFormatTypeKey: ModelPixels.format,
             kCVPixelBufferIOSurfacePropertiesKey: [:]
         ]
         var pool: CVPixelBufferPool?
@@ -171,8 +181,13 @@ final class MultiDisplayComposition {
         self.pool = pool
     }
 
-    func setThumbnail(_ image: CGImage?, for id: CGDirectDisplayID) {
-        thumbnails[id] = image.map { CIImage(cgImage: $0) }
+    func setThumbnail(_ image: CGImage, for id: CGDirectDisplayID, captured: ContinuousClock.Instant = .now) {
+        thumbnails[id] = (CIImage(cgImage: image), captured)
+    }
+
+    private func thumbnail(_ id: CGDirectDisplayID, at now: ContinuousClock.Instant) -> CIImage? {
+        guard let thumbnail = thumbnails[id], thumbnail.captured.advanced(by: .seconds(SKYDIVE_THUMBNAIL_LIFETIME)) > now else { return nil }
+        return thumbnail.image
     }
 
     func clearThumbnails() { thumbnails.removeAll() }
@@ -184,20 +199,28 @@ final class MultiDisplayComposition {
               CVPixelBufferGetHeight(pixels) == layout.active.height,
               CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess,
               let buffer else { throw OpenSkydiveError.message("多屏视频帧尺寸变化或分配失败。") }
+        ModelPixels.mark(buffer)
         let active = CIImage(cvPixelBuffer: pixels)
+        let now = ContinuousClock.now
         let bounds = CGRect(x: 0, y: 0, width: layout.width, height: layout.height)
         var image = CIImage(color: .black).cropped(to: bounds)
         for tile in layout.tiles {
             let rect = tile.content.offsetBy(dx: 0, dy: bounds.height - 2 * tile.content.midY)
-            let outline: CIColor = tile.id == pointerID ? .red : .gray
-            image = CIImage(color: outline).cropped(to: rect.insetBy(dx: -2, dy: -2)).composited(over: image)
-            let source = tile.id == activeID ? active : thumbnails[tile.id]
-            if let source {
-                let scaled = source.transformed(by: CGAffineTransform(scaleX: rect.width / source.extent.width,
-                                                                     y: rect.height / source.extent.height))
-                image = scaled.transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
-                    .cropped(to: rect).composited(over: image)
+            let outline = tile.id == pointerID ? skydive_display_outline(Self.rect(rect)) : 0
+            if outline > 0 {
+                image = CIImage(color: .red).cropped(to: rect.insetBy(dx: -outline, dy: -outline)).composited(over: image)
             }
+            let source = tile.id == activeID ? active : thumbnail(tile.id, at: now)
+            guard let source else {
+                image = CIImage(color: Self.missing).cropped(to: rect).composited(over: image)
+                continue
+            }
+            let fit = skydive_display_fit(Self.rect(rect), Double(source.extent.width), Double(source.extent.height))
+            let content = CGRect(x: fit.x, y: fit.y, width: fit.width, height: fit.height)
+            let scaled = source.transformed(by: CGAffineTransform(scaleX: content.width / source.extent.width,
+                                                                 y: content.height / source.extent.height))
+            image = scaled.transformed(by: CGAffineTransform(translationX: content.minX, y: content.minY))
+                .cropped(to: content).composited(over: image)
         }
         let offset = CGFloat(layout.height - layout.active.height)
         let desktop = active.transformed(by: CGAffineTransform(translationX: 0, y: offset))
@@ -336,8 +359,22 @@ extension MultiDisplayLayout {
         let composition = try MultiDisplayComposition(layout: self)
         guard let black = context.createCGImage(CIImage(color: .black), from: rect) else { throw failure }
         composition.setThumbnail(black, for: otherID)
-        let output = try composition.render(pixels, activeID: activeID, pointerID: otherID)
-        guard CVPixelBufferGetWidth(output) == width, CVPixelBufferGetHeight(output) == height,
+        try check(composition, pixels: pixels, activeID: activeID, pointerID: activeID, expected: nil)
+        try check(composition, pixels: pixels, activeID: activeID, pointerID: otherID, expected: 0)
+        composition.setThumbnail(black, for: otherID, captured: .now.advanced(by: .seconds(-1.01)))
+        try check(composition, pixels: pixels, activeID: activeID, pointerID: nil, expected: 115)
+        composition.setThumbnail(black, for: otherID)
+        composition.clearThumbnails()
+        try check(composition, pixels: pixels, activeID: activeID, pointerID: nil, expected: 115)
+    }
+
+    private func check(_ composition: MultiDisplayComposition, pixels: CVPixelBuffer, activeID: CGDirectDisplayID,
+                       pointerID: CGDirectDisplayID?, expected: Int?) throws {
+        let failure = OpenSkydiveError.message("多屏合成帧尺寸或像素位置错误。")
+        let output = try composition.render(pixels, activeID: activeID, pointerID: pointerID)
+        guard CVPixelBufferGetPixelFormatType(output) == ModelPixels.format,
+              CVBufferCopyAttachment(output, kCVImageBufferYCbCrMatrixKey, nil) as? String == ModelPixels.matrix as String,
+              CVPixelBufferGetWidth(output) == width, CVPixelBufferGetHeight(output) == height,
               CVPixelBufferLockBaseAddress(output, .readOnly) == kCVReturnSuccess else { throw failure }
         defer { CVPixelBufferUnlockBaseAddress(output, .readOnly) }
         guard let base = CVPixelBufferGetBaseAddressOfPlane(output, 0) else { throw failure }
@@ -346,10 +383,14 @@ extension MultiDisplayLayout {
             base.load(fromByteOffset: row * stride + column, as: UInt8.self)
         }
         guard luma(0, 0) > 200, luma(active.width - 1, active.height - 1) > 200,
-              luma(width - 1, height - 1) < 40 else { throw failure }
+              luma(width - 1, height - 1) < 5 else { throw failure }
         for tile in tiles {
             let sample = luma(Int(tile.content.midX), Int(tile.content.midY))
-            guard tile.id == activeID ? sample > 200 : sample < 40 else { throw failure }
+            guard tile.id == activeID ? sample > 200 : abs(Int(sample) - (expected ?? 0)) <= 4 else { throw failure }
+            for (distance, outlined) in [(2, true), (4, false)] {
+                let edge = Int(luma(Int(tile.content.minX) - distance, Int(tile.content.midY)))
+                guard abs(edge - (tile.id == pointerID && outlined ? 76 : 0)) <= 6 else { throw failure }
+            }
         }
     }
 }

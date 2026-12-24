@@ -13,8 +13,9 @@ and require identical responses: `cargo test` (`tests/inspection_fixtures.rs`), 
 
 - `sizes.json`: the size tables of the Swift probe and of tests/WindowsInspection (points equal
   to pixels at 96 dpi), the strip sizes of `probeDisplays`, and invalid inputs. Every host replays the same size tables.
-- `rate.json`: encoder target bitrate (`targetBitrate`) matching `ExternalScreenEncoder.targetBitrate`
-  and `tools/compare-rate.sh` (952 groups on Mac against the original). Windows uses the same function
+- `scale.json`: `videoSize` with the chosen capture size (`scale`); an unknown or unavailable choice gives
+  the ordinary size.
+- `rate.json`: encoder target bitrate (`targetBitrate`) matching `ExternalScreenEncoder.targetBitrate`. Windows uses the same function
   at encoder setup with fps 60 and scale 1.
 - `time.json`: NTP fixed point and milliseconds, RTP to capture stamp, and which service events
   name a capture.

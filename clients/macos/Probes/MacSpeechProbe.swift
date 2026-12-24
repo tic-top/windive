@@ -53,16 +53,11 @@ final class MacSpeechProbe {
         guard endpoint.scheme == "http", endpoint.host == "127.0.0.1" else {
             throw OpenSkydiveError.message("Use a local SKYDIVE_SIGNAL at http://127.0.0.1:PORT/realtime/sd")
         }
-        let step: Double = 2.0 * Double.pi * 440.0 / 48_000.0
-        let samples: [Int16] = (0..<(48_000 * 8)).map { index in
-            let value: Double = 12_000.0 * sin(Double(index) * step)
-            return Int16(value)
-        }
-        let source = SyntheticAudioDevice(samples: samples)
+        let source = SyntheticAudioDevice(samples: SyntheticAudioDevice.voice(seconds: 8))
         let peer = SkydiveRealtimePeer()
         defer { peer.close() }
         try await peer.connect(credentials: nil, sendVideo: video, microphoneEnabled: false,
-                               syntheticDevice: source) { print($0) }
+                               syntheticDevice: source, guidance: [:]) { print($0) }
         let failure = OpenSkydiveError.message("合成音轨启动、暂停或恢复失败。")
         var delivered = 0
         try peer.deliverVoiceStart { _ in delivered += 1 }

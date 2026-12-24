@@ -1,0 +1,9 @@
+[
+  {"request": {"version": 1, "now": 0, "event": {"type": "begin", "displays": [1, 2], "shown": 1, "pointer": 2}}, "response": {"version": 1, "generation": 2, "phase": "switching", "wakeAt": null, "shown": 1, "target": 2, "peeking": false, "pollMs": 60, "action": {"type": "switch", "generation": 2, "display": 2}}},
+  {"request": {"version": 1, "now": 10, "event": {"type": "switched", "generation": 2}}, "response": {"version": 1, "generation": 2, "phase": "idle", "wakeAt": null, "shown": 2, "target": 2, "peeking": false, "pollMs": 60, "action": null}},
+  {"request": {"version": 1, "now": 20, "event": {"type": "begin", "displays": [1, 2], "shown": 1, "pointer": null}}, "response": {"version": 1, "generation": 3, "phase": "idle", "wakeAt": null, "shown": 1, "target": 1, "peeking": false, "pollMs": 60, "action": null}},
+  {"request": {"version": 1, "now": 30, "event": {"type": "pointer", "display": 1}}, "response": {"version": 1, "generation": 3, "phase": "idle", "wakeAt": null, "shown": 1, "target": 1, "peeking": false, "pollMs": 60, "action": null}},
+  {"request": {"version": 1, "now": 40, "event": {"type": "begin", "displays": [7], "shown": 7, "pointer": 7}}, "response": {"version": 1, "generation": 4, "phase": "idle", "wakeAt": null, "shown": 7, "target": 7, "peeking": false, "pollMs": null, "action": null}},
+  {"request": {"version": 1, "now": 100, "event": {"type": "pointer", "display": 7}}, "response": {"version": 1, "generation": 4, "phase": "idle", "wakeAt": null, "shown": 7, "target": 7, "peeking": false, "pollMs": null, "action": null}},
+  {"request": {"version": 1, "now": 110, "event": {"type": "select", "display": 8, "pointer": 7}}, "response": {"version": 1, "generation": 4, "phase": "idle", "wakeAt": null, "shown": 7, "target": 7, "peeking": false, "pollMs": null, "action": null}}
+]

@@ -25,6 +25,11 @@ struct LedgerKeyStore {
         return key
     }
 
+    func delete(accountTag: String, with remove: (CFDictionary) -> OSStatus = SecItemDelete) throws {
+        let status = remove(query(accountTag) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw LedgerStorageError.keyUnavailable }
+    }
+
     private func query(_ accountTag: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
          kSecAttrAccount as String: accountTag, kSecAttrSynchronizable as String: false]

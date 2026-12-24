@@ -7,7 +7,6 @@ internal sealed class LedgerSQLite : IDisposable
     const int Ok = 0, Row = 100, Done = 101, Blob = 4;
     const int ReadWrite = 2, Create = 4, FullMutex = 0x10000, LimitLength = 0;
     readonly Connection handle;
-    readonly LedgerFormat format;
 
     sealed class Connection : SafeHandleZeroOrMinusOneIsInvalid
     {
@@ -15,11 +14,8 @@ internal sealed class LedgerSQLite : IDisposable
         protected override bool ReleaseHandle() => sqlite3_close(handle) == Ok;
     }
 
-    internal LedgerSQLite(string path) : this(path, LedgerFormat.Load()) { }
-
-    internal LedgerSQLite(string path, LedgerFormat format)
+    internal LedgerSQLite(string path)
     {
-        this.format = format;
         int result = sqlite3_open_v2(Path.GetFullPath(path), out IntPtr opened, ReadWrite | Create | FullMutex, IntPtr.Zero);
         handle = new Connection(opened);
         try
@@ -41,22 +37,64 @@ internal sealed class LedgerSQLite : IDisposable
         return sqlite3_column_int(stmt, 0);
     });
 
-    internal byte[]? Get(byte[] slot) => Statement<byte[]?>(format.ReadSQL, stmt =>
+    internal void OpenAccount(byte[] account, LedgerCipher cipher, LedgerFormat format)
+    {
+        int id = Integer("PRAGMA application_id");
+        int version = Integer("PRAGMA user_version");
+        byte[] slot = format.MarkerSlot;
+        if (id == 0 && version == 0 && Integer("SELECT count(*) FROM sqlite_master") == 0)
+        {
+            Execute(format.InitializeSQL);
+            Put(cipher.Seal(account, format.MarkerAAD), slot, format.WriteSQL);
+            return;
+        }
+        if (id != format.ApplicationId || version != format.UserVersion || Get(slot, format.ReadSQL) is not { } marker)
+            throw new LedgerStorageException("format");
+        if (!cipher.Open(marker, format.MarkerAAD).AsSpan().SequenceEqual(account))
+            throw new LedgerStorageException("authentication");
+    }
+
+    internal byte[]? Get(byte[] slot, string sql) => Statement<byte[]?>(sql, stmt =>
     {
         Bind(stmt, 1, slot);
         int result = sqlite3_step(stmt);
         if (result == Done) return null;
         Check(result, Row);
-        if (sqlite3_column_type(stmt, 0) != Blob) throw new LedgerStorageException("format");
-        var pointer = sqlite3_column_blob(stmt, 0);
-        if (pointer == IntPtr.Zero) throw new LedgerStorageException("format");
-        var bytes = new byte[sqlite3_column_bytes(stmt, 0)];
-        Marshal.Copy(pointer, bytes, 0, bytes.Length);
-        return bytes;
+        return Column(stmt, 0);
     });
 
-    internal void Put(byte[] sealedBytes, byte[] slot) =>
-        Statement(format.WriteSQL, stmt =>
+    internal List<(byte[] Slot, byte[] Sealed)> List(string sql) => Statement(sql, stmt =>
+    {
+        var rows = new List<(byte[], byte[])>();
+        while (true)
+        {
+            int result = sqlite3_step(stmt);
+            if (result == Done) return rows;
+            Check(result, Row);
+            rows.Add((Column(stmt, 0), Column(stmt, 1)));
+        }
+    });
+
+    internal void Delete(byte[] slot, string sql) =>
+        Statement(sql, stmt =>
+        {
+            Bind(stmt, 1, slot);
+            Check(sqlite3_step(stmt), Done);
+            return true;
+        });
+
+    static byte[] Column(IntPtr stmt, int column)
+    {
+        if (sqlite3_column_type(stmt, column) != Blob) throw new LedgerStorageException("format");
+        var pointer = sqlite3_column_blob(stmt, column);
+        if (pointer == IntPtr.Zero) throw new LedgerStorageException("format");
+        var bytes = new byte[sqlite3_column_bytes(stmt, column)];
+        Marshal.Copy(pointer, bytes, 0, bytes.Length);
+        return bytes;
+    }
+
+    internal void Put(byte[] sealedBytes, byte[] slot, string sql) =>
+        Statement(sql, stmt =>
         {
             Bind(stmt, 1, slot);
             Bind(stmt, 2, sealedBytes);

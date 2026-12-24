@@ -16,9 +16,15 @@
      {
       "op": "begin",
       "command_id": "typing",
-      "command_type": "computer.text",
+      "command_type": "computer.label",
       "command": {
        "type": "computer.click"
+      },
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
       }
      },
      {
@@ -32,7 +38,8 @@
         "0,0"
        ],
        "size": 2
-      }
+      },
+      "input_video_capture_ntp_ms": 100
      },
      {
       "op": "begin",
@@ -52,7 +59,7 @@
       "op": "delta",
       "command_id": "typing",
       "field": "text",
-      "append": "你"
+      "append": "\u4f60"
      },
      {
       "op": "delta",
@@ -72,7 +79,13 @@
      {
       "op": "begin",
       "command_id": "typing",
-      "command_type": "computer.text"
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
      },
      {
       "op": "begin",
@@ -85,7 +98,8 @@
         "0,0"
        ],
        "size": 2
-      }
+      },
+      "input_video_capture_ntp_ms": 100
      }
     ],
     "gate": {
@@ -146,7 +160,7 @@
       "op": "delta",
       "command_id": "typing",
       "field": "text",
-      "append": "好👋"
+      "append": "\u597d\ud83d\udc4b"
      },
      {
       "op": "delta",
@@ -217,7 +231,7 @@
     "ok": [
      {
       "id": "typing",
-      "text": "你好👋"
+      "text": "\u4f60\u597d\ud83d\udc4b"
      },
      {
       "id": "pen"
@@ -246,38 +260,19 @@
    "expect": {
     "ok": [
      {
-      "text": "你好👋",
+      "text": "\u4f60\u597d\ud83d\udc4b",
       "points": [
        [
-        16,
-        444
+        2,
+        2
        ]
       ]
      },
      {
       "points": [
        [
-        1,
-        1
-       ],
-       [
-        22,
-        23
-       ],
-       [
-        639,
-        479
-       ]
-      ],
-      "size": 4,
-      "color": "blue",
-      "text": null
-     },
-     {
-      "points": [
-       [
-        21,
-        41
+        20,
+        40
        ]
       ],
       "text": "a b",
@@ -302,9 +297,15 @@
      {
       "op": "begin",
       "command_id": "typing",
-      "command_type": "computer.text",
+      "command_type": "computer.label",
       "command": {
        "type": "computer.click"
+      },
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
       }
      },
      {
@@ -319,7 +320,8 @@
       "command": {
        "type": "computer.text",
        "text": "final"
-      }
+      },
+      "input_video_capture_ntp_ms": 100
      }
     ],
     "gate": {
@@ -389,7 +391,8 @@
         "0,0"
        ],
        "size": 2
-      }
+      },
+      "input_video_capture_ntp_ms": 100
      },
      {
       "op": "delta",
@@ -405,7 +408,8 @@
       "command": {
        "type": "computer.text",
        "text": "final"
-      }
+      },
+      "input_video_capture_ntp_ms": 100
      }
     ],
     "gate": {
@@ -463,7 +467,13 @@
      {
       "op": "begin",
       "command_id": "approved",
-      "command_type": "computer.text"
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
      },
      {
       "op": "delta",
@@ -474,7 +484,13 @@
      {
       "op": "begin",
       "command_id": "denied",
-      "command_type": "computer.text"
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
      }
     ],
     "gate": {
@@ -523,7 +539,8 @@
       "command": {
        "type": "computer.text",
        "text": "final"
-      }
+      },
+      "input_video_capture_ntp_ms": 100
      },
      {
       "op": "ready",
@@ -531,7 +548,8 @@
       "command": {
        "type": "computer.text",
        "text": "final"
-      }
+      },
+      "input_video_capture_ntp_ms": 100
      },
      {
       "op": "ready",
@@ -539,7 +557,8 @@
       "command": {
        "type": "computer.text",
        "text": "final"
-      }
+      },
+      "input_video_capture_ntp_ms": 100
      }
     ],
     "gate": {
@@ -647,7 +666,8 @@
        "tool": "selection",
        "gesture": "paste",
        "points": []
-      }
+      },
+      "input_video_capture_ntp_ms": 100
      },
      {
       "op": "begin",
@@ -658,7 +678,8 @@
        "points": [
         "NaN,1"
        ]
-      }
+      },
+      "input_video_capture_ntp_ms": 100
      },
      {
       "op": "begin",
@@ -679,12 +700,19 @@
        "tool": "pen",
        "size": true,
        "points": []
-      }
+      },
+      "input_video_capture_ntp_ms": 100
      },
      {
       "op": "begin",
       "command_id": "bad5",
-      "command_type": "computer.text"
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
      },
      {
       "op": "delta",
@@ -699,7 +727,8 @@
       "preview": {
        "tool": "pen",
        "points": []
-      }
+      },
+      "input_video_capture_ntp_ms": 100
      },
      {
       "op": "delta",
@@ -771,7 +800,12 @@
        "points": [
         "320,0"
        ]
-      }
+      },
+      "input_video_capture_ntp_ms": 100
+     },
+     {
+      "op": "cancelled",
+      "command_id": "edge"
      },
      {
       "op": "begin",
@@ -782,7 +816,8 @@
        "points": [
         "2,3"
        ]
-      }
+      },
+      "input_video_capture_ntp_ms": 100
      },
      {
       "op": "delta",
@@ -833,7 +868,7 @@
    },
    "expect": {
     "state": {
-     "previewCount": 2
+     "previewCount": 1
     }
    }
   },
@@ -853,11 +888,7 @@
     }
    },
    "expect": {
-    "ok": [
-     {
-      "text": "note"
-     }
-    ]
+    "ok": []
    }
   },
   {
@@ -877,7 +908,13 @@
      {
       "op": "begin",
       "command_id": "bytes",
-      "command_type": "computer.text"
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
      },
      {
       "op": "delta",
@@ -885,7 +922,7 @@
       "field": "text",
       "append": {
        "$text": [
-        "🟩",
+        "\ud83d\udfe9",
         16384
        ]
       }
@@ -897,7 +934,8 @@
       "preview": {
        "tool": "pen",
        "points": []
-      }
+      },
+      "input_video_capture_ntp_ms": 100
      },
      {
       "op": "delta",
@@ -1054,7 +1092,8 @@
        "tool": "pen",
        "gesture": null,
        "points": []
-      }
+      },
+      "input_video_capture_ntp_ms": 100
      },
      {
       "op": "delta",
@@ -1125,10 +1164,7 @@
      {
       "id": "stroke",
       "points": [
-       [
-        3,
-        4
-       ]
+       "3,4"
       ]
      }
     ]
@@ -1152,7 +1188,13 @@
       {
        "op": "begin",
        "command_id": "item{i}",
-       "command_type": "computer.text"
+       "command_type": "computer.label",
+       "preview": {
+        "at": [
+         1,
+         1
+        ]
+       }
       },
       65
      ]
@@ -1290,12 +1332,19 @@
       "command": {
        "type": "computer.text",
        "text": "final"
-      }
+      },
+      "input_video_capture_ntp_ms": 100
      },
      {
       "op": "begin",
       "command_id": "clear",
-      "command_type": "computer.text"
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
      }
     ],
     "gate": {
@@ -1354,7 +1403,13 @@
      {
       "op": "begin",
       "command_id": "partial",
-      "command_type": "computer.text"
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
      },
      {
       "op": "delta",
@@ -1590,7 +1645,13 @@
      {
       "op": "begin",
       "command_id": "draft",
-      "command_type": "computer.text"
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
      },
      {
       "op": "ready",

@@ -1,0 +1,6 @@
+{"enabled":false,"steps":[
+  {"request":{"version":1,"now":0,"event":{"type":"refresh","composerVisible":true,"busy":false}},"response":{"version":1,"action":null,"release":[],"refreshAt":null}},
+  {"request":{"version":1,"now":1,"event":{"type":"start","offer":{"endpoint":"http://127.0.0.1:1/realtime/sd","authorization":"synthetic-a","account":"account-a","body":{"session":{"context":"one","type":"skydive"},"transport":{"type":"webrtc","sdp":"v=0 regular"}}}}},"response":{"version":1,"action":{"type":"connectOrdinary"},"release":[],"refreshAt":null}},
+  {"request":{"version":1,"now":2,"event":{"type":"refresh","composerVisible":true,"busy":false}},"response":{"version":1,"action":null,"release":[],"refreshAt":null}},
+  {"request":{"version":1,"now":3,"event":{"type":"cancel"}},"response":{"version":1,"action":null,"release":[],"refreshAt":null}}
+]}

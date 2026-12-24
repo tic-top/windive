@@ -18,15 +18,18 @@ sealed class ApplicationCore : SafeHandleZeroOrMinusOneIsInvalid
     public enum ControlKind : uint
     {
         Query, Move, KeyDown, KeyUp, ButtonDown, ButtonUp, Scroll, DeviceRemoved,
-        Focus, Blur, Switching, Switched, KeyboardPulse, ClickPulse, ReconcileKeyboard, ReconcileButtons
+        Focus, Blur, Switching, Switched, KeyboardPulse, ClickPulse, ReconcileKeyboard, ReconcileButtons,
+        MenuOpened, MenuClosed
     }
+
+    internal enum Takeover : uint { None, Pointer, Keyboard, Click, Everything }
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct ControlEvent(ulong Device, double QuietMs, ControlKind Kind, uint Code, long NowNtp = 0);
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct Control(ulong Revision, ulong QuietUntilNs, uint Allowed, uint Submit,
-        uint Microphone, uint Takeover, uint Record, uint Focused, uint Switching, uint PointerReturnMs, ulong ButtonsDown)
+        uint Microphone, Takeover Takeover, uint Record, uint Focused, uint Switching, uint PointerReturnMs, ulong ButtonsDown)
     {
         internal bool Permits(ulong revision) => skydive_control_permits(in this, revision, NowNs);
         internal bool Frame(long captured, long resume) => skydive_control_frame(in this, captured, resume);
@@ -48,20 +51,34 @@ sealed class ApplicationCore : SafeHandleZeroOrMinusOneIsInvalid
     [return: MarshalAs(UnmanagedType.I1)]
     static extern bool skydive_control_frame(in Control control, long captured, long resume);
 
-    internal enum PanelIntent : uint { Tray = 1, Logo, Outside }
-    internal enum PanelAction : uint { None, Show, Collapse, Hide, DisconnectAndHide }
+    internal enum PanelIntent : uint { Tray = 1, Logo, Outside, Shortcut, Close, Escape, Dock }
+    internal enum PanelAction : uint { None, Show, Collapse, Hide, DisconnectAndHide, HintClose, ClearDraft, LeaveInput, Stop }
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl, EntryPoint = "skydive_control_panel")]
     internal static extern PanelAction Panel(PanelIntent intent, [MarshalAs(UnmanagedType.I1)] bool setupComplete,
         [MarshalAs(UnmanagedType.I1)] bool working, [MarshalAs(UnmanagedType.I1)] bool voiceOn,
-        [MarshalAs(UnmanagedType.I1)] bool voiceStarting, [MarshalAs(UnmanagedType.I1)] bool blocked,
-        [MarshalAs(UnmanagedType.I1)] bool expandedVisible);
+        [MarshalAs(UnmanagedType.I1)] bool voiceStarting, [MarshalAs(UnmanagedType.I1)] bool expandedVisible,
+        [MarshalAs(UnmanagedType.I1)] bool focused, [MarshalAs(UnmanagedType.I1)] bool hasDraft,
+        [MarshalAs(UnmanagedType.I1)] bool keepSession);
+
+    internal enum PointerContact : uint { Hover, Press, Held }
+    internal enum PointerClearance : uint { Deliver, PassThrough, Refuse }
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl, EntryPoint = "skydive_control_clearance")]
+    internal static extern PointerClearance Clearance(PointerContact contact, [MarshalAs(UnmanagedType.I1)] bool visible,
+        [MarshalAs(UnmanagedType.I1)] bool focused, [MarshalAs(UnmanagedType.I1)] bool over);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl, EntryPoint = "skydive_control_clearance_ended")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    internal static extern bool ClearanceEnded([MarshalAs(UnmanagedType.I1)] bool held, double idleMs);
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl, EntryPoint = "skydive_control_handback")]
     internal static extern uint Handback([MarshalAs(UnmanagedType.I1)] bool hasCursor,
-        [MarshalAs(UnmanagedType.I1)] bool sameScreen, [MarshalAs(UnmanagedType.I1)] bool inside, double dx, double dy);
+        [MarshalAs(UnmanagedType.I1)] bool sameScreen, [MarshalAs(UnmanagedType.I1)] bool inside);
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
@@ -84,8 +101,8 @@ sealed class ApplicationCore : SafeHandleZeroOrMinusOneIsInvalid
 
     public enum Effect
     {
-        Bind, Preserve, Observe, History, Ready, Commands, Safety, Inspect, Label, Receipt,
-        Tasks, HistoryRequest, Takeover, Closed, Failure, Pause, Resume, Disconnect
+        Bind, Preserve, Observe, Refused, History, Ready, Commands, Safety, Inspect, Label, Receipt,
+        Tasks, HistoryRequest, Takeover, Closed, Failure, Microphone, Disconnect, Wait, Reconnect, Lost
     }
 
     public enum Action { Stop, Hangup, Task, Release, Review, CancelReview, Inspect, Input }
@@ -94,14 +111,21 @@ sealed class ApplicationCore : SafeHandleZeroOrMinusOneIsInvalid
 
     public sealed record VoiceCue(VoiceSound Sound, double MicrophoneDelay);
     public sealed record SessionInfo(string? Label);
-    public sealed record ServerFailure(string Notice, string? LogCode, string? LogType, bool ReconnectVoice);
+    public sealed record ServerFailure(string Notice, string? LogCode, string? LogType);
+    public sealed record Refusal(string? Text, string Notice);
+    public sealed record Replay(string? SubmissionId, string? Text, bool FromVoice, bool ResendText, bool Placeholder);
+    public sealed record ReconnectState(string? Outcome, bool Exhausted, string? Notice, uint Attempts, uint? Limit,
+        double? Delay, ulong? Countdown, bool Launcher, string? Note, ulong? DeadlineNs, ulong? NextTickNs,
+        string? CloseReason, string? Failure, bool Replaying, Replay? Replay);
+    public sealed record Ending(bool KeepsPending, string? ReturnedText);
     public sealed record Snapshot(int Version, ulong Generation, ulong Operation, string Connection, string Task,
         string Voice, string Execution, string Review, bool Working, bool VoiceOn, bool VoiceStarting,
-        bool SuppressCommands, bool Ignored, Effect[] Effects, SessionInfo? Info, JsonObject? Reply,
+        bool Muted, bool Ignored, Effect[] Effects, SessionInfo? Info, JsonObject? Reply,
         Action? Action, bool ReturnPointer, bool ReleaseTarget, bool WaitForChange,
-        bool MarkFrame, bool FinishTask, bool Checking, string? SafetyFailure,
+        bool MarkFrame, bool FinishTask, bool Checking, string? SafetyNotice,
         bool NeedsFrame = true, bool RequireRecordedFrame = true, ServerFailure? ServerFailure = null,
-        string? ExitKind = null, VoiceCue? VoiceCue = null);
+        string? ExitKind = null, VoiceCue? VoiceCue = null, ReconnectState? Reconnect = null,
+        Refusal? Refusal = null, Ending? Ending = null);
 
     readonly object gate = new();
     volatile Snapshot state;
@@ -191,12 +215,49 @@ sealed class ApplicationCore : SafeHandleZeroOrMinusOneIsInvalid
     internal static string[] Effects() => Ok(Call(IntPtr.Zero, new() { ["version"] = Version, ["op"] = "effects" }))
         .Deserialize<string[]>()!;
 
-    public static JsonObject Text(string text)
+    public static JsonObject Text(string text, string? submissionId = null, params string[] feedback)
     {
-        var response = Call(IntPtr.Zero, new() { ["version"] = Version, ["op"] = "text", ["text"] = text });
+        var response = Call(IntPtr.Zero, new()
+        {
+            ["version"] = Version, ["op"] = "text", ["text"] = text, ["submissionId"] = submissionId,
+            ["feedback"] = new JsonArray(feedback.Select(item => (JsonNode?)item).ToArray())
+        });
         if (response["error"]?.GetValue<string>() == "textTooLong") throw new InvalidDataException(UICore.Text("notice.textTooLong"));
         return Ok(response).AsObject();
     }
+
+    internal sealed record StartupLimits(double PreparedSeconds, double CandidateSeconds, double ExchangeSeconds, double ChannelSeconds,
+        double CreatedSeconds, int AnswerBytes, bool Reservation, double ReservedChannelSeconds, string ApprovalId);
+
+    internal static readonly StartupLimits Startup = Ok(Call(IntPtr.Zero,
+        new() { ["version"] = Version, ["op"] = "startup" })).Deserialize<StartupLimits>(Codec)!;
+
+    internal sealed record AnswerReply(string? SessionId, string? Sdp, ServerFailure? Failure,
+        JsonObject? Event, bool ChannelAuth);
+
+    internal static string? EventFault(int bytes, bool json, bool typed) => Ok(Call(IntPtr.Zero, new()
+        { ["version"] = Version, ["op"] = "eventFault", ["bytes"] = bytes, ["json"] = json, ["typed"] = typed }))
+        ["notice"]?.GetValue<string>();
+
+    internal static void ParseEvent(string text, out JsonElement message, out JsonNode? node)
+    {
+        message = default;
+        node = null;
+        bool json = true;
+        try
+        {
+            message = JsonSerializer.Deserialize<JsonElement>(text);
+            node = JsonNode.Parse(text);
+        }
+        catch (JsonException) { json = false; }
+        bool typed = json && message.ValueKind == JsonValueKind.Object &&
+            message.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String;
+        if (EventFault(System.Text.Encoding.UTF8.GetByteCount(text), json, typed) is { } notice) throw new InvalidDataException(notice);
+    }
+
+    internal static AnswerReply Answer(int? status, bool official, string? body) => Ok(Call(IntPtr.Zero, new()
+        { ["version"] = Version, ["op"] = "answer", ["status"] = status, ["official"] = official, ["body"] = body }))
+        .Deserialize<AnswerReply>(Codec)!;
 
     public static JsonObject CloseMessage() => Ok(Call(IntPtr.Zero,
         new() { ["version"] = Version, ["op"] = "closeMessage" })).AsObject();

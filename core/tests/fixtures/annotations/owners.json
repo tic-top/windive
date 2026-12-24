@@ -1,0 +1,559 @@
+{
+ "name": "owners",
+ "source": "Client behavior specification",
+ "steps": [
+  {
+   "case": "a canvas",
+   "on": "o",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.canvas",
+     "fields": {
+      "canvas_id": "a",
+      "origin": [
+       50,
+       60
+      ],
+      "size": [
+       100,
+       100
+      ]
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "handled": true
+    }
+   }
+  },
+  {
+   "case": "another canvas",
+   "on": "o",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.canvas",
+     "fields": {
+      "canvas_id": "b",
+      "origin": [
+       20,
+       20
+      ],
+      "size": [
+       50,
+       50
+      ]
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "handled": true
+    }
+   }
+  },
+  {
+   "case": "a named box on the canvas",
+   "on": "o",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.label",
+     "fields": {
+      "canvas_id": "a",
+      "drawing_id": "x",
+      "at": [
+       10,
+       10
+      ],
+      "text": "one"
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "effects": [
+      {
+       "op": "draw",
+       "surface": 1,
+       "add": {
+        "id": "x"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "case": "the name finds the canvas and screen points become its own",
+   "on": "o",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.label",
+     "fields": {
+      "drawing_id": "x",
+      "at": [
+       80,
+       100
+      ],
+      "text": "two"
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "effects": [
+      {
+       "op": "draw",
+       "surface": 1,
+       "remove": [
+        3
+       ],
+       "add": {
+        "id": "x",
+        "at": [
+         30,
+         40
+        ],
+        "label": {
+         "text": "two"
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "case": "a new name stays on the desktop",
+   "on": "o",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.label",
+     "fields": {
+      "drawing_id": "y",
+      "at": [
+       80,
+       100
+      ],
+      "text": "y"
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "effects": [
+      {
+       "op": "draw",
+       "surface": null,
+       "add": {
+        "id": "y"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "case": "the desktop name again",
+   "on": "o",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.label",
+     "fields": {
+      "drawing_id": "y",
+      "at": [
+       80,
+       100
+      ],
+      "text": "y"
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "effects": [
+      {
+       "op": "draw",
+       "surface": null,
+       "remove": [
+        5
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "case": "the same name on a second canvas",
+   "on": "o",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.label",
+     "fields": {
+      "canvas_id": "b",
+      "drawing_id": "x",
+      "at": [
+       1,
+       1
+      ],
+      "text": "three"
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "handled": true
+    }
+   }
+  },
+  {
+   "case": "is ambiguous",
+   "on": "o",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.label",
+     "fields": {
+      "drawing_id": "x",
+      "at": [
+       80,
+       100
+      ],
+      "text": "four"
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "refused": "unsupported",
+     "effects": []
+    }
+   }
+  },
+  {
+   "case": "a desktop name also used on a canvas",
+   "on": "o",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.label",
+     "fields": {
+      "canvas_id": "b",
+      "drawing_id": "y",
+      "at": [
+       1,
+       1
+      ],
+      "text": "y"
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "handled": true
+    }
+   }
+  },
+  {
+   "case": "is refused",
+   "on": "o",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.label",
+     "fields": {
+      "drawing_id": "y",
+      "at": [
+       80,
+       100
+      ],
+      "text": "y"
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "refused": "unsupported",
+     "effects": []
+    }
+   }
+  },
+  {
+   "case": "a canvas",
+   "on": "p",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.canvas",
+     "fields": {
+      "canvas_id": "a",
+      "origin": [
+       50,
+       60
+      ],
+      "size": [
+       100,
+       100
+      ]
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "handled": true
+    }
+   }
+  },
+  {
+   "case": "a named label",
+   "on": "p",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.label",
+     "fields": {
+      "canvas_id": "a",
+      "drawing_id": "x",
+      "at": [
+       10,
+       10
+      ],
+      "text": "one"
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "handled": true
+    }
+   }
+  },
+  {
+   "case": "the user closes it",
+   "on": "p",
+   "request": {
+    "op": "close",
+    "canvas": 1
+   },
+   "expect": {
+    "ok": {
+     "changed": true
+    }
+   }
+  },
+  {
+   "case": "a closed canvas cannot be edited",
+   "on": "p",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.label",
+     "fields": {
+      "drawing_id": "x",
+      "at": [
+       80,
+       100
+      ],
+      "text": "two"
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "refused": "unsupported",
+     "effects": []
+    }
+   }
+  },
+  {
+   "case": "the task ends",
+   "on": "p",
+   "request": {
+    "op": "completeTask"
+   },
+   "expect": {
+    "ok": {
+     "changed": true
+    }
+   }
+  },
+  {
+   "case": "its names are free again",
+   "on": "p",
+   "request": {
+    "op": "perform",
+    "command": {
+     "type": "computer.label",
+     "fields": {
+      "drawing_id": "x",
+      "at": [
+       80,
+       100
+      ],
+      "text": "two"
+     }
+    },
+    "frame": {
+     "width": 200,
+     "height": 200,
+     "bounds": [
+      0,
+      0,
+      200,
+      200
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "effects": [
+      {
+       "op": "draw",
+       "surface": null,
+       "add": {
+        "id": "x"
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,11 @@
+{"name": "tiles", "source": "Client behavior specification",
+ "steps": [
+  {"request": {"op": "outline", "tile": [6, 25, 100, 63]}, "expect": {"ok": 3}},
+  {"request": {"op": "outline", "tile": [0, 0, 24, 24]}, "expect": {"ok": 3}},
+  {"request": {"op": "outline", "tile": [0, 0, 100, 23]}, "expect": {"ok": 2}},
+  {"request": {"op": "outline", "tile": [0, 0, 15, 40]}, "expect": {"ok": 1}},
+  {"request": {"op": "outline", "tile": [0, 0, 7, 40]}, "expect": {"ok": 0}},
+  {"request": {"op": "fit", "tile": [646, 25, 100, 60], "source": [200, 120]}, "expect": {"ok": [646, 25, 100, 60]}},
+  {"request": {"op": "fit", "tile": [10, 20, 100, 63], "source": [400, 200]}, "expect": {"ok": [10, 26.5, 100, 50]}},
+  {"request": {"op": "fit", "tile": [10, 20, 100, 50], "source": [100, 100]}, "expect": {"ok": [35, 20, 50, 50]}}
+ ]}

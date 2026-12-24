@@ -19,7 +19,15 @@ pub struct Encoder(NonNull<c_void>);
 
 impl Encoder {
     pub fn new() -> Result<Self, &'static str> {
-        NonNull::new(unsafe { tailopus_create(48000, 2, 64000) })
+        Self::at_bitrate(64_000)
+    }
+
+    pub fn recording() -> Result<Self, &'static str> {
+        Self::at_bitrate(128_000)
+    }
+
+    fn at_bitrate(bitrate: c_int) -> Result<Self, &'static str> {
+        NonNull::new(unsafe { tailopus_create(48000, 2, bitrate) })
             .map(Self)
             .ok_or("TailOpus initialization failed")
     }
@@ -156,6 +164,51 @@ mod tests {
         let mut encoder = Encoder::new().unwrap();
         assert!(encoder.encode(&[0; 3839]).is_err());
         assert_eq!(encoder.encode(&[0; 3840]).unwrap()[0], 0xfc);
+    }
+
+    #[test]
+    fn a_recording_delays_sound_by_the_pre_skip_it_declares() {
+        let mut encoder = Encoder::recording().unwrap();
+        let mut decoder = Decoder::new().unwrap();
+        let heard: Vec<i16> = (0..10_u32)
+            .flat_map(|block| {
+                let mut samples = vec![0; 3840];
+                if block == 5 {
+                    samples[..64].copy_from_slice(&20_000_i16.to_le_bytes().repeat(32));
+                }
+                decoder.decode(block * 960, &encoder.encode(&samples).unwrap()).unwrap()
+            })
+            .collect::<Vec<u8>>()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|sample| i16::from_le_bytes([sample[0], sample[1]]))
+            .collect();
+        let peak = heard.iter().map(|sample| sample.unsigned_abs()).max().unwrap();
+        let first = heard.iter().position(|sample| sample.unsigned_abs() > peak / 2).unwrap();
+        let declared = usize::from(SkydiveCore::recording::movie::PRE_SKIP);
+        assert!((first as i64 - (5 * 960 + declared) as i64).abs() <= 8, "{first} {declared}");
+    }
+
+    #[test]
+    fn a_recording_keeps_more_of_the_sound_than_the_microphone() {
+        let bytes = |mut encoder: Encoder| -> usize {
+            let mut noise = 1_u32;
+            (0..50)
+                .map(|_| {
+                    let samples: Vec<u8> = (0..1920)
+                        .flat_map(|_| {
+                            noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                            ((noise >> 18) as i16).to_le_bytes()
+                        })
+                        .collect();
+                    encoder.encode(&samples).unwrap().len()
+                })
+                .sum()
+        };
+        let (recording, microphone) = (bytes(Encoder::recording().unwrap()), bytes(Encoder::new().unwrap()));
+        assert!((15_500..=16_500).contains(&recording), "{recording}");
+        assert!((6_500..=9_500).contains(&microphone), "{microphone}");
     }
 
     fn header(sequence_number: u16, timestamp: u32, marker: bool) -> RtpHeader {

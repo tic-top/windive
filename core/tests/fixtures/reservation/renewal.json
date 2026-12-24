@@ -1,0 +1,20 @@
+{"enabled":true,"steps":[
+  {"request":{"version":1,"now":0,"event":{"type":"refresh","composerVisible":false,"busy":false}},"response":{"version":1,"action":null,"release":[],"refreshAt":null}},
+  {"request":{"version":1,"now":0,"event":{"type":"refresh","composerVisible":true,"busy":true}},"response":{"version":1,"action":null,"release":[],"refreshAt":null}},
+  {"request":{"version":1,"now":0,"event":{"type":"refresh","composerVisible":true,"busy":false}},"response":{"version":1,"action":{"type":"prepare","generation":1},"release":[],"refreshAt":null}},
+  {"request":{"version":1,"now":10,"event":{"type":"refresh","composerVisible":true,"busy":false}},"response":{"version":1,"action":null,"release":[],"refreshAt":null}},
+  {"request":{"version":1,"now":100,"event":{"type":"answered","generation":1,"offer":{"endpoint":"http://127.0.0.1:1/realtime/sd","authorization":"synthetic-a","account":"account-a","body":{"session":{"type":"skydive","context":"one"},"transport":{"type":"webrtc","sdp":"v=0 reserved","instant_connect":true}}},"expires":"2026-12-23T08:01:00Z","wallMs":1798012800000}},"response":{"version":1,"action":null,"release":[],"refreshAt":50100}},
+  {"request":{"version":1,"now":50099,"event":{"type":"refresh","composerVisible":true,"busy":false}},"response":{"version":1,"action":null,"release":[],"refreshAt":50100}},
+  {"request":{"version":1,"now":50100,"event":{"type":"refresh","composerVisible":true,"busy":false}},"response":{"version":1,"action":{"type":"prepare","generation":2},"release":[],"refreshAt":55100}},
+  {"request":{"version":1,"now":50200,"event":{"type":"answered","generation":2,"offer":{"endpoint":"http://127.0.0.1:1/realtime/sd","authorization":"synthetic-a","account":"account-a","body":{"session":{"type":"skydive","context":"one"},"transport":{"type":"webrtc","sdp":"v=0 reserved","instant_connect":true}}},"expires":"2026-12-23T17:02:00+0900","wallMs":1798012850100}},"response":{"version":1,"action":null,"release":[1],"refreshAt":110100}},
+  {"request":{"version":1,"now":110100,"event":{"type":"refresh","composerVisible":false,"busy":false}},"response":{"version":1,"action":null,"release":[],"refreshAt":115100}},
+  {"request":{"version":1,"now":110200,"event":{"type":"refresh","composerVisible":true,"busy":false}},"response":{"version":1,"action":{"type":"prepare","generation":3},"release":[],"refreshAt":115100}},
+  {"request":{"version":1,"now":110300,"event":{"type":"failed","generation":3}},"response":{"version":1,"action":null,"release":[3],"refreshAt":115100}},
+  {"request":{"version":1,"now":110400,"event":{"type":"refresh","composerVisible":true,"busy":false}},"response":{"version":1,"action":null,"release":[],"refreshAt":115100}},
+  {"request":{"version":1,"now":115099,"event":{"type":"refresh","composerVisible":true,"busy":false}},"response":{"version":1,"action":null,"release":[],"refreshAt":115100}},
+  {"request":{"version":1,"now":115100,"event":{"type":"refresh","composerVisible":true,"busy":false}},"response":{"version":1,"action":null,"release":[2],"refreshAt":null}},
+  {"request":{"version":1,"now":115101,"event":{"type":"refresh","composerVisible":true,"busy":false}},"response":{"version":1,"action":{"type":"prepare","generation":4},"release":[],"refreshAt":null}},
+  {"request":{"version":1,"now":115200,"event":{"type":"failed","generation":9}},"response":{"version":1,"action":null,"release":[],"refreshAt":null}},
+  {"request":{"version":1,"now":115200,"event":{"type":"cancel"}},"response":{"version":1,"action":null,"release":[4],"refreshAt":null}},
+  {"request":{"version":1,"now":115300,"event":{"type":"answered","generation":4,"offer":{"endpoint":"http://127.0.0.1:1/realtime/sd","authorization":"synthetic-a","account":"account-a","body":{"session":{"type":"skydive","context":"one"},"transport":{"type":"webrtc","sdp":"v=0 reserved","instant_connect":true}}},"expires":"2026-12-23T08:01:00Z","wallMs":1798012800000}},"response":{"version":1,"action":null,"release":[],"refreshAt":null}}
+]}

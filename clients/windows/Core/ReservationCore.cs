@@ -3,16 +3,50 @@ using System.Text.Json.Nodes;
 
 sealed class ReservationCore : IDisposable
 {
-    internal enum ActionType { Prepare, Invalidate, ConnectReserved, ConnectOrdinary, ConnectionReady }
-    internal enum Reason { ScopeChanged, Expired, Cancelled, Refused }
-    internal enum Path { Reserved, Ordinary }
+    internal sealed record Offer(string Endpoint, string? Authorization, string? Account, JsonObject Body)
+    {
+        internal JsonObject Fields => new()
+        {
+            ["endpoint"] = Endpoint, ["authorization"] = Authorization, ["account"] = Account, ["body"] = Body.DeepClone()
+        };
+    }
 
-    internal sealed record Action(ActionType Type, ulong Generation, ulong? Handle = null,
-        Reason? Reason = null, Path? Path = null);
+    internal abstract record Event
+    {
+        internal sealed record Refresh(bool ComposerVisible, bool Busy) : Event;
+        internal sealed record Answered(ulong Generation, Offer Offer, string? Expires, ulong WallMs) : Event;
+        internal sealed record Failed(ulong Generation) : Event;
+        internal sealed record Start(Offer Offer) : Event;
+        internal sealed record Opened(ulong Generation) : Event;
+        internal sealed record Unopened(ulong Generation) : Event;
+        internal sealed record Cancel : Event;
+
+        internal JsonObject Fields => this switch
+        {
+            Refresh item => new() { ["type"] = "refresh", ["composerVisible"] = item.ComposerVisible, ["busy"] = item.Busy },
+            Answered item => new()
+            {
+                ["type"] = "answered", ["generation"] = item.Generation, ["offer"] = item.Offer.Fields,
+                ["expires"] = item.Expires, ["wallMs"] = item.WallMs
+            },
+            Failed item => new() { ["type"] = "failed", ["generation"] = item.Generation },
+            Start item => new() { ["type"] = "start", ["offer"] = item.Offer.Fields },
+            Opened item => new() { ["type"] = "opened", ["generation"] = item.Generation },
+            Unopened item => new() { ["type"] = "unopened", ["generation"] = item.Generation },
+            Cancel => new() { ["type"] = "cancel" },
+            _ => throw new InvalidDataException("Unknown reservation event")
+        };
+    }
+
+    internal enum ActionType { Prepare, Wait, ConnectReserved, ConnectOrdinary }
+
+    internal readonly record struct Action(ActionType Type, ulong Generation = 0);
+
+    internal sealed record Reply(Action? Action, ulong[] Release, ulong? RefreshAt);
 
     sealed class Handle : SafeHandle
     {
-        public Handle() : base(IntPtr.Zero, true) => SetHandle(skydive_reservation_new());
+        public Handle(bool enabled) : base(IntPtr.Zero, true) => SetHandle(skydive_reservation_new(enabled));
 
         public override bool IsInvalid => handle == IntPtr.Zero;
 
@@ -25,7 +59,7 @@ sealed class ReservationCore : IDisposable
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
-    static extern IntPtr skydive_reservation_new();
+    static extern IntPtr skydive_reservation_new([MarshalAs(UnmanagedType.U1)] bool enabled);
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
@@ -39,10 +73,11 @@ sealed class ReservationCore : IDisposable
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
     static extern void skydive_string_free(IntPtr text);
 
-    readonly Handle handle = new();
+    readonly Handle handle;
 
-    public ReservationCore()
+    public ReservationCore(bool enabled)
     {
+        handle = new(enabled);
         if (handle.IsInvalid) throw new InvalidOperationException("SkydiveCore reservation unavailable");
     }
 
@@ -55,36 +90,32 @@ sealed class ReservationCore : IDisposable
         finally { skydive_string_free(raw); }
     }
 
-    internal static Action? DecodeAction(string reply)
+    internal Reply Step(Event change, ulong nowMs) => Decode(Call(new JsonObject
     {
-        var decoded = JsonNode.Parse(reply)!.AsObject();
-        if (decoded["error"] is JsonValue error) throw new InvalidDataException($"Reservation core: {error}");
-        if (decoded["version"]?.GetValue<uint>() != 1) throw new InvalidDataException("Unknown reservation version");
-        if (decoded["action"] is not JsonObject action) return null;
-        var generation = action["generation"]?.GetValue<ulong>() ??
-            throw new InvalidDataException("Missing reservation action generation");
-        return action["type"]?.GetValue<string>() switch
+        ["version"] = 1, ["now"] = nowMs, ["event"] = change.Fields
+    }.ToJsonString()));
+
+    internal static Reply Decode(string text)
+    {
+        var reply = JsonNode.Parse(text)!.AsObject();
+        if (reply["error"] is JsonValue error) throw new InvalidDataException($"Reservation core: {error}");
+        if (reply["version"]?.GetValue<uint>() != 1) throw new InvalidDataException("Unknown reservation version");
+        Action? action = null;
+        if (reply["action"] is JsonObject step)
         {
-            "prepare" => new(ActionType.Prepare, generation),
-            "invalidate" => new(ActionType.Invalidate, generation, Reason: action["reason"]?.GetValue<string>() switch
+            ulong Generation() => step["generation"]?.GetValue<ulong>() ??
+                throw new InvalidDataException("Missing reservation generation");
+            action = step["type"]?.GetValue<string>() switch
             {
-                "scopeChanged" => Reason.ScopeChanged,
-                "expired" => Reason.Expired,
-                "cancelled" => Reason.Cancelled,
-                "refused" => Reason.Refused,
-                _ => throw new InvalidDataException("Unknown reservation invalidation reason")
-            }),
-            "connectReserved" => new(ActionType.ConnectReserved, generation, Handle: action["handle"]?.GetValue<ulong>() ??
-                throw new InvalidDataException("Missing reserved connection handle")),
-            "connectOrdinary" => new(ActionType.ConnectOrdinary, generation),
-            "connectionReady" => new(ActionType.ConnectionReady, generation, Path: action["path"]?.GetValue<string>() switch
-            {
-                "reserved" => Path.Reserved,
-                "ordinary" => Path.Ordinary,
-                _ => throw new InvalidDataException("Unknown reservation connection path")
-            }),
-            _ => throw new InvalidDataException("Unknown reservation action")
-        };
+                "prepare" => new(ActionType.Prepare, Generation()),
+                "wait" => new(ActionType.Wait, Generation()),
+                "connectReserved" => new(ActionType.ConnectReserved, Generation()),
+                "connectOrdinary" => new(ActionType.ConnectOrdinary),
+                _ => throw new InvalidDataException("Unknown reservation action")
+            };
+        }
+        return new(action, [.. reply["release"]!.AsArray().Select(item => item!.GetValue<ulong>())],
+            reply["refreshAt"]?.GetValue<ulong>());
     }
 
     public void Dispose() => handle.Dispose();

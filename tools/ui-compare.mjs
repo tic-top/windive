@@ -22,8 +22,8 @@ export const columns = [
 export const order = [
   'setup-welcome', 'setup-permissions', 'setup-shortcut', 'setup-microphone', 'setup-microphone-denied', 'setup-ready',
   'composer-idle', 'composer-hover', 'composer-typing', 'composer-working', 'composer-hover-working',
-  'composer-compact', 'composer-paused', 'composer-starting', 'composer-voice', 'composer-voice-working',
-  'composer-voice-stopped', 'composer-notice', 'composer-coach', 'composer-takeover', 'composer-takeover-compact',
+  'composer-compact', 'composer-starting', 'composer-voice', 'composer-voice-working',
+  'composer-voice-muted', 'composer-notice', 'composer-coach', 'composer-takeover', 'composer-takeover-compact',
   'composer-menu', 'settings', 'confirmation', 'composer-idle-dark', 'setup-welcome-dark', 'settings-dark'
 ]
 

@@ -3,7 +3,7 @@ using System.Drawing;
 using System.Text.Json;
 using System.Threading.Channels;
 
-if (args is ["--tailrtc-audio-helper"])
+if (args is ["--ice-events", "--rate-events", "--tailrtc-audio-helper"])
 {
     using var stdin = Console.OpenStandardInput();
     using var stdout = Console.OpenStandardOutput();
@@ -11,6 +11,9 @@ if (args is ["--tailrtc-audio-helper"])
     var answer = (await TailRtcFrame.ReadAsync(stdin, default)).ParseControl();
     if (!answer.GetProperty("type").ValueEquals("answer")) throw new InvalidDataException("Expected an RTC answer.");
     await TailRtcFrame.Control(new { type = "ready" }).WriteAsync(stdout, default);
+    await TailRtcFrame.Control(new { type = "rate", bitrate = 2_000_000 }).WriteAsync(stdout, default);
+    await TailRtcFrame.Control(new { type = "ice", state = "disconnected" }).WriteAsync(stdout, default);
+    await TailRtcFrame.Control(new { type = "ice", state = "connected" }).WriteAsync(stdout, default);
     await stdin.CopyToAsync(Stream.Null);
     return;
 }
@@ -38,7 +41,11 @@ if (args is ["--pattern", var width, "682"])
     return;
 }
 
-if (args is [] or ["--tailrtc-audio"]) await TailRtcAudioChecks.Run();
+if (args is [] or ["--tailrtc-audio"])
+{
+    await TailRtcAudioChecks.Run();
+    await TailRtcAudioChecks.RunMicrophone();
+}
 if (args is ["--tailrtc-audio"]) return;
 
 static async Task CheckVideoLogs(int width)
@@ -157,7 +164,8 @@ var commands = new NativeCommands(application, value => peer.Send(JsonSerializer
     if (second) return Task.FromResult(true);
     Volatile.Write(ref second, true);
     return Task.FromResult(false);
-}, () => Task.CompletedTask, () => { }) { StrictFrames = true };
+}, () => Task.CompletedTask, () => { })
+    { StrictFrames = true, ActionFailed = (notice, _) => Fail(new InvalidDataException(notice)) };
 Task pending = Task.CompletedTask;
 peer.Failed += Fail;
 peer.KeyFrameRequested += NativeVideo.RequestKeyFrame;
@@ -173,12 +181,19 @@ peer.Message += json => Post(() =>
     else if (state.Effects.Contains(ApplicationCore.Effect.Commands)) pending = commands.AcceptAsync(message, state);
 });
 await peer.StartAsync(test.AnswerAsync, token);
+using var recording = stats ? null : new RecordingChecks(peer, 60);
+bool finishing = false;
 void Push(byte[] data, long ticks)
 {
+    if (finishing)
+    {
+        if (peer.TryPush(data, ticks)) recording?.Sent(ticks);
+        return;
+    }
     var stamp = RealtimeInspection.CaptureTime(ticks);
     if (!stats && !commands.RecordFrame(stamp.Milliseconds, size, commands.FrameGeneration)) return;
-    peer.TryPush(SessionCore.WithTiming(data, stamp.FixedPoint,
-        258, long.MinValue, [2, 1, 255, 255, 255, 255, 0, 0, 0, 0]), ticks);
+    if (peer.TryPush(SessionCore.WithTiming(data, stamp.FixedPoint,
+        258, long.MinValue, [2, 1, 255, 255, 255, 255, 0, 0, 0, 0]), ticks)) recording?.Sent(ticks);
 }
 async Task Capture()
 {
@@ -213,6 +228,11 @@ try
     if (stats && transport.Snapshot(Stopwatch.GetTimestamp()) is not { WrittenFrames: > 0, RtpPackets: > 0, RtpBytes: > 0 })
         throw new InvalidOperationException("Missing video transport statistics");
     Console.WriteLine(result);
+    finishing = true;
+    if (recording != null) await recording.Finish(peer, async () =>
+    {
+        for (var tail = Stopwatch.StartNew(); tail.ElapsedMilliseconds < 800;) (await events.Reader.ReadAsync(token))();
+    }, token);
 }
 finally
 {

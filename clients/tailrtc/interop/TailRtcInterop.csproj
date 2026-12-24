@@ -7,6 +7,8 @@
   </PropertyGroup>
   <Import Project="../../../tests/NativePeer/NativePeer.props" />
   <ItemGroup>
-    <Compile Include="../../windows/Transport/IRealtimePeer.cs;../../windows/Transport/TailRtcPeer.cs;../../windows/Transport/NativeAudioInput.cs;../../windows/Transport/NativeAudio.cs" />
+    <Compile Include="../../windows/Transport/IRealtimePeer.cs;../../windows/Transport/TailRtcPeer.cs;../../windows/Transport/DefaultMicrophone.cs;../../windows/Transport/NativeAudioInput.cs;../../windows/Transport/NativeAudio.cs" />
+    <Compile Include="../../windows/Core/SpeechMeter.cs" />
   </ItemGroup>
+  <Import Project="../../../tests/SessionCore.targets" />
 </Project>

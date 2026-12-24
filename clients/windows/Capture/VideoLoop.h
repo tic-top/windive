@@ -80,7 +80,7 @@ struct CaptureRefresh {
 template<class Feed, class Composition>
 void runVideoLoop(Feed& source, Composition& composer, TailEncoder& encoder, ID3D11DeviceContext* context, bool pattern,
                   bool composing, double refresh, const std::atomic_bool& closed, HANDLE timer) {
-    auto cadence = skydive_video_cadence_init(60, refresh);
+    auto cadence = skydive_video_cadence_init(encoder.fps, refresh);
     auto control = GetStdHandle(STD_INPUT_HANDLE);
     double start = nowMs(), lastFrame = start, retry = start;
     int next = 0, pendingTick = 0;
@@ -111,6 +111,13 @@ void runVideoLoop(Feed& source, Composition& composer, TailEncoder& encoder, ID3
             BYTE command;
             DWORD received;
             if (!ReadFile(control, &command, 1, &received, nullptr) || !received) return;
+            if (command == 'Q') {
+                BYTE estimate[4];
+                for (BYTE& part : estimate)
+                    if (!ReadFile(control, &part, 1, &received, nullptr) || !received) return;
+                available -= std::min<DWORD>(available, sizeof estimate);
+                encoder.setEstimate(int64_t(estimate[0]) | int64_t(estimate[1]) << 8 | int64_t(estimate[2]) << 16 | int64_t(estimate[3]) << 24);
+            }
             if (command == 'K' || command == 'R') requestKey();
             if ((command == 'H' || command == 'S') && !pattern && cursorHidden != (command == 'H')) {
                 cursorHidden = command == 'H';

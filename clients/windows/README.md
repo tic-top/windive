@@ -38,9 +38,9 @@ NMAKE 分别缓存视频程序和探针的 C++ 主体，各编译一次，再链
 - 打开桌面版 `OpenSkydive.exe`，或按 Ctrl+Alt+Space 唤出顶部浮条。输入任务按 Enter 发送。左侧省略号打开菜单。多显示器时可在共享前选屏。
 - 拖动空输入框、浮条空白处、状态提示或收起条左端的圆点可移动窗口。展开和收起共用拖动位置，退出应用后恢复默认位置。工作或语音期间点左上角 × 收起，空闲时点 × 隐藏窗口并保留输入草稿。点击收起条的小图标展开编辑器；工作期间点通知区图标则停止并隐藏。
 - 报错时点击提示右侧的复制图标，可复制完整错误（包括被省略的文字），再按 Ctrl+V 粘贴。粘贴给他人前请确认内容适合分享。
-- 语音监听期间遇到临时服务故障，旧会话结束后，空输入框下的提示旁会出现 **Reconnect voice**。点击后重新建立语音连接，不会自动重发任务或重复操作。需要续接已有检查点时仍须在菜单中显式选择。延迟监测的 `stop` 行仅记录白名单内的服务错误码和类型（`serverCode`、`serverType`），未知值记为 `other`，缺失值为 `null`，不记录错误正文。
+- 语音监听期间断线会自动重连，规则在 `core/src/application/reconnect.rs`。延迟监测的 `stop` 行仅记录白名单内的服务错误码和类型（`serverCode`、`serverType`），未知值记为 `other`，缺失值为 `null`，不记录错误正文。
 - 发送后状态条不抢焦点，点击文字展开。文字任务中点 Stop 结束会话，语音监听中点 Stop 暂停，点 ▶ 恢复。物理接管不需要手动恢复。模型指针在状态条覆盖区域操作时，状态条暂时隐藏。无法应用窗口采集策略时回退到最小化。通知区菜单 Quit 退出。
-- 原版记录提供顶部居中位置。Windows 展开时为共享提示和选屏保留空间，收起态参照 Swift 的 `compactControls`。正常启动不显示测速窗。
+- 浮条默认位于顶部中央。Windows 展开时为共享提示和选屏保留空间，收起态参照 Swift 的 `compactControls`。正常启动不显示测速窗。
 
 ## 实时延迟监测（本机可选）
 
@@ -69,13 +69,13 @@ NMAKE 分别缓存视频程序和探针的 C++ 主体，各编译一次，再链
 - `ready` 的 `frameAgeMs` 是收到这批命令时的值。`sample` 的 `sinceReadyMs` 和小窗的 Last ready batch 表示距上一次收到命令批的时间。暂停时，上一批的画面年龄不能当作实时延迟。
 - `sameCaptureBatches` 统计连续几批命令的首个 ready 动作携带相同的采集时间戳。无效或缺失时中断计数，日志不写原始时间戳。连续引用同一时刻不代表客户端停止发帧。
 - `action` 的 `data.action` 只标注共享核心的动作类别。最后一个动作本身不能证明关闭原因。
-- `stop` 记录首次进入客户端关闭流程的来源。`TaskFinished` 表示核心在任务结束时要求断开，`SessionClosed` 表示收到关闭事件。`reason` 按原版协议记录只保留 `client_closed`、`expired`、`protocol_error`、`server_closed`，其他字符串归为 `unknown`。异常只记类型。来源标签用于本机诊断，不参与重连或超时决策。
+- `stop` 记录首次进入客户端关闭流程的来源。`TaskFinished` 表示核心在任务结束时要求断开，`SessionClosed` 表示收到关闭事件。`reason` 只保留 `client_closed`、`expired`、`protocol_error`、`server_closed`，其他字符串归为 `unknown`。异常只记类型。来源标签用于本机诊断，不参与重连或超时决策。
 - `cleanupMs` 是从 `stop` 到监测器开始释放资源的时间。`end` 是最后一次采样，不代表任务成功或进程退出。精简记录不采样，没有 `end`。旧版日志、进程突然退出或日志丢失时可能缺少关闭记录。
 
 ### 焦点、恢复和接管的证据范围
 
-- 原版帧提交检查停止状态和 `composerFocused`，接受 `capturedAt >= resumeTime`。Windows 对恢复后的第一帧沿用关键帧、单调时间戳、动作刷新与高清检查限制。聚焦对象参照 [Composer.swift](../macos/UI/Composer.swift#L174) 的文本编辑器绑定。窗口激活不代表编辑器获得焦点。
-- 原版指针状态和交还 及 输入仲裁和 NACK 区分用户与模型位置、指针输入与点击。Windows 在模型持有指针时核对预期位置，没有模型指针时核对相邻的系统位置。位移检查不能识别设备来源或没有位移的触控手势。物理接管由 core 中的统一效果中断当前批次、释放模型输入并清除旧指针目标；视频不中断。Windows 特有的原始输入/HID 映射仍由原生层提供，原版没有可供照搬的 Windows HID 手势阈值。
+- 帧提交检查停止状态和 `composerFocused`，接受 `capturedAt >= resumeTime`。Windows 对恢复后的第一帧沿用关键帧、单调时间戳、动作刷新与高清检查限制。聚焦对象参照 [Composer.swift](../macos/UI/Composer.swift#L174) 的文本编辑器绑定。窗口激活不代表编辑器获得焦点。
+- 指针交还与输入仲裁 区分用户与模型位置、指针输入与点击。Windows 在模型持有指针时核对预期位置，没有模型指针时核对相邻的系统位置。位移检查不能识别设备来源或没有位移的触控手势。物理接管由 core 中的统一效果中断当前批次、释放模型输入并清除旧指针目标；视频不中断。Windows 特有的原始输入/HID 映射仍由原生层提供。
 - 监测日志新增 `gate`（语音暂停、输入框焦点）、`pointerInterruption`（指针中断）和 `framesSkipped`（采样间隔内未提交的普通帧按原因计数），都不记录坐标或输入内容。
 
 ## 原生实时版
@@ -89,6 +89,7 @@ call .\BuildNative.cmd bin\native-x64
 cd bin\native-x64
 OpenSkydive.exe --windows-probe
 OpenSkydive.exe --input-probe
+OpenSkydive.exe --ink-benchmark
 cd ..\..\..\..
 dotnet run --project tests/NativeSession -- --rtc-loopback clients/windows/bin/native-x64 --stats --steady
 dotnet run --project tests/NativeSession -- --rtc-loopback clients/windows/bin/native-x64
@@ -96,13 +97,13 @@ dotnet run --project tests/NativeSession -- --rtc-loopback clients/windows/bin/n
 
 - `--stats` 通过两个本机 WebRTC 对端收发 1600×1000 合成动态图。预热 2 秒后计 8 秒，`--steady` 改为预热 10 秒后计 20 秒。`receiveFps` 统计重组的 H.264 帧，不含解码。`payloadKbps` 不含网络协议开销。
 - 无 `--stats` 的回环通过 FFmpeg 解码绿蓝目标，从收到的视频提取 STIME，回送对应帧的命令，验证四条动作回执。设置 `SKYDIVE_FFMPEG` 为可信 `ffmpeg.exe` 的绝对路径，或将它放在 PATH。正常实时会话不启动 FFmpeg。
-- `--windows-probe` 使用本进程窗口验证排除标志、预览、透明标注和画布关闭重开，并按 [`controls/composer.json`](../../core/tests/fixtures/controls/README.md) 对浮条的真实控件回放悬停、按下、移出、松开和输入。`--input-probe` 使用模拟输入。这两项均不调用真实屏幕捕获或麦克风。
+- `--windows-probe` 使用本进程窗口验证排除标志、预览、透明标注和画布关闭重开，并按 [`controls/composer.json`](../../core/tests/fixtures/controls/README.md) 对浮条的真实控件回放悬停、按下、移出、松开和输入。它还在临时目录用虚构任务读写加密任务库，走真实的 DPAPI 和 `winsqlite3`，结束后删除目录，不打开用户的任务库。`--input-probe` 使用模拟输入。这两项均不调用真实屏幕捕获或麦克风。`--ink-benchmark` 在窗口测试的桌面锁内打印 1024 条标记时整屏重画和缓存图层加窗口更新的每帧耗时，除笔迹在计时中途放完会报错外不做判定，CI 不运行；长笔迹每帧中位数不超过 200 ms 的检查仍在 `--windows-probe` 里。
 - `--ui-snapshots <目录> [--dpi-unaware]` 用假数据把本进程自己的窗口（各步引导、控制窗各状态、右键菜单、设置、确认面板）画到 PNG：窗口放在屏幕外，用 `PrintWindow` 只打印自己的 HWND，不读桌面、不联网、不开麦克风、不注册热键、不写设置。`--dpi-unaware` 按 96 DPI 排版，相当于 100% 缩放。macOS 的 `--ui-snapshots <目录>` 输出同名文件，对照图在 `docs/ui-snapshots/`。
 - 和 Mac 一样，默认信令地址是 `https://chatgpt.com/realtime/sd`。两端首次引导都检查 ChatGPT 账号，选择 **Open desktop app** 登录后点 **Check again**。开始会话时再次调用内置助手 `codex app-server`，不读凭据文件。发往官方端点的 offer 和 User-Agent 使用 Mac 平台标识。
 - Windows 查找当前用户安装的 Codex 或 ChatGPT 桌面应用，仅接受包族匹配、Store 签名且状态正常的 MSIX 包。助手应在包内 `app\resources\codex.exe` 或 `app\resources\codex-cli\bin\codex.exe`。`CODEX_CLI_PATH` 只能指定其中一个可信候选的完整路径。系统 PATH、独立 CLI、npm 启动脚本及旧的 `SKYDIVE_CODEX` 不参与查找。`OpenSkydive.exe --login-helper-probe` 只检查定位，不启动助手或读取登录信息。
 - 也可以在启动时将 `SKYDIVE_SIGNAL` 设为可信 SD 服务的完整 HTTPS 地址或回环 HTTP 地址，此时不发送 ChatGPT 凭据，offer 用 Windows 平台标识。服务需接受 Windows 的 WebRTC offer，支持 H.264、Opus 和有序数据通道 0，返回匹配的 `session.created`。真实控制要求连续 `batch_seq` 及命中已发送帧的 `input_video_capture_ntp_ms`。
 - `--realtime --pattern` 只发送合成图。若使用上面的构建路径，在仓库根目录运行 `npm ci --prefix tests/replay --ignore-scripts` 后执行 `node tools/sd-probe.mjs clients/windows/bin/native-x64/OpenSkydive.exe`，可在本机自动启动回放网关并检查双目标命中及回执，不需要官方授权。
-- 不带参数启动或 `--realtime` 时，首次先显示引导窗，然后打开控制窗，任务框为空。`--realtime --execute "任务"` 会预填任务。`--realtime --voice` 直接开始只用语音的会话。流程和文案与 macOS 浮条相同，见 macOS baseline：选择显示器，点 Send 开始文字任务，点 Speak to Skydive 开始语音会话；任务、画布和检查点在右键菜单中，采集选项和推理强度在设置中。通知区菜单的 Quit 退出，Ctrl+Alt+Space 重新打开。按 Ctrl+Shift+. 或 1 秒内按两次 Esc 停止并隐藏窗口。
+- 不带参数启动或 `--realtime` 时，首次先显示引导窗，然后打开控制窗，任务框为空。`--realtime --execute "任务"` 会预填任务。`--realtime --voice` 直接开始只用语音的会话。流程和文案与 macOS 浮条相同，见 macOS baseline：选择显示器，点 Send 开始文字任务，点 Speak to Skydive 开始语音会话；任务、画布和检查点在右键菜单中，采集选项、推理强度、快捷键、自定义指令、默认保存文件夹和 ChatGPT 登录在设置中，保存于 `%LOCALAPPDATA%\OpenSkydive\preferences.json`。通知区菜单的 Quit 退出，Ctrl+Alt+Space 重新打开。按 Ctrl+Shift+. 或 1 秒内按两次 Esc 停止并隐藏窗口。
 - 单独 `dotnet publish` 只构建主程序。实时模式还需要同目录的 `SkydiveCore.dll`、`NativeVideo.exe` 和 `windive-rtc.exe`，详见 [原生视频源](NativeVideo.md)。它实测后选用编码器，所有显卡的硬件编码器都不可用时才用 Windows 软件编码，不要求独立显卡。
 - SIPSorcery 只作为测试项目里的本机回环应答端，不随产品分发。回环命令使用指定构建目录中的两个辅助程序，不会采集桌面、录音或调用模型。运行不带 `--rtc-loopback` 的 `NativeSession` 和 `NativePeer` 测试前，先从仓库根目录执行 `node clients/tailrtc/build.mjs` 构建宿主平台的测试助手。
 
@@ -114,7 +115,7 @@ dotnet run --project tests/NativeSession -- --rtc-loopback clients/windows/bin/n
 
 Windows 将有设备句柄的 `WM_INPUT` 键鼠按放、滚轮、移动和设备移除事件交给 Rust，过滤没有设备句柄的模型 `SendInput`。精确式触控板的滚动和轻点到达应用时没有设备句柄，因此使用其 HID 报告（`Input/RawInput.cs`），保留同一消息中每份报告的按放变化。静止手指和手掌不算输入。客户端还核对系统指针与预期位置，补充检测未收到原始鼠标事件的位移。
 
-Rust 决定 `computer.input.nack` 的范围（`pointer/keyboard/all`）和接管效果。接管取消当前命令、跳过旧队列、释放模型按键并清除旧指针及检查目标，视频继续提交。用户仍按住键或按钮时，即使有新画面也不允许普通模型动作。所有按键和按钮松开后，还需满足静默期和画面时效条件。输入框聚焦期间暂停画面、麦克风提交和命令执行，仍跟踪设备按放。失焦、隐藏或最小化只解除焦点限制，不解除语音 Stop。
+Rust 决定 `computer.input.nack` 的范围（`pointer/keyboard/all`）和接管效果。与正在执行的命令冲突的活动会取消当前命令、跳过旧队列、释放模型按键并清除旧指针及检查目标；不冲突的活动只跳过冲突的命令，例如移动鼠标不打断打字和按住的键。视频继续提交。用户仍按住键或按钮时，即使有新画面也不允许普通模型动作。所有按键和按钮松开后，还需满足静默期和画面时效条件。输入框聚焦期间暂停画面、麦克风提交和命令执行，仍跟踪设备按放。失焦、隐藏或最小化只解除焦点限制，不解除语音 Stop。
 
 模型指针单独绘制。控制窗、用户指针、动作预览和透明标注层请求系统排除采集；设置中开启 “Include OpenSkydive windows in realtime video” 后，除指针窗外的这些窗口进入画面。独立画布留在共享画面中，可在任务结束后重开。
 
@@ -122,11 +123,11 @@ Rust 决定 `computer.input.nack` 的范围（`pointer/keyboard/all`）和接管
 
 与 macOS 相同，放置规则都来自 core（`core/src/display/`）。默认采集系统光标（WGC `IsCursorCaptureEnabled`），模型指针窗留在画面中，对应 Mac `includeUI=false`、`compositeCursor=false`。在设置中勾选 “Draw the system pointer into realtime video” 后关闭采集光标、排除模型指针窗，helper 按 `GetCursorPos` 在活动区合成一个系统箭头（`OCR_NORMAL`，按显示器 DPI 取尺寸和热点），位置由 `skydive_cursor_rect` 计算。
 
-指针与 macOS 相同：`computer.move` 沿 core 的运动路径移动系统指针（应用能收到 hover），从第一次指针动作起系统指针归模型，用户位置显示为用户箭头；最后一次移动、点击、拖动、滚动或释放 350 ms 后（拖动中不算）交还：若指针仍在模型放下的位置，就回到用户原位，否则留在用户移到的地方（`RealtimePointer.ReturnWhenIdle`，对应 Mac `returnWhenIdle`）。Windows 普通模型移动用 `SendInput` 产生 hover，不在 UI 线程同步轮询光标；物理输入和未达位置都交由 core takeover 仲裁。系统指针交还和点击前定位沿 `handover` 使用 `SetCursorPos`，对应 Mac 的 `CGWarpMouseCursorPosition`。Mac 在模型控制期间隐藏系统指针，Windows 不能隐藏别的进程的光标，所以屏幕上系统光标仍在模型箭头下方；视频里默认模式在这段时间关闭 WGC 光标采集（helper 命令 `H`/`S`），画面只有模型箭头，与 Mac 一致。合成模式照常画箭头，也与 Mac 一致。SendInput 产生的移动没有设备句柄，不算用户输入（`Realtime.PhysicalInput`）。
+指针与 macOS 相同：`computer.move` 沿 core 的运动路径移动系统指针（应用能收到 hover），从第一次指针动作起系统指针归模型，用户位置显示为用户箭头；最后一次移动、点击、拖动、滚动或释放 350 ms 后（拖动中不算）交还：指针仍在目标屏内就回到用户原位，不管用户是否已经推动鼠标；已离开目标屏，或归还途中用户又移动了鼠标，就留在用户移到的地方（`RealtimePointer.ReturnWhenIdle`，对应 Mac `returnWhenIdle`）。Windows 普通模型移动用 `SendInput` 产生 hover，不在 UI 线程同步轮询光标；物理输入和未达位置都交由 core takeover 仲裁。系统指针交还和点击前定位沿 `handover` 使用 `SetCursorPos`，对应 Mac 的 `CGWarpMouseCursorPosition`。Mac 在模型控制期间隐藏系统指针，Windows 不能隐藏别的进程的光标，所以屏幕上系统光标仍在模型箭头下方；视频里默认模式在这段时间关闭 WGC 光标采集（helper 命令 `H`/`S`），画面只有模型箭头，与 Mac 一致。合成模式照常画箭头，也与 Mac 一致。SendInput 产生的移动没有设备句柄，不算用户输入（`Realtime.PhysicalInput`）。
 
-两块以上显示器时可在设置中勾选 “Share all displays with Skydive for this app run”。显示器按左、上、设备名排序，活动屏另加 112 像素缩略栏，竖屏用底栏，其余用右栏。helper 为每块屏各开一个 WGC 会话，约每秒刷新一次缩略图，GPU 上用 VideoProcessor 缩放、D2D 绘边框，再转 NV12 编码。鼠标所在屏为红框，其余灰框。每帧附带 helper 按当时指针位置算出的 SVIEW，单屏不发 SVIEW。模型移到缩略图上只预看，左键点击后切到该屏，等新屏首帧送出后才回执。高清帧同样带栏，栏宽按比例放大，坐标经 `skydive_display_remap` 映射回普通帧。布局、命中、路由和 SVIEW 载荷都调用与 Mac 相同的 C ABI，差异见 `core/DISPLAY-DIVERGENCES.md`。
+两块以上显示器时可在设置中勾选 “Share all displays with Skydive for this app run”。显示器按左、上、设备名排序，活动屏另加 112 像素缩略栏，竖屏用底栏，其余用右栏。helper 为每块屏各开一个 WGC 会话，约每秒刷新一次缩略图，GPU 上用 VideoProcessor 缩放、D2D 绘边框，再转 NV12 编码。只有鼠标所在屏描红框，还没有画面的缩略图填灰色。每帧附带 helper 按当时指针位置算出的 SVIEW，单屏不发 SVIEW。模型移到缩略图上只预看，左键点击后切到该屏，等新屏首帧送出后才回执。高清帧同样带栏，栏宽按比例放大，坐标经 `skydive_display_remap` 映射回普通帧。布局、命中、路由和 SVIEW 载荷都调用与 Mac 相同的 C ABI。
 
-`NativeVideo.exe --compose-probe <目录>` 不需要第二块屏。它在主屏旁虚构横屏和竖屏显示器，用纯色纹理检查红灰边框、缩略图、活动区、栏底、箭头和编码，再用 WGC 仅采集探针自己创建的测试卡窗口，检查绿色目标。每组写出画布 `.bmp` 与编码后的 `.h264`，标准输出逐组打印 `PASS/FAIL`、布局、SVIEW 和缩略图矩形。
+`NativeVideo.exe --compose-probe <目录>` 不需要第二块屏。它在主屏旁虚构横屏和竖屏显示器，用纯色纹理检查红框、缩略图、活动区、栏底、箭头和编码，再用 WGC 仅采集探针自己创建的测试卡窗口，检查绿色目标。每组写出画布 `.bmp` 与编码后的 `.h264`，标准输出逐组打印 `PASS/FAIL`、布局、SVIEW 和缩略图矩形。
 
 最后一组必须有可绘制的交互桌面。`windowProbe=disconnected` 或 `locked` 表示未完成窗口验证，须重连并解锁远程桌面，保持窗口可见再运行；前三组成功不代表 WGC 通过。探针先画测试卡，再开始采集。若 1 秒内未看到绿色目标，重建一次帧池和会话，总等待仍为 3 秒。`noFrame`、`stale`、`wrongColor` 分别表示未取得帧、只收到旧帧、取得新帧但未看到预期色块。所有未通过情况均返回非零，不用离屏图替代窗口帧。
 
@@ -434,7 +435,7 @@ NVIDIA 窗口组还主动释放了 3 张旧帧。全程时隙缺口均发生在�
 
 ## 不操作桌面的验证
 
-从仓库根运行 `dotnet run --project tests/NativeCommands` 验证动作队列。设置 `SKYDIVE_FFMPEG` 后运行 `dotnet run --project tests/NativeSession`，使用带 libx264 的 FFmpeg 合成、解码两张目标帧，经过本机 WebRTC 和原生动作队列，不要求 Windows GPU。Windows 构建后运行 `--input-probe` 和 `--rtc-loopback` 验证原生输入计划及硬编回环，不调用真实 SendInput。`tests/WindowsPointer` 还用虚拟时钟验证指针运动：按 96 / DPI 换算成桌面点后与 Mac 共用 core 的计划，拖动时系统指针逐步跟随，取消和用户接管立即停止。速度预设由 `SKYDIVE_CURSOR_SPEED`（`deliberate`、`balanced`、`fast`）设置，默认 balanced。
+从仓库根运行 `dotnet run --project tests/NativeCommands` 验证动作队列。设置 `SKYDIVE_FFMPEG` 后运行 `dotnet run --project tests/NativeSession`，使用带 libx264 的 FFmpeg 合成、解码两张目标帧，经过本机 WebRTC 和原生动作队列，不要求 Windows GPU。Windows 构建后运行 `--input-probe` 和 `--rtc-loopback` 验证原生输入计划及硬编回环，不调用真实 SendInput。`tests/WindowsPointer` 还用虚拟时钟验证指针运动：按 96 / DPI 换算成桌面点后与 Mac 共用 core 的计划，拖动时系统指针逐步跟随，取消和用户接管立即停止。速度预设在设置的 Mouse speed 里选，默认 balanced。
 
 ### 计时口径
 

@@ -56,7 +56,10 @@ use serde_json::{Value, json};
 use super::command::{ACTION_KINDS, ACTION_VERSION, Command};
 use crate::session_info::Platform;
 use super::confirm::{self, Outcome};
+use super::fault;
 use super::held;
+use super::keyboard;
+use super::scope::{Activity, Scope};
 use super::preview::{self, Frame};
 use super::value::{Object, integer, number};
 use super::{Failure, Session};
@@ -148,7 +151,7 @@ pub(crate) fn allowed_without_input(kind: &str) -> bool {
 #[derive(Clone, Copy, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FramePolicy {
-    needs_frame: bool,
+    pub(crate) needs_frame: bool,
     require_recorded_frame: bool,
 }
 
@@ -159,9 +162,9 @@ pub(crate) fn frame_policy(kind: &str) -> FramePolicy {
     }
 }
 
-fn apply(session: &mut Session, request: &Value, allowed: bool) -> Reply {
+fn apply(session: &mut Session, request: &Value, permits: &dyn Fn(Scope) -> bool) -> Reply {
     let gate = field(request, "gate")?;
-    let input = flag(gate, "input")? && allowed;
+    let input = flag(gate, "input")?;
     let frame = flag(gate, "frame")?;
     let reviewing = gate.get("reviewing").map_or(Ok(false), |_| flag(gate, "reviewing"))?;
     let reviewed = gate.get("reviewed").map_or(Ok(false), |_| flag(gate, "reviewed"))?;
@@ -183,17 +186,31 @@ fn apply(session: &mut Session, request: &Value, allowed: bool) -> Reply {
         if !input {
             return allowed_without_input(&command.kind);
         }
+        if !permits(Scope::of(&command.kind)) && !allowed_without_input(&command.kind) {
+            freshness.lose(command, now_ntp);
+            return false;
+        }
         if !frame_policy(&command.kind).needs_frame {
             return true;
         }
         if !frame || stale.contains(&command.id.as_str()) {
             return false;
         }
-        freshness.accepts(command, now_ntp)
+        if command.partial {
+            return freshness.current(command, now_ntp);
+        }
+        let accepted = freshness.accepts(command, now_ntp);
+        if !accepted && freshness.interrupted(command) {
+            freshness.lose(command, now_ntp);
+        }
+        accepted
     })?;
-    if !input || !frame || session.safety.checking() || reviewing {
+    if !input || reviewing {
         queue.clear_previews();
+    } else if !frame || session.safety.checking() {
+        queue.suspend_previews();
     }
+    queue.keep_previews(permits);
     let cancellation = if reviewing { queue.take_review_cancellation() } else { None };
     let stop = queue.has_stop();
     Ok(json!({
@@ -207,10 +224,10 @@ fn apply(session: &mut Session, request: &Value, allowed: bool) -> Reply {
     }))
 }
 
-fn on_session(session: &mut Session, op: &str, request: &Value, allowed: bool) -> Reply {
+fn on_session(session: &mut Session, op: &str, request: &Value, permits: &dyn Fn(Scope) -> bool) -> Reply {
     match op {
         "batch" => Ok(json!(session.queue.accept_batch(request.get("seq"))?)),
-        "apply" => apply(session, request, allowed),
+        "apply" => apply(session, request, permits),
         "safety" => {
             let stop = session.safety.update(object(request, "event")?)?;
             Ok(stop.map_or(Value::Null, |stop| json!(stop.name())))
@@ -231,19 +248,39 @@ fn on_session(session: &mut Session, op: &str, request: &Value, allowed: bool) -
             session.freshness.interrupt(whole(request, "nowNtp")?);
             Ok(Value::Null)
         }
+        "reviewApproved" => Ok(confirm::approved(session, whole(request, "nowNtp")?)),
         "fresh" => Ok(json!(session.freshness.accepts(&command(request)?, whole(request, "nowNtp")?))),
         "startNext" => Ok(optional(session.queue.start_next())),
         "endActive" => {
             session.queue.end_active();
             Ok(Value::Null)
         }
+        "interruptTyping" => Ok(commands(&session.queue.interrupt_typing(text(request, "id")?, text(request, "status")?, text(request, "code")?))),
         "takeReviewCancellation" => Ok(optional(session.queue.take_review_cancellation())),
-        "drain" => Ok(commands(&session.queue.drain())),
+        "drain" => Ok(commands(&session.queue.drain_with(request.get("code").and_then(Value::as_str)))),
+        "yield" => {
+            let activity = Activity::from_raw(whole(request, "activity")?).ok_or_else(|| bad("unknown activity"))?;
+            let dropped = session.queue.yield_to(activity, text(request, "code")?);
+            for command in &dropped {
+                session.freshness.lose(command, i64::MAX);
+            }
+            Ok(json!({"skipped": commands(&dropped), "releaseKeys": activity.releases_keys()}))
+        }
+        "fail" => {
+            let reason = text(request, "reason")?;
+            let reason = fault::Reason::parse(reason).ok_or_else(|| bad(format!("unknown reason {reason}")))?;
+            Ok(fault::settle(session, &command(request)?, reason, flag(request, "reviewed")?, whole(request, "nowNtp")?))
+        }
         "clearPreviews" => {
             session.queue.clear_previews();
             Ok(Value::Null)
         }
+        "suspendPreviews" => {
+            session.queue.suspend_previews();
+            Ok(Value::Null)
+        }
         "previews" => Ok(session.queue.previews().iter().map(preview::Preview::to_json).collect()),
+        "draft" => Ok(session.queue.draft().unwrap_or(Value::Null)),
         "marks" => {
             let frame = frame(field(request, "frame")?)?;
             Ok(preview::marks(session.queue.previews(), &frame).iter().map(preview::Mark::to_json).collect())
@@ -281,7 +318,7 @@ fn stateless(op: &str, request: &Value) -> Reply {
             let updates = updates(request)?;
             Ok(updates
                 .iter()
-                .filter_map(Command::from_update)
+                .filter_map(|update| Command::from_update(update).or_else(|| Command::opening_text(update)).or_else(|| Command::opening_ink(update)))
                 .map(|command| {
                     let policy = frame_policy(&command.kind);
                     json!({
@@ -304,6 +341,11 @@ fn stateless(op: &str, request: &Value) -> Reply {
             let lines = u32::try_from(whole(request, "lines")?).map_err(|_| bad("lines must fit in 32 bits"))?;
             let (delta, carry) = super::wheel::delta(real(request, "points")?, lines, real(request, "carry")?);
             Ok(json!({"delta": delta, "carry": carry}))
+        }
+        "keyboardPermitted" => Ok(json!(keyboard::Focus::parse(text(request, "focus")?)?.permits_keyboard())),
+        "textContinues" => Ok(json!(keyboard::Window::parse(text(request, "window")?)?.continues_text())),
+        "textPieces" => {
+            Ok(keyboard::pieces(text(request, "text")?).into_iter().map(|piece| json!(piece)).collect())
         }
         "actionKinds" => Ok(json!({"version": ACTION_VERSION, "kinds": ACTION_KINDS})),
         "coordinate" => Ok(json!(command(request)?.coordinate(text(request, "axis")?, whole(request, "origin")?)?)),
@@ -351,15 +393,15 @@ fn stateless(op: &str, request: &Value) -> Reply {
 
 /// Runs one request against `session` (or a stateless op when `None`).
 pub fn call(session: Option<&mut Session>, request: &Value) -> Value {
-    controlled_call(session, request, true)
+    controlled_call(session, request, &|_| true)
 }
 
-pub(crate) fn controlled_call(session: Option<&mut Session>, request: &Value, allowed: bool) -> Value {
+pub(crate) fn controlled_call(session: Option<&mut Session>, request: &Value, permits: &dyn Fn(Scope) -> bool) -> Value {
     let op = request.get("op").and_then(Value::as_str);
     let (reply, state) = match (op, session) {
         (None, session) => (Err(bad("missing op")), session.map(|s| state(s))),
         (Some(op), Some(session)) => {
-            let reply = on_session(session, op, request, allowed);
+            let reply = on_session(session, op, request, permits);
             (reply, Some(state(session)))
         }
         (Some(op), None) => (stateless(op, request), None),

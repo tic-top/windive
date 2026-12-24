@@ -189,7 +189,13 @@
      {
       "op": "begin",
       "command_id": "first",
-      "command_type": "computer.text"
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
      },
      {
       "op": "delta",
@@ -1315,7 +1321,13 @@
      {
       "op": "begin",
       "command_id": "draft",
-      "command_type": "computer.text"
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
      },
      {
       "op": "ready",
@@ -1942,7 +1954,13 @@
      {
       "op": "begin",
       "command_id": "draft",
-      "command_type": "computer.text"
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
      },
      {
       "op": "ready",
@@ -2063,7 +2081,13 @@
      {
       "op": "begin",
       "command_id": "draft",
-      "command_type": "computer.text"
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
      },
      {
       "op": "ready",
@@ -2110,7 +2134,13 @@
      {
       "op": "begin",
       "command_id": "draft",
-      "command_type": "computer.text"
+      "command_type": "computer.label",
+      "preview": {
+       "at": [
+        1,
+        1
+       ]
+      }
      }
     ],
     "gate": {

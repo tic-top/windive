@@ -63,10 +63,45 @@ static class RtcFrameChecks
             BinaryPrimitives.ReadInt64LittleEndian(bytes.AsSpan(5)) != frame.Timestamp || !bytes.AsSpan(13).SequenceEqual(annexB))
             throw new Exception("H.264 packet should contain only header, capture timestamp and raw bytes");
 
+        await CheckMicrophoneBacklog();
+
         await using var missing = new TailRtcPeer(true, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
         try { await missing.StartAsync(_ => throw new Exception("Unexpected legacy connection"), default); throw new Exception("Missing RTC helper accepted"); }
         catch (IOException error) when (error.Message.Contains("windive-rtc")) { }
         Console.WriteLine("PASS binary RTC IPC: fragmented, adjacent, truncated and oversized frames, unchanged H.264 ownership, no fallback");
+    }
+
+    static async Task CheckMicrophoneBacklog()
+    {
+        const int packetsInThirtySeconds = 1500;
+        int overflows = 0;
+        var queue = new TailRtcOutbox { AudioOverflowed = () => overflows++, MicrophoneVolume = 0.5 };
+        using var source = new NativeAudioSender(() => new LoudInput(), _ => { }, null);
+        for (int i = 0; i < packetsInThirtySeconds; ++i) queue.PushAudio(source);
+        if (overflows != 0) throw new Exception("Thirty seconds of microphone audio did not fit");
+        for (int i = 0; i < 100; ++i) queue.PushAudio(source);
+        if (overflows != 1) throw new Exception($"Microphone overflow was reported {overflows} times");
+        queue.Close();
+        int kept = 0;
+        await foreach (var frame in queue.ReadAllAsync(default))
+        {
+            if (frame.Type != 2 || frame.Timestamp != kept * NativeAudioSender.FrameSamples ||
+                BinaryPrimitives.ReadInt16LittleEndian(frame.Data) != 500) throw new Exception("Microphone backlog changed order or volume");
+            kept++;
+        }
+        if (kept != packetsInThirtySeconds) throw new Exception($"Kept {kept} microphone packets");
+        Console.WriteLine("PASS microphone backlog keeps 30 seconds, reports the overflow once and applies the volume");
+    }
+
+    sealed class LoudInput : INativeAudioInput
+    {
+        public bool TryRead(short[] samples)
+        {
+            Array.Fill(samples, (short)1000);
+            return true;
+        }
+
+        public void Dispose() { }
     }
 
     sealed class FragmentedStream : MemoryStream

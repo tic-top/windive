@@ -531,6 +531,11 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": []
+    },
+    {
+     "down": true,
      "key": "c",
      "mods": [
       "cmd"
@@ -539,6 +544,10 @@
     {
      "down": false,
      "key": "c"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 17,
@@ -602,6 +611,11 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": []
+    },
+    {
+     "down": true,
      "key": "a",
      "mods": [
       "cmd"
@@ -610,6 +624,10 @@
     {
      "down": false,
      "key": "a"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 20,

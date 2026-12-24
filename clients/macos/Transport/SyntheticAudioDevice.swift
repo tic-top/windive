@@ -11,6 +11,13 @@ final class SyntheticAudioDevice {
 
     deinit { input.close() }
 
+    static func voice(seconds: Int) -> [Int16] {
+        (0..<(48_000 * seconds)).map { index in
+            let phase = 2 * Double.pi * 250 * Double(index % 192) / 48_000
+            return Int16((1...12).reduce(0.0) { $0 + 3000 * pow(Double($1), -0.7) * sin(phase * Double($1)) })
+        }
+    }
+
     func startSample() { input.startSample() }
     var deliveredSamples: Int { input.deliveredSamples }
 

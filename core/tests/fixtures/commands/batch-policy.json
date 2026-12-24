@@ -5,7 +5,7 @@
     {
       "on": "drafts",
       "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": []},
-        "updates": [{"op": "begin", "command_id": "typed", "command_type": "computer.text"}]},
+        "updates": [{"op": "begin", "command_id": "typed", "command_type": "computer.label", "preview": {"at": [1, 1]}}]},
       "expect": {"ok": {"cancelReview": false, "reviewCancellation": null, "invalidateReview": false, "cancelInspection": false}, "state": {"previewCount": 1}}
     },
     {
@@ -16,7 +16,7 @@
     {
       "on": "drafts",
       "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": false, "stale": []},
-        "updates": [{"op": "begin", "command_id": "no-frame", "command_type": "computer.text"}]},
+        "updates": [{"op": "begin", "command_id": "no-frame", "command_type": "computer.label", "preview": {"at": [1, 1]}}]},
       "expect": {"state": {"previewCount": 0}}
     },
     {
@@ -27,7 +27,7 @@
     {
       "on": "drafts",
       "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": []},
-        "updates": [{"op": "begin", "command_id": "blocked", "command_type": "computer.text"}]},
+        "updates": [{"op": "begin", "command_id": "blocked", "command_type": "computer.label", "preview": {"at": [1, 1]}}]},
       "expect": {"state": {"previewCount": 0}}
     },
     {
@@ -45,7 +45,7 @@
       "on": "review",
       "request": {"op": "apply", "nowNtp": 100, "gate": {"input": true, "frame": true, "stale": [], "reviewing": true},
         "updates": [
-          {"op": "begin", "command_id": "hidden", "command_type": "computer.text"},
+          {"op": "begin", "command_id": "hidden", "command_type": "computer.label", "preview": {"at": [1, 1]}},
           {"op": "ready", "command_id": "revoked", "command": {"type": "computer.confirm.cancel"}},
           {"op": "cancelled", "command_id": "revoked"}
         ]},

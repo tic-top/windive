@@ -85,16 +85,24 @@ public sealed class RealtimeHistory
     ulong generation;
     readonly object gate = new();
     readonly string? accountId, target;
+    readonly bool retain;
     readonly TimeProvider clock;
     Permission permission = new();
-    Continuation? selected;
+    Continuation? selected, resumable;
     string? boundId;
     bool closed, cleared;
+    TaskLedger? ledger;
+    string? ledgerIssue;
+    long? shownRevision;
+
+    TasksNotice? notice;
     JsonObject state = new();
 
     double Now => (clock.GetUtcNow() - DateTimeOffset.UnixEpoch).TotalSeconds;
 
-    public string? LastIssue => state["lastIssue"]?.GetValue<string>();
+    internal bool HasStore => ledger != null;
+    internal bool StoreFailed => ledgerIssue != null;
+    public string? LastIssue => ledgerIssue ?? state["lastIssue"]?.GetValue<string>();
     public IReadOnlyList<TaskSummary> TaskSummaries => Tasks(state["tasks"]);
     public IReadOnlyList<TaskSummary> PreviousTaskSummaries => Tasks(state["previousTasks"]);
     /// Prompts sent this session, newest first.
@@ -119,6 +127,7 @@ public sealed class RealtimeHistory
         clock = timeProvider ?? TimeProvider.System;
         this.accountId = accountId;
         this.target = target;
+        retain = retainHistoryItems;
         Open(target == null
             ? new JsonObject { ["mode"] = "new" }
             : new JsonObject { ["mode"] = "owner", ["account"] = accountId, ["target"] = target,
@@ -134,17 +143,53 @@ public sealed class RealtimeHistory
         }
     }
 
+    internal void KeepForReconnect()
+    {
+        if (!closed) resumable = selected ?? MakeContinuation();
+    }
+
+    internal RealtimeHistory Reconnect(ulong sessionGeneration)
+    {
+        lock (gate)
+        {
+            Require(application != null && sessionGeneration == application.Generation);
+            ledgerIssue = null;
+            if (ledger is { IsForgotten: true } || ledger != null && !Restarted(ledger)) ledger = null;
+            if (ledger != null)
+            {
+                generation = sessionGeneration;
+                closed = cleared = false;
+                permission = new();
+                boundId = null;
+                Open(new JsonObject { ["mode"] = "new" });
+                ShowStored();
+                return this;
+            }
+            if (cleared || permission.Revoked || closed && resumable is not { IsValid: true })
+                return new RealtimeHistory(application, accountId, target, retain, clock);
+            if (closed)
+                return Resume(application, resumable!, accountId, target, clock, retain);
+            generation = sessionGeneration;
+            selected = target == null ? null : selected ?? MakeContinuation();
+            boundId = null;
+            if (selected == null)
+                Open(target == null ? new JsonObject { ["mode"] = "new" }
+                    : new JsonObject { ["mode"] = "owner", ["account"] = accountId, ["target"] = target, ["retain"] = retain });
+            return this;
+        }
+    }
+
     /// A history that resumes `saved` once BindSession names the session.
     public static RealtimeHistory Resume(Continuation saved, string? accountId, string? target,
                                          TimeProvider? timeProvider = null) => Resume(null, saved, accountId, target, timeProvider);
 
     internal static RealtimeHistory Resume(ApplicationCore? application, Continuation saved, string? accountId, string? target,
-                                           TimeProvider? timeProvider = null)
+                                           TimeProvider? timeProvider = null, bool retainHistoryItems = false)
     {
         ArgumentNullException.ThrowIfNull(saved);
         Require(saved.IsValid && target != null);
         SessionFieldsFor(saved, accountId, target!);
-        return new RealtimeHistory(application, accountId, target, timeProvider: timeProvider)
+        return new RealtimeHistory(application, accountId, target, retainHistoryItems, timeProvider)
             { selected = saved, permission = saved.Permission };
     }
 
@@ -152,6 +197,7 @@ public sealed class RealtimeHistory
     public JsonObject SessionFields()
     {
         Require(!closed && !cleared && !permission.Revoked && boundId == null);
+        if (ledger is { IsForgotten: false }) return ledger.Offer();
         return selected == null ? new() : SessionFieldsFor(selected, accountId, target!);
     }
 
@@ -159,7 +205,7 @@ public sealed class RealtimeHistory
     {
         if (closed || boundId != null || !ValidName(sessionId))
         {
-            Close();
+            Shut();
             throw new InvalidDataException("Invalid realtime session binding");
         }
         boundId = sessionId;
@@ -210,10 +256,86 @@ public sealed class RealtimeHistory
 
     public void Close()
     {
+        ledger?.End();
+        Shut();
+    }
+
+    void Shut()
+    {
         if (closed || application != null && generation != application.Generation) return;
         closed = true;
         selected = null;
         Call(new JsonObject { ["op"] = "close" });
+    }
+
+    internal void Store(TaskLedger opened, TasksNotice shown)
+    {
+        (ledger, notice) = (opened, shown);
+        shown.Started(opened);
+        ShowStored();
+    }
+
+    void ShowStored()
+    {
+        shownRevision = ledger!.Revision;
+        Call(new JsonObject { ["op"] = "showStored", ["tasks"] = ledger.Tasks.DeepClone() });
+    }
+
+    internal void FinishWrites() => ledger?.FinishWrites();
+
+    internal JsonObject? OfferAfter(string? code, string? message) => ledger?.OfferAfter(code, message);
+
+    internal void ForgetStore()
+    {
+        if (ledger == null || closed) return;
+        ShowStored();
+        if (state["localSnapshot"] is JsonObject) LeaveStore(null, forget: true);
+    }
+
+    void LeaveStore(JsonNode? created, bool forget)
+    {
+        ledger = null;
+        ledgerIssue = null;
+        Call(new JsonObject { ["op"] = "leaveStore", ["event"] = created, ["forget"] = forget });
+    }
+
+    bool Restarted(TaskLedger opened)
+    {
+        try
+        {
+            opened.Start();
+            notice!.Started(opened);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            notice!.Failed(opened);
+            opened.End();
+            return false;
+        }
+    }
+
+    IReadOnlyList<object> ReceiveStored(JsonElement message)
+    {
+        ledgerIssue = null;
+        try
+        {
+            var replies = ledger!.Receive(JsonNode.Parse(message.GetRawText())!);
+            if (ledger.Revision != shownRevision) ShowStored();
+            return replies;
+        }
+        catch (TaskLedger.Refused error) when (error.Reason == "declined")
+        {
+            ledger!.End();
+            if (!ledger.IsForgotten) notice!.Declined();
+            LeaveStore(JsonNode.Parse(message.GetRawText()), forget: false);
+            return [];
+        }
+        catch (IOException)
+        {
+            ledgerIssue = "unavailable";
+            return [];
+        }
     }
 
     /// Feeds one server event and returns the replies to send (see EncodeReply).
@@ -227,11 +349,12 @@ public sealed class RealtimeHistory
                 ["op"] = "receiveBound", ["expectedSessionId"] = boundId, ["event"] = JsonNode.Parse(message.GetRawText())
             })!.AsObject();
             closed = result["closed"]!.GetValue<bool>();
+            if (ledger != null) return ReceiveStored(message);
             return result["replies"]!.AsArray().Select(reply => (object)reply!.DeepClone()).ToArray();
         }
         catch
         {
-            Close();
+            Shut();
             throw;
         }
     }
@@ -246,8 +369,17 @@ public sealed class RealtimeHistory
         return Call(request)?.GetValue<bool>() == true;
     }
 
+    internal (IReadOnlyList<object> Replies, bool More) NextPages()
+    {
+        if (closed) return ([], false);
+        if (ledger != null) return ledger.NextPages();
+        var slice = Call(new JsonObject { ["op"] = "stream" })!;
+        return (slice["replies"]!.AsArray().Select(reply => (object)reply!.DeepClone()).ToArray(), slice["more"]!.GetValue<bool>());
+    }
+
     public static string EncodeReply(object reply, Guid eventId)
     {
+        if (reply is JsonObject named && named.ContainsKey("event_id")) return named.ToJsonString();
         var request = new JsonObject
         {
             ["op"] = "encodeReply", ["reply"] = JsonSerializer.SerializeToNode(reply), ["eventId"] = eventId.ToString("D")
@@ -295,26 +427,6 @@ public sealed class RealtimeHistory
         if (response["error"]?.GetValue<string>() is { } error)
             throw new InvalidDataException($"Realtime history: {error}");
         return response["ok"];
-    }
-
-    internal static JsonObject LedgerMutation(Continuation continuation)
-    {
-        Require(continuation.IsValid);
-        return new JsonObject { ["type"] = "saveHistory", ["continuation"] = continuation.Blob };
-    }
-
-    internal static Continuation? LedgerContinuation(JsonObject snapshot) =>
-        snapshot["status"]?.GetValue<string>() == "ok" && snapshot["result"] is JsonObject result &&
-        result["continuation"] is JsonValue blob && blob.TryGetValue<string>(out _)
-            ? new Continuation(result, new Permission()) : null;
-
-    internal static JsonObject LedgerCall(JsonObject request)
-    {
-        string encoded;
-        try { encoded = request.ToJsonString(); }
-        catch (Exception error) when (error is ArgumentException or InvalidOperationException)
-        { throw new InvalidDataException("Invalid ledger request JSON", error); }
-        return Ok(Invoke(IntPtr.Zero, encoded, 0))?.AsObject() ?? throw new InvalidDataException("Invalid ledger result");
     }
 
     /// One JSON request through the C ABI (`handle` zero for stateless ops).

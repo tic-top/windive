@@ -13,6 +13,8 @@
     <Compile Include="../../clients/windows/Core/ReservationCore.cs" />
     <Compile Include="../../clients/windows/Session/LatencyLogs.cs" />
     <Compile Include="../../clients/windows/Session/SessionDiagnostics.cs" />
+    <Compile Include="../../clients/windows/Core/NoticeFields.cs;../../clients/windows/Session/UsageMonitor.cs" />
+    <Compile Include="../../clients/windows/Transport/ChatGPTSession.cs;../../clients/windows/Transport/CodexHelper.cs" />
     <Compile Include="../../clients/windows/Input/RealtimeNack.cs;../../clients/windows/Input/RawInput.cs" />
   </ItemGroup>
   <Import Project="../SessionCore.targets" />

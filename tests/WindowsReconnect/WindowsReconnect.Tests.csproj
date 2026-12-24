@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Concentus" Version="[2.2.2]" />
+    <Using Include="System.Drawing" />
+    <Compile Include="../../clients/windows/Session/*.cs" />
+    <Compile Include="../../clients/windows/Core/DisplayCore.cs;../../clients/windows/Core/CursorEffects.cs;../../clients/windows/Core/ComposerMotion.cs;../../clients/windows/Core/SpeechMeter.cs;../../clients/windows/Core/ReservationCore.cs" />
+    <Compile Include="../../clients/windows/Storage/*.cs" />
+    <Compile Include="../../clients/windows/Core/NoticeFields.cs" />
+    <Compile Include="../../clients/windows/Transport/IRealtimePeer.cs;../../clients/windows/Transport/TailRtcPeer.cs;../../clients/windows/Transport/ReservedPeer.cs;../../clients/windows/Transport/DefaultMicrophone.cs;../../clients/windows/Transport/NativeAudio*.cs;../../clients/windows/Transport/ChatGPTSession.cs;../../clients/windows/Transport/ChatGPTSignIn.cs;../../clients/windows/Transport/CodexHelper.cs;../../clients/windows/Transport/SkydiveRealtimeSignal.cs" />
+    <Compile Include="../../clients/windows/Input/*.cs" Exclude="../../clients/windows/Input/*.Windows.cs" />
+    <Compile Include="../../clients/windows/Overlay/RealtimeAnnotations.cs;../../clients/windows/Overlay/RealtimeAnnotations.Drawing.cs;../../clients/windows/Overlay/RealtimeAnnotations.Following.cs;../../clients/windows/Overlay/RealtimePointer.cs;../../clients/windows/Overlay/RealtimeCanvas.cs;../../clients/windows/Overlay/InkBrush.cs;../../clients/windows/Overlay/InkNote.cs;../../clients/windows/Overlay/InkCursor.cs" />
+    <Compile Include="../../clients/windows/Capture/RealtimeInspection.cs;../../clients/windows/Capture/NativeVideo.cs;../../clients/windows/Capture/WindowCapturePolicy.cs" />
+    <Compile Include="../../clients/windows/Probes/SessionProbe.cs;../../clients/windows/Probes/TaskStoreProbe.cs" />
+  </ItemGroup>
+  <Import Project="../SessionCore.targets" />
+</Project>

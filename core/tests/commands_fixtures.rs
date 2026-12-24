@@ -83,3 +83,31 @@ fn malformed_requests_are_errors_not_crashes() {
         skydive_commands_free(handle);
     }
 }
+
+#[test]
+fn every_official_action_kind_keeps_its_official_scope() {
+    use SkydiveCore::commands::scope::{Activity, Scope};
+    let official = [
+        ("computer.move", Scope::Pointer),
+        ("computer.angle", Scope::Pointer),
+        ("computer.scroll", Scope::Pointer),
+        ("computer.click", Scope::Button),
+        ("computer.drag", Scope::Button),
+        ("computer.press", Scope::Keyboard),
+        ("computer.hold", Scope::Keyboard),
+        ("computer.hotkey", Scope::Keyboard),
+        ("computer.text", Scope::Keyboard),
+        ("computer.line", Scope::Drawing),
+        ("computer.annotations.clear", Scope::Drawing),
+        ("computer.task.finish", Scope::Passive),
+        ("computer.sleep", Scope::Passive),
+        ("computer.wait", Scope::Passive),
+        ("computer.confirm.cancel", Scope::Passive),
+        ("computer.release", Scope::Passive),
+    ];
+    for (kind, scope) in official {
+        assert_eq!(Scope::of(kind), scope, "{kind}");
+    }
+    let confirm = Scope::of("computer.confirm");
+    assert!(Activity::ALL.iter().all(|activity| activity.conflicts(confirm) == activity.conflicts(Scope::Button)));
+}

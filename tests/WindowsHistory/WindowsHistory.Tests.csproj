@@ -9,8 +9,8 @@
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../clients/windows/Session/RealtimeHistory*.cs" />
-    <Compile Include="../../clients/windows/Storage/HistoryLedger.cs;../../clients/windows/Storage/Ledger*.cs" />
+    <Compile Include="../../clients/windows/Session/RealtimeHistory*.cs;../../clients/windows/Session/TasksNotice.cs" />
+    <Compile Include="../../clients/windows/Storage/Ledger*.cs;../../clients/windows/Storage/Task*.cs" />
   </ItemGroup>
   <Import Project="../SessionCore.targets" />
 </Project>

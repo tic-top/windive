@@ -27,8 +27,9 @@ final class RealtimeTrace: @unchecked Sendable {
     private let video: FileHandle?
     private var videoOffset: UInt64 = 0
     private let start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+    private let keepsMemory = ProcessInfo.processInfo.environment["SKYDIVE_TRACE_MEMORY"] == "1"
 
-    private init(directory: URL) throws {
+    init(directory: URL) throws {
         let manager = FileManager.default
         try manager.createDirectory(at: directory, withIntermediateDirectories: true)
         let eventsURL = directory.appendingPathComponent("events.jsonl")
@@ -64,8 +65,9 @@ final class RealtimeTrace: @unchecked Sendable {
     func offer(_ body: Data, endpoint: URL) {
         let offer = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
         var session = offer?["session"] as? [String: Any] ?? [:]
-        session.removeValue(forKey: "history")
-        session.removeValue(forKey: "state_checkpoint")
+        if !keepsMemory {
+            for key in ["history", "state_checkpoint", "state_snapshot", "input"] { session.removeValue(forKey: key) }
+        }
         write(["kind": "meta", "offer_session": session, "endpoint_host": endpoint.host ?? ""])
     }
 
@@ -75,7 +77,10 @@ final class RealtimeTrace: @unchecked Sendable {
 
     func control(_ direction: String, _ data: Data) {
         let t = now
-        if let event = try? JSONSerialization.jsonObject(with: data) {
+        if var event = try? JSONSerialization.jsonObject(with: data) {
+            if let fields = event as? [String: Any], let type = fields["type"] as? String, type.hasPrefix("memory."), !keepsMemory {
+                event = ["type": type]
+            }
             write(["kind": direction, "t": t, "event": event, "bytes": data.count])
         } else {
             write(["kind": direction, "t": t, "raw": String(decoding: data.prefix(4096), as: UTF8.self), "bytes": data.count])

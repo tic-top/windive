@@ -1,0 +1,498 @@
+{
+  "name": "Nothing from a picture older than the approval runs after a confirmation",
+  "source": "Client behavior specification",
+  "steps": [
+    {
+      "on": "review",
+      "request": {
+        "op": "apply",
+        "nowNtp": 110,
+        "gate": {
+          "input": true,
+          "frame": true,
+          "stale": []
+        },
+        "updates": [
+          {
+            "op": "ready",
+            "command_id": "gate",
+            "input_video_capture_ntp_ms": 100,
+            "command": {
+              "type": "computer.confirm",
+              "at": [
+                40,
+                30
+              ],
+              "ms": 5000,
+              "action": "Send"
+            }
+          },
+          {
+            "op": "ready",
+            "command_id": "same-batch",
+            "input_video_capture_ntp_ms": 100,
+            "command": {
+              "type": "computer.click"
+            }
+          },
+          {
+            "op": "ready",
+            "command_id": "stop-later",
+            "input_video_capture_ntp_ms": 100,
+            "command": {
+              "type": "computer.release"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "ok": {
+          "skipped": []
+        }
+      }
+    },
+    {
+      "on": "review",
+      "request": {
+        "op": "startNext"
+      },
+      "expect": {
+        "ok": {
+          "id": "gate"
+        }
+      }
+    },
+    {
+      "on": "review",
+      "request": {
+        "op": "apply",
+        "nowNtp": 130,
+        "gate": {
+          "input": true,
+          "frame": true,
+          "stale": [],
+          "reviewing": true
+        },
+        "updates": [
+          {
+            "op": "ready",
+            "command_id": "prequeued",
+            "input_video_capture_ntp_ms": 120,
+            "command": {
+              "type": "computer.click"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "ok": {
+          "skipped": []
+        }
+      }
+    },
+    {
+      "on": "review",
+      "request": {
+        "op": "reviewApproved",
+        "nowNtp": 150
+      },
+      "expect": {
+        "ok": {
+          "endsSession": true,
+          "skipped": [
+            {
+              "command": {
+                "id": "same-batch"
+              },
+              "status": "skipped",
+              "code": "review_cancelled"
+            },
+            {
+              "command": {
+                "id": "prequeued"
+              },
+              "status": "skipped",
+              "code": "review_cancelled"
+            }
+          ]
+        },
+        "state": {
+          "empty": false,
+          "active": "gate"
+        }
+      }
+    },
+    {
+      "on": "review",
+      "request": {
+        "op": "endActive"
+      },
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "on": "review",
+      "request": {
+        "op": "startNext"
+      },
+      "expect": {
+        "ok": {
+          "id": "stop-later",
+          "type": "computer.release"
+        }
+      }
+    },
+    {
+      "on": "review",
+      "request": {
+        "op": "apply",
+        "nowNtp": 160,
+        "gate": {
+          "input": true,
+          "frame": true,
+          "stale": [],
+          "reviewed": true
+        },
+        "updates": [
+          {
+            "op": "ready",
+            "command_id": "same-frame",
+            "input_video_capture_ntp_ms": 100,
+            "command": {
+              "type": "computer.click"
+            }
+          },
+          {
+            "op": "ready",
+            "command_id": "during-review",
+            "input_video_capture_ntp_ms": 140,
+            "command": {
+              "type": "computer.click"
+            }
+          },
+          {
+            "op": "ready",
+            "command_id": "at-approval",
+            "input_video_capture_ntp_ms": 150,
+            "command": {
+              "type": "computer.click"
+            }
+          },
+          {
+            "op": "ready",
+            "command_id": "pause",
+            "input_video_capture_ntp_ms": 140,
+            "command": {
+              "type": "computer.wait",
+              "timestamp": 1
+            }
+          }
+        ]
+      },
+      "expect": {
+        "ok": {
+          "invalidateReview": true,
+          "skipped": [
+            {
+              "id": "same-frame"
+            },
+            {
+              "id": "during-review"
+            },
+            {
+              "id": "at-approval"
+            },
+            {
+              "id": "pause"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "on": "review",
+      "request": {
+        "op": "apply",
+        "nowNtp": 170,
+        "gate": {
+          "input": true,
+          "frame": true,
+          "stale": [],
+          "reviewed": true
+        },
+        "updates": [
+          {
+            "op": "ready",
+            "command_id": "fresh",
+            "input_video_capture_ntp_ms": 155,
+            "command": {
+              "type": "computer.click"
+            }
+          },
+          {
+            "op": "ready",
+            "command_id": "halt",
+            "input_video_capture_ntp_ms": 100,
+            "command": {
+              "type": "computer.stop"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "ok": {
+          "skipped": []
+        }
+      }
+    },
+    {
+      "on": "review",
+      "request": {
+        "op": "endActive"
+      },
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "on": "review",
+      "request": {
+        "op": "startNext"
+      },
+      "expect": {
+        "ok": {
+          "id": "fresh"
+        }
+      }
+    },
+    {
+      "on": "kept",
+      "request": {
+        "op": "apply",
+        "nowNtp": 110,
+        "gate": {
+          "input": true,
+          "frame": true,
+          "stale": []
+        },
+        "updates": [
+          {
+            "op": "ready",
+            "command_id": "gate",
+            "input_video_capture_ntp_ms": 100,
+            "command": {
+              "type": "computer.confirm",
+              "at": [
+                40,
+                30
+              ],
+              "ms": 5000,
+              "action": "Send"
+            }
+          },
+          {
+            "op": "ready",
+            "command_id": "cancel",
+            "input_video_capture_ntp_ms": 100,
+            "command": {
+              "type": "computer.confirm.cancel"
+            }
+          },
+          {
+            "op": "ready",
+            "command_id": "finish",
+            "input_video_capture_ntp_ms": 100,
+            "command": {
+              "type": "computer.task.finish"
+            }
+          },
+          {
+            "op": "ready",
+            "command_id": "text",
+            "input_video_capture_ntp_ms": 100,
+            "command": {
+              "type": "computer.text",
+              "text": "hi"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "ok": {
+          "skipped": []
+        }
+      }
+    },
+    {
+      "on": "kept",
+      "request": {
+        "op": "startNext"
+      },
+      "expect": {
+        "ok": {
+          "id": "gate"
+        }
+      }
+    },
+    {
+      "on": "kept",
+      "request": {
+        "op": "reviewApproved",
+        "nowNtp": 150
+      },
+      "expect": {
+        "ok": {
+          "endsSession": true,
+          "skipped": [
+            {
+              "command": {
+                "id": "text"
+              },
+              "status": "skipped",
+              "code": "review_cancelled"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "on": "kept",
+      "request": {
+        "op": "endActive"
+      },
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "on": "kept",
+      "request": {
+        "op": "startNext"
+      },
+      "expect": {
+        "ok": {
+          "id": "cancel"
+        }
+      }
+    },
+    {
+      "on": "kept",
+      "request": {
+        "op": "endActive"
+      },
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "on": "kept",
+      "request": {
+        "op": "startNext"
+      },
+      "expect": {
+        "ok": {
+          "id": "finish"
+        }
+      }
+    },
+    {
+      "on": "double",
+      "request": {
+        "op": "apply",
+        "nowNtp": 110,
+        "gate": {
+          "input": true,
+          "frame": true,
+          "stale": []
+        },
+        "updates": [
+          {
+            "op": "ready",
+            "command_id": "gate",
+            "input_video_capture_ntp_ms": 100,
+            "command": {
+              "type": "computer.confirm",
+              "at": [
+                40,
+                30
+              ],
+              "ms": 5000,
+              "action": "Send"
+            }
+          },
+          {
+            "op": "ready",
+            "command_id": "again",
+            "input_video_capture_ntp_ms": 100,
+            "command": {
+              "type": "computer.confirm",
+              "at": [
+                40,
+                30
+              ],
+              "ms": 5000,
+              "action": "Send"
+            }
+          },
+          {
+            "op": "ready",
+            "command_id": "click",
+            "input_video_capture_ntp_ms": 100,
+            "command": {
+              "type": "computer.click"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "ok": {
+          "skipped": []
+        }
+      }
+    },
+    {
+      "on": "double",
+      "request": {
+        "op": "startNext"
+      },
+      "expect": {
+        "ok": {
+          "id": "gate"
+        }
+      }
+    },
+    {
+      "on": "double",
+      "request": {
+        "op": "reviewApproved",
+        "nowNtp": 150
+      },
+      "expect": {
+        "ok": {
+          "endsSession": true,
+          "skipped": [
+            {
+              "command": {
+                "id": "again"
+              },
+              "status": "interrupted",
+              "code": "review_cancelled"
+            },
+            {
+              "command": {
+                "id": "click"
+              },
+              "status": "skipped",
+              "code": "review_cancelled"
+            }
+          ]
+        },
+        "state": {
+          "reviewInterrupted": true,
+          "empty": true
+        }
+      }
+    }
+  ]
+}

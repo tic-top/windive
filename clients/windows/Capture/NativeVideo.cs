@@ -66,6 +66,9 @@ internal static partial class NativeVideo
     static int requests;
     public static void RequestKeyFrame() => Interlocked.Increment(ref requests);
 
+    static long estimate;
+    public static void SetEstimate(long bitrate) => Interlocked.Exchange(ref estimate, bitrate);
+
     static volatile bool agentPointer;
     /// <summary>
     /// While the agent drives the system pointer, macOS hides it, so its video
@@ -85,8 +88,13 @@ internal static partial class NativeVideo
     /// `Layout` composes the other displays as thumbnails (same layout as the C# side, both from core).
     /// `CompositeCursor` draws one arrow at the system pointer instead of capturing the system cursor.
     internal readonly record struct Source(Rectangle Bounds, string? DeviceName, bool Single = false,
-        DisplayLayout? Layout = null, bool CompositeCursor = false)
+        DisplayLayout? Layout = null, bool CompositeCursor = false, IReadOnlyList<string>? Tuning = null)
     {
+        public void Tune(ProcessStartInfo start)
+        {
+            foreach (string argument in Tuning ?? []) start.ArgumentList.Add(argument);
+        }
+
         public bool Card => Bounds.Width * 3L == Bounds.Height * 4L;
 
         public void Configure(ProcessStartInfo start, bool pattern, bool blue)
@@ -160,6 +168,7 @@ internal static partial class NativeVideo
         bool card = pattern && (source?.Card ?? size == new Size(640, 480));
         bool color = source != null && card && blue();
         source?.Configure(start, pattern, color);
+        source?.Tune(start);
         if (encoded != null) start.Environment["SKYDIVE_PIPE_TIMING"] = "1";
         else start.Environment.Remove("SKYDIVE_PIPE_TIMING");
         var duration = new byte[sizeof(double)];
@@ -173,6 +182,7 @@ internal static partial class NativeVideo
         var annex = new ParameterSets();
         long previous = 0;
         int seen = Volatile.Read(ref requests);
+        long rate = 0;
         bool hidden = false;
         int frames = 0;
         bool exchangingFrame = false;
@@ -193,7 +203,17 @@ internal static partial class NativeVideo
                 bool next = card && blue();
                 bool fresh = refresh?.Invoke() == true;
                 bool agent = !pattern && agentPointer;
+                long estimated = source?.Single == true ? 0 : Interlocked.Read(ref estimate);
                 exchangingFrame = true;
+                if (estimated != rate)
+                {
+                    var command = new byte[1 + sizeof(uint)];
+                    command[0] = (byte)'Q';
+                    BinaryPrimitives.WriteUInt32LittleEndian(command.AsSpan(1), (uint)Math.Clamp(estimated, 0, uint.MaxValue));
+                    input.Write(command);
+                    input.Flush();
+                    rate = estimated;
+                }
                 if (next != color || current != seen || fresh || agent != hidden)
                 {
                     if (agent != hidden) input.WriteByte((byte)(agent ? 'H' : 'S'));
@@ -273,7 +293,7 @@ internal static partial class NativeVideo
         {
             idr = false;
             bool slice = false, hasSps = false, hasPps = false;
-            int start = 0;
+            int start = 0, delimiterEnd = 0, spsEnd = 0;
             while (start < data.Length)
             {
                 int payload = start;
@@ -285,7 +305,8 @@ internal static partial class NativeVideo
                 if (offset >= 0 && end > payload && data[end-1] == 0) end--;
                 switch (data[payload] & 31)
                 {
-                    case 7: sps = data[start..end]; hasSps = true; break;
+                    case 9 when start == 0: delimiterEnd = end; break;
+                    case 7: sps = data[start..end]; hasSps = true; spsEnd = end; break;
                     case 8: pps = data[start..end]; hasPps = true; break;
                     case 5: idr = true; break;
                     case 1: slice = true; break;
@@ -296,7 +317,11 @@ internal static partial class NativeVideo
             if (!idr) return data;
             if (sps == null || pps == null) throw new InvalidDataException("IDR missing SPS/PPS");
             initialized = true;
-            return hasSps && hasPps ? data : [..sps, ..pps, ..data];
+            if (hasSps && hasPps) return data;
+            int insert = hasSps ? spsEnd : delimiterEnd;
+            ReadOnlySpan<byte> missingSps = hasSps ? [] : sps;
+            ReadOnlySpan<byte> missingPps = hasPps ? [] : pps;
+            return [..data.AsSpan(0, insert), ..missingSps, ..missingPps, ..data.AsSpan(insert)];
         }
     }
 }

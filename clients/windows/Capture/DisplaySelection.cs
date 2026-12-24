@@ -10,6 +10,9 @@ sealed class DisplaySelection(bool pattern)
     public Rectangle DesktopBounds { get; private set; }
     public Rectangle Bounds { get; private set; }
     public string DeviceName => display.DeviceName;
+    public double Refresh => DeviceProfile.Refresh(display.DeviceName) is > 1 and var refresh ? refresh : 60;
+    public int Index => Array.IndexOf(screens, display);
+    public int Followed => sources.Length > 1 ? screens.Length : 1;
     public DisplayLayout? Layout { get; private set; }
     public DisplaySource[] Available() => screens.Select(item => new DisplaySource(item.DeviceName, item.Bounds, item.Primary)).ToArray();
 
@@ -33,7 +36,18 @@ sealed class DisplaySelection(bool pattern)
         return index;
     }
 
-    public Size Select(int index, bool multiDisplay)
+    public int? Pointed()
+    {
+        try
+        {
+            var position = Desktop.CursorPosition;
+            int index = Array.FindIndex(screens, item => item.Bounds.Contains(position));
+            return index < 0 ? null : index;
+        }
+        catch (IOException) { return null; }
+    }
+
+    public Size Select(int index, bool multiDisplay, string? choice)
     {
         display = screens[index];
         Bounds = display.Bounds;
@@ -47,11 +61,11 @@ sealed class DisplaySelection(bool pattern)
         double scale = RealtimeInspection.DisplayScale(Bounds);
         if (sources.Length > 1)
         {
-            var frame = RealtimeInspection.VideoSize(Bounds.Size, scale, DisplayCore.Strip);
+            var frame = RealtimeInspection.VideoSize(Bounds.Size, scale, DisplayCore.Strip, choice);
             Layout = new DisplayLayout(frame, sources.Select(item => item.Bounds).ToArray(),
                 Array.FindIndex(sources, item => item.DeviceName == display.DeviceName));
             return frame;
         }
-        return RealtimeInspection.VideoSize(Bounds.Size, scale);
+        return RealtimeInspection.VideoSize(Bounds.Size, scale, choice: choice);
     }
 }

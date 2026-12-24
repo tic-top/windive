@@ -1,0 +1,20 @@
+{
+  "admits": [
+    {"waiting": 0, "frames": 960, "admitted": true},
+    {"waiting": 9600, "frames": 960, "admitted": true},
+    {"waiting": 1439040, "frames": 960, "admitted": true},
+    {"waiting": 1439041, "frames": 960, "admitted": false},
+    {"waiting": 1440000, "frames": 960, "admitted": false},
+    {"waiting": 1440000, "frames": 0, "admitted": true},
+    {"waiting": 4294967295, "frames": 960, "admitted": false}
+  ],
+  "amplify": [
+    {"volume": 1, "applied": 1, "samples": [-32768, -1, 0, 1, 32767], "expected": [-32768, -1, 0, 1, 32767]},
+    {"volume": null, "applied": 1, "samples": [-32768, 1234, 32767], "expected": [-32768, 1234, 32767]},
+    {"volume": 0, "applied": 0, "samples": [-32768, 1234, 32767], "expected": [0, 0, 0]},
+    {"volume": -3, "applied": 0, "samples": [-32768, 1234], "expected": [0, 0]},
+    {"volume": 0.5, "applied": 0.5, "samples": [-32768, -100, 100, 32766], "expected": [-16384, -50, 50, 16383]},
+    {"volume": 2, "applied": 2, "samples": [-20000, -100, 100, 20000], "expected": [-32768, -200, 200, 32767]},
+    {"volume": 9, "applied": 2, "samples": [-100, 100], "expected": [-200, 200]}
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "contacts": {"hover": 0, "press": 1, "held": 2},
+  "actions": {"deliver": 0, "passThrough": 1, "refuse": 2},
+  "state": ["visible", "focused", "over"],
+  "rules": [
+    {"contact": "hover", "when": {"visible": false}, "action": "deliver"},
+    {"contact": "hover", "when": {"visible": true, "focused": true}, "action": "deliver"},
+    {"contact": "hover", "when": {"visible": true, "focused": false, "over": false}, "action": "deliver"},
+    {"contact": "hover", "when": {"visible": true, "focused": false, "over": true}, "action": "passThrough"},
+    {"contact": "press", "when": {"visible": false}, "action": "deliver"},
+    {"contact": "press", "when": {"visible": true, "over": false}, "action": "deliver"},
+    {"contact": "press", "when": {"visible": true, "focused": false, "over": true}, "action": "passThrough"},
+    {"contact": "press", "when": {"visible": true, "focused": true, "over": true}, "action": "refuse"},
+    {"contact": "held", "when": {"visible": false}, "action": "deliver"},
+    {"contact": "held", "when": {"visible": true, "focused": false}, "action": "passThrough"},
+    {"contact": "held", "when": {"visible": true, "focused": true, "over": false}, "action": "deliver"},
+    {"contact": "held", "when": {"visible": true, "focused": true, "over": true}, "action": "refuse"}
+  ],
+  "ended": [
+    {"held": false, "idleMs": 0, "ended": false},
+    {"held": false, "idleMs": 249.9, "ended": false},
+    {"held": false, "idleMs": 250, "ended": true},
+    {"held": true, "idleMs": 5000, "ended": false}
+  ]
+}

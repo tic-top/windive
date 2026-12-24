@@ -1,0 +1,5 @@
+--- a/python/sglang/srt/session/streaming_session.py
++++ b/python/sglang/srt/session/streaming_session.py
+@@ -184 +184 @@
+-        if isinstance(req.finished_reason, FINISH_ABORT):
++        if isinstance(req.finished_reason, FINISH_ABORT) and not req.output_ids:

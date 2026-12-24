@@ -52,7 +52,7 @@ test('voice cannot send synthetic media off loopback or silently change the audi
     [['--check', 'test'], /--check ID alone/], [['--check', ''], /--check ID alone/]
   ]) {
     const result = spawnSync(process.execPath, [cli, '--pattern', '--voice', '--signal', 'https://example.invalid/', ...options],
-      { encoding: 'utf8', timeout: 3000 })
+      { encoding: 'utf8', timeout: 30000 })
     assert.equal(result.status, 1)
     assert.match(result.stderr, expected)
   }

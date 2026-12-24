@@ -71,32 +71,37 @@ fn history_fixtures_through_the_abi() {
 }
 
 #[test]
-fn ledger_storage_format_known_answer() {
-    let fixture: Value =
-        serde_json::from_str(include_str!("fixtures/history/ledger-format/known-answer.json")).unwrap();
-    let format = call(std::ptr::null_mut(), &json!({"op":"ledgerFormat"}), 0.0);
-    for (field, expected) in fixture["format"].as_object().unwrap() {
-        assert_eq!(&format["ok"][field], expected, "{field}");
-    }
-    assert_eq!(format["ok"]["initializeSQL"], fixture["legacySchema"]);
-    assert_eq!(format["ok"]["markerSlot"], fixture["marker"]["slot"]);
-    assert_eq!(format["ok"]["markerAAD"], fixture["marker"]["aad"]);
-    assert_eq!(
-        call(std::ptr::null_mut(), &json!({"op":"ledgerFormat","initializeSQL":"DROP TABLE state"}), 0.0),
-        format,
-    );
-    let scope = call(
-        std::ptr::null_mut(),
-        &json!({"op":"ledgerScope", "account":fixture["account"], "target":fixture["target"]}),
-        0.0,
-    );
-    assert_eq!(scope["ok"], fixture["scope"]);
-    let aad = call(std::ptr::null_mut(), &json!({"op":"ledgerRowAAD", "slot":fixture["row"]["slot"]}), 0.0);
-    assert_eq!(aad["ok"]["aad"], fixture["row"]["aad"]);
-    for invalid in ["AA==", "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"] {
-        let bad_slot = call(std::ptr::null_mut(), &json!({"op":"ledgerRowAAD", "slot":invalid}), 0.0);
-        assert_eq!(bad_slot["error"], "badRequest");
-    }
+fn a_checkpoint_keeps_at_most_4096_items() {
+    let update = |revision: u64, items: std::ops::Range<u64>| {
+        let items: Vec<Value> = items
+            .map(|index| {
+                json!({"id": format!("session4/window1/item{index:06}"), "kind": "user_text", "task_ids": [1],
+                    "revision": 1, "created": index, "expires_at": 10_000, "text": "kept"})
+            })
+            .collect();
+        json!({"op": "receive", "on": "one", "now": 10, "replies": [], "issue": null, "event": {"type": "memory.update",
+            "update": {"update_id": format!("update-{revision}"), "base_revision": revision, "next_task_id": 9,
+                "upsert_tasks": [{"id": revision, "hidden": false, "title": "Task", "state": "active",
+                    "request": "synthetic", "source": "typed", "created": 1}],
+                "delete_task_ids": [], "upsert_files": [], "delete_file_ids": [], "upsert_items": items, "delete_item_ids": []}}})
+    };
+    let continuation = |expect: Value| {
+        json!({"op": "continuation", "on": "one", "account": "fixture", "target": "offline", "now": 10, "expect": expect})
+    };
+    let created = json!({"type": "session.created", "session": {"id": "one", "state_revision": 1, "window_index": 1,
+        "history": {"id": "12345678-1234-4321-8901-123456789abc", "number": 4, "resume": false, "retention_days": 14,
+            "remaining_items": 0, "last_item_sequence": 6}}});
+    let fixture = json!({"name": "item-count", "source": "Client behavior specification", "steps": [
+        {"op": "new", "as": "one", "account": "fixture", "target": "offline", "retain": true},
+        {"op": "receive", "on": "one", "event": created, "now": 10, "replies": [], "issue": null},
+        update(1, 1..4097),
+        continuation(json!({"can_resume": true, "items": 4096})),
+        update(2, 4097..4098),
+        {"op": "check", "on": "one", "tasks": [[1, "Task", "active"], [2, "Task", "active"]], "issue": null},
+        continuation(json!({"can_resume": false, "has_task_notes": true})),
+    ]});
+    let result = call(std::ptr::null_mut(), &json!({"op": "fixtureTranscript", "fixture": fixture}), 0.0);
+    assert!(result["ok"].is_array(), "{}", result["message"]);
 }
 
 #[test]

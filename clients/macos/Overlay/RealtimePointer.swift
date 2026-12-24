@@ -12,59 +12,23 @@ final class RealtimePointer {
     }
 
     private final class Arrow: NSView {
-        var userCursor = false
-        var degrees = 0.0 {
-            didSet { if degrees != oldValue { needsDisplay = true } }
-        }
-
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func draw(_ dirtyRect: NSRect) {
-            guard let context = NSGraphicsContext.current?.cgContext else { return }
-            context.clear(dirtyRect)
-            if userCursor {
-                let cursor = NSCursor.arrow
-                cursor.image.draw(at: CGPoint(x: bounds.midX - cursor.hotSpot.x,
-                                              y: bounds.midY + cursor.hotSpot.y - cursor.image.size.height),
-                                  from: .zero, operation: .sourceOver, fraction: 1)
-                return
-            }
-            Self.paint(in: context, bounds: bounds, degrees: degrees)
-        }
-
-        static func paint(in context: CGContext, bounds: CGRect, degrees: Double) {
-            context.saveGState()
-            defer { context.restoreGState() }
-            context.translateBy(x: bounds.midX, y: bounds.midY)
-            context.rotate(by: -degrees * .pi / 180)
-            let path = CGMutablePath()
-            path.addLines(between: [
-                .zero, CGPoint(x: 1, y: -23), CGPoint(x: 6, y: -17),
-                CGPoint(x: 11, y: -28), CGPoint(x: 16, y: -25.5),
-                CGPoint(x: 11, y: -15), CGPoint(x: 20, y: -15)
-            ])
-            path.closeSubpath()
-            context.setLineJoin(.round)
-            context.setLineWidth(5)
-            context.setStrokeColor(gray: 0.06, alpha: 0.8)
-            context.addPath(path)
-            context.strokePath()
-            context.setLineWidth(3)
-            context.setStrokeColor(gray: 1, alpha: 1)
-            context.setFillColor(red: 0.28, green: 0.26, blue: 0.96, alpha: 1)
-            context.addPath(path)
-            context.drawPath(using: .fillStroke)
+            NSGraphicsContext.current?.cgContext.clear(dirtyRect)
+            let cursor = NSCursor.arrow
+            cursor.image.draw(at: CGPoint(x: bounds.midX - cursor.hotSpot.x,
+                                          y: bounds.midY + cursor.hotSpot.y - cursor.image.size.height),
+                              from: .zero, operation: .sourceOver, fraction: 1)
         }
     }
 
     private final class Panel: NSPanel {
         override var canBecomeKey: Bool { false }
         override var canBecomeMain: Bool { false }
-        private let arrow = Arrow()
-
         override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
-        init(frame: CGRect, userCursor: Bool = false) {
+        init(frame: CGRect, content: NSView) {
             super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                        backing: .buffered, defer: false)
             isOpaque = false
@@ -72,28 +36,37 @@ final class RealtimePointer {
             hasShadow = false
             ignoresMouseEvents = true
             hidesOnDeactivate = false
+            canHide = false
             isRestorable = false
             isReleasedWhenClosed = false
             level = .popUpMenu
             collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient, .ignoresCycle]
-            arrow.userCursor = userCursor
-            contentView = arrow
+            contentView = content
         }
 
-        func show(_ pose: Pose, at origin: CGPoint) {
-            arrow.degrees = pose.degrees
-            setFrameOrigin(origin)
+        func show(in frame: CGRect) {
+            if self.frame != frame { setFrame(frame, display: false) }
             if !isVisible { orderFrontRegardless() }
-            arrow.displayIfNeeded()
+            contentView?.displayIfNeeded()
         }
     }
 
     private let observer: ((Pose?) -> Void)?
     private var panel: Panel?
+    private var model: (any ModelCursor)?
+    private(set) var treatment = CursorTreatment.skydive
+    private var shares: Bool { treatment == .system && (active?.degrees ?? 0) == 0 }
     private var userPanel: Panel?
+    private var at: CGPoint?
+    private var berthed: CGPoint?
     private var active: (bounds: CGRect, degrees: Double)?
     private var handback: Task<Void, Never>?
+    private let harbor: CursorHarbor
+    private var rest: Task<Void, Never>?
+    private var approach: Any?
+    private var user: CGPoint?
     private var ownership: (user: CGPoint, screen: CGRect, target: CGPoint, hidden: Bool)?
+    var borrowed: Bool { ownership != nil }
     private struct Cursor {
         var location: @MainActor () -> CGPoint? = { Desktop.pointer }
         var screen: @MainActor (CGPoint) -> CGRect? = { point in
@@ -105,16 +78,27 @@ final class RealtimePointer {
         }
         var hide: () -> Bool = { CGDisplayHideCursor(CGMainDisplayID()) == .success }
         var show: () -> Void = { _ = CGDisplayShowCursor(CGMainDisplayID()) }
-        var restore: (CGPoint) -> Void = { _ = CGWarpMouseCursorPosition($0) }
+        var restore: (CGPoint) -> Void = { point in
+            Cursor.withoutSuppression(CGEventSource(stateID: .combinedSessionState)) { _ = CGWarpMouseCursorPosition(point) }
+        }
+
+        static func withoutSuppression(_ source: CGEventSource?, _ warp: () -> Void) {
+            let interval = source?.localEventsSuppressionInterval
+            source?.localEventsSuppressionInterval = 0
+            warp()
+            if let interval { source?.localEventsSuppressionInterval = interval }
+        }
     }
     private let cursor: Cursor?
 
-    init(simulated: Bool = false) {
+    init(simulated: Bool = false, harbor: CursorHarbor? = nil) {
+        self.harbor = harbor ?? CursorHarbor()
         observer = simulated ? { _ in } : nil
         cursor = simulated ? nil : Cursor()
     }
 
     private init(cursor: Cursor? = nil, present: ((Pose?) -> Void)?) {
+        harbor = CursorHarbor()
         self.cursor = cursor
         observer = present
     }
@@ -124,17 +108,31 @@ final class RealtimePointer {
         return RealtimePointer(cursor: driver, present: nil)
     }
 
+    func use(_ treatment: CursorTreatment) {
+        guard treatment != self.treatment else { return }
+        reset()
+        self.treatment = treatment
+    }
+
+    private func share() {
+        guard let ownership, let cursor else { return }
+        self.ownership = nil
+        handback?.cancel()
+        if ownership.hidden { cursor.show() }
+        userPanel?.orderOut(nil)
+    }
+
     func takeControl(at point: CGPoint, in bounds: CGRect) {
         guard bounds.contains(point) else { return }
         handback?.cancel()
-        if ownership == nil, let cursor, let user = cursor.location(), let screen = cursor.screen(user) {
+        if !shares, ownership == nil, let cursor, let user = cursor.location(), let screen = cursor.screen(user) {
             let hidden = cursor.hide()
             ownership = (user, screen, point, hidden)
             if hidden && observer == nil {
                 let pose = Pose(point: user, degrees: 0)
                 let frame = pose.windowFrame(mainHeight: CGDisplayBounds(CGMainDisplayID()).height)
-                if userPanel == nil { userPanel = Panel(frame: frame, userCursor: true) }
-                userPanel?.show(pose, at: frame.origin)
+                if userPanel == nil { userPanel = Panel(frame: frame, content: Arrow()) }
+                userPanel?.show(in: frame)
             }
         }
         ownership?.target = point
@@ -168,14 +166,12 @@ final class RealtimePointer {
         let current = cursor.location()
         let status = ApplicationCore.handback(hasCursor: current != nil,
                                               sameScreen: cursor.screen(ownership.user) == ownership.screen,
-                                              inside: current.map { active?.bounds.contains($0) == true } ?? false,
-                                              dx: (current?.x ?? 0) - ownership.target.x, dy: (current?.y ?? 0) - ownership.target.y)
+                                              inside: current.map { active?.bounds.contains($0) == true } ?? false)
         let reason: String? = switch status {
         case .restore: nil
         case .noCursor: "no_cursor"
         case .displayChanged: "display_changed"
         case .outsideDisplay: "outside_display"
-        case .userMoved: "user_moved"
         }
         // SKYDIVE_TRACE: each handback decision, like Windows `ReturnWhenIdle` (tests/replay/hand-check.mjs --summary).
         func point(_ p: CGPoint?) -> Any { p.map { [Double($0.x), Double($0.y)] } ?? NSNull() }
@@ -186,36 +182,132 @@ final class RealtimePointer {
     }
 
     func prepareWindow() throws -> CGWindowID {
-        if panel == nil {
-            let overlay = Panel(frame: CGRect(x: 0, y: 0, width: 72, height: 72))
-            overlay.contentView?.isHidden = true
-            overlay.orderFrontRegardless()
-            panel = overlay
-        }
-        guard let panel, let id = CGWindowID(exactly: panel.windowNumber), id != 0 else {
+        let panel = panel ?? openPanel(in: CGRect(x: 0, y: 0, width: 72, height: 72))
+        guard let id = CGWindowID(exactly: panel.windowNumber), id != 0 else {
             throw OpenSkydiveError.message("无法建立模型指针窗口。")
         }
         return id
     }
 
+    private func dock() {
+        rest?.cancel()
+        guard let model, ownership == nil else { return }
+        guard model.dock({ [weak self] in self?.hide() }) else { return }
+        berthed = at
+        watchUser(false)
+    }
+
+    private func hide() {
+        rest?.cancel()
+        watchUser(false)
+        model?.dismiss()
+        model?.isHidden = true
+    }
+
+    private func acted() {
+        rest?.cancel()
+        guard observer == nil, treatment == .skydive else { return }
+        watchUser(harbor.isOpen)
+        let seconds = CursorMotion.restSeconds(harbor.rest())
+        guard seconds.isFinite, seconds > 0 else { return }
+        rest = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(seconds)) }
+            catch { return }
+            self?.dock()
+        }
+    }
+
+    private func watchUser(_ watching: Bool) {
+        if !watching, let approach {
+            NSEvent.removeMonitor(approach)
+            self.approach = nil
+        } else if watching, approach == nil {
+            user = Desktop.pointer
+            approach = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+                guard event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()) else { return }
+                self?.userMoved()
+            }
+        }
+    }
+
+    private func userMoved() {
+        let before = user
+        user = Desktop.pointer
+        guard ownership == nil, let before, let user, let at else { return }
+        if CursorMotion.yields(harbor.rest(), at, before: before, user: user) { dock() }
+    }
+
     func reset() {
         clear()
+        hide()
         userPanel?.close()
         userPanel = nil
+        model = nil
         panel?.close()
         panel = nil
     }
 
+    private func openPanel(in frame: CGRect) -> Panel {
+        let bounds = CGRect(origin: .zero, size: frame.size)
+        let view: any ModelCursor = treatment == .skydive ? SkydiveCursorView(frame: bounds) : PlainCursorView(frame: bounds, treatment: treatment)
+        view.isHidden = true
+        (view as? SkydiveCursorView)?.harbor = harbor
+        let overlay = Panel(frame: frame, content: view)
+        overlay.orderFrontRegardless()
+        panel = overlay
+        model = view
+        return overlay
+    }
+
+    private func local(_ point: CGPoint) -> CGPoint {
+        let origin = active?.bounds.origin ?? .zero
+        return CGPoint(x: point.x - origin.x, y: point.y - origin.y)
+    }
+
+    func travel(from start: CGPoint, to target: CGPoint, in bounds: CGRect, duration: Double) {
+        if active?.bounds != bounds {
+            active = (bounds, 0)
+            present(Pose(point: start, degrees: 0))
+        }
+        model?.travel(from: local(start), to: local(target), duration: duration, now: CACurrentMediaTime())
+        at = target
+        acted()
+    }
+
+    func sample(_ event: CGEvent) {
+        guard active != nil else { return }
+        let kind: CursorMotion.Kind
+        switch event.type {
+        case .mouseMoved, .scrollWheel: kind = .move
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown: kind = .down
+        case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged: kind = .drag
+        case .leftMouseUp, .rightMouseUp, .otherMouseUp: kind = .up
+        default: return
+        }
+        model?.sample(kind, at: local(event.location), now: CACurrentMediaTime())
+        at = event.location
+        acted()
+    }
+
     private func present(_ pose: Pose?) {
+        let pose = shares ? nil : pose
         if let observer { observer(pose); return }
-        guard let pose else {
-            panel?.contentView?.isHidden = true
+        guard let pose, let bounds = active?.bounds else {
+            if model?.isHidden != false || model?.dock({ [weak self] in self?.hide() }) != true { hide() }
             return
         }
-        let frame = pose.windowFrame(mainHeight: CGDisplayBounds(CGMainDisplayID()).height)
-        if panel == nil { panel = Panel(frame: frame) }
-        panel?.contentView?.isHidden = false
-        panel?.show(pose, at: frame.origin)
+        if berthed == pose.point, ownership == nil { return }
+        berthed = nil
+        let frame = CGRect(x: bounds.minX, y: CGDisplayBounds(CGMainDisplayID()).height - bounds.maxY,
+                           width: bounds.width, height: bounds.height)
+        let panel = panel ?? openPanel(in: frame)
+        if panel.frame != frame { model?.dismiss() }
+        model?.isHidden = false
+        (model as? SkydiveCursorView)?.display = bounds
+        panel.show(in: frame)
+        model?.place(at: local(pose.point), degrees: pose.degrees, now: CACurrentMediaTime())
+        at = pose.point
+        acted()
     }
 
     func perform(_ command: RealtimeCommand, in frame: ScreenGeometry, pointer: (x: Int, y: Int)) throws -> Bool {
@@ -229,6 +321,7 @@ final class RealtimePointer {
             throw OpenSkydiveError.message("指针位置无效，请先在活动屏幕上使用绝对坐标移动。")
         }
         active = (frame.displayBounds, value.doubleValue)
+        if shares { share() } else if treatment == .system { takeControl(at: point, in: frame.displayBounds) }
         present(Pose(point: point, degrees: value.doubleValue))
         return true
     }
@@ -321,47 +414,38 @@ extension RealtimePointer {
         location.x += 10
         shared.takeControl(at: location, in: frame.displayBounds)
         shared.returnWhenIdle(dragging: true, after: 0)
-        guard shared.handback == nil, rendered == Pose(point: location, degrees: 45), hides == 1 else { throw failure() }
+        guard shared.handback == nil, rendered == Pose(point: location, degrees: 45), hides == 1, shared.borrowed else { throw failure() }
         shared.returnControl()
-        guard location == user, restores == 1, shows == 1, rendered != nil else { throw failure() }
+        guard location == user, !shared.borrowed, restores == 1, shows == 1, rendered != nil else { throw failure() }
+        shared.takeControl(at: target, in: frame.displayBounds)
+        location = CGPoint(x: target.x + 200, y: target.y)
+        shared.clear()
+        guard location == user, restores == 2, shows == 2, hides == 2, rendered == nil else { throw failure() }
         shared.takeControl(at: target, in: frame.displayBounds)
         location = CGPoint(x: 40, y: 25)
         shared.clear()
         shared.reset()
-        guard restores == 1, shows == 2, hides == 2, rendered == nil else { throw failure() }
-
-        func centroid(_ degrees: Double) throws -> CGPoint {
-            let size = 72
-            guard let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8,
-                bytesPerRow: size * 4, space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-                let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { throw failure() }
-            let bounds = CGRect(x: 0, y: 0, width: size, height: size)
-            context.clear(bounds)
-            Arrow.paint(in: context, bounds: bounds, degrees: degrees)
-            var sum = CGPoint.zero
-            var weight: CGFloat = 0
-            for row in 0..<size {
-                for column in 0..<size {
-                    let alpha = CGFloat(pixels[(row * size + column) * 4 + 3])
-                    if row == size / 2 && column == size / 2 && alpha == 0 { throw failure() }
-                    if alpha == 0 { continue }
-                    guard row > 0, column > 0, row < size - 1, column < size - 1 else { throw failure() }
-                    sum.x += (CGFloat(column) + 0.5 - bounds.midX) * alpha
-                    sum.y += (bounds.midY - CGFloat(row) - 0.5) * alpha
-                    weight += alpha
-                }
-            }
-            guard weight > 0 else { throw failure() }
-            return CGPoint(x: sum.x / weight, y: sum.y / weight)
-        }
-        let initial = try centroid(0)
-        guard initial.x > 0, initial.y < 0 else { throw failure() }
-        for degrees in [90, -90, -12.5, 180, 360] {
-            let actual = try centroid(degrees)
-            let expected = initial.applying(CGAffineTransform(rotationAngle: -degrees * .pi / 180))
-            guard hypot(actual.x - expected.x, actual.y - expected.y) < 0.25 else { throw failure() }
-        }
+        guard restores == 2, shows == 3, hides == 3, rendered == nil else { throw failure() }
+        shared.use(.system)
+        location = user
+        shared.takeControl(at: target, in: frame.displayBounds)
+        location = target
+        shared.returnControl()
+        guard location == target, hides == 3, shows == 3, !shared.borrowed, rendered == nil else { throw failure() }
+        guard try shared.perform(command(30), in: frame, pointer: (220, 224)),
+              shared.borrowed, hides == 4, rendered?.degrees == 30 else { throw failure() }
+        guard try shared.perform(command(0), in: frame, pointer: (220, 224)),
+              !shared.borrowed, shows == 4, rendered == nil, location == target, restores == 2 else { throw failure() }
+        shared.use(.black)
+        shared.takeControl(at: target, in: frame.displayBounds)
+        guard shared.borrowed, hides == 5, rendered == Pose(point: target, degrees: 0) else { throw failure() }
+        shared.reset()
+        guard restores == 3, shows == 5, rendered == nil else { throw failure() }
+        guard let source = CGEventSource(stateID: .privateState) else { throw failure() }
+        source.localEventsSuppressionInterval = 0.5
+        var suppression: Double?
+        Cursor.withoutSuppression(source) { suppression = source.localEventsSuppressionInterval }
+        guard suppression == 0, source.localEventsSuppressionInterval == 0.5 else { throw failure() }
     }
 }
 

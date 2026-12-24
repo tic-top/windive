@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Drawing.Drawing2D;
 
 static class MotionClock
 {
@@ -25,18 +26,17 @@ static class MotionClock
 
 sealed partial class Realtime
 {
-    const int FieldWidth = 240, FieldHeight = 36, CoachWidth = 172, CoachHeight = 27;
+    const int FieldWidth = 240, FieldHeight = 36, OrbDiameter = 54, CoachWidth = 172, CoachHeight = 27;
+    static readonly BlossomWall HeaderWall = new();
     readonly ComposerAnimation motion = new();
+    readonly HaloAnimation halo = new();
     readonly System.Windows.Forms.Timer motionTimer;
     Control[] composerShapes = [];
+    readonly InputAnimation input = new();
+    readonly PromptMeasure promptMeasure = new();
+    bool hinting, growing;
 
     bool Folding => !motion.FoldAt(MotionClock.Now).Settled;
-
-    void StartSubmitMotion()
-    {
-        motion.Submit(MotionClock.Now, MotionClock.Animated);
-        RenderMotion();
-    }
 
     void FoldComposer(bool toCompact, bool animated = true)
     {
@@ -44,9 +44,16 @@ sealed partial class Realtime
         RenderMotion();
     }
 
+    void HintClose()
+    {
+        motion.HintClose(MotionClock.Now);
+        RenderMotion();
+    }
+
     void RestMotion()
     {
-        motion.Submit(MotionClock.Now, animated: false);
+        motion.EndHint();
+        motion.EndSubmit();
         FoldComposer(toCompact: false, animated: false);
     }
 
@@ -57,20 +64,64 @@ sealed partial class Realtime
         var fold = motion.FoldAt(now);
         var submit = motion.SubmitAt(now);
         if (compact) pill?.Animate(fold.Progress, submit);
-        else if (capsule.Show(fold.Settled ? null : HeaderWidth(fold.Progress), (float)submit.PressScale) && composerShapes.Length > 0)
+        else if (capsule.Show(fold.Settled ? null : FoldingHeader(fold.Progress), (float)submit.PressScale, RecoilAt(now)) && composerShapes.Length > 0)
             composerParts = Shape(this, composerShapes, []);
-        if (fold.Settled && hovering && !dismiss.Visible) LayoutComposer();
-        MotionClock.Run(motionTimer, motion.Moving(now));
+        bool hinted = hinting;
+        hinting = !motion.HintAt(now).Settled;
+        if (hinted || hinting || growing || fold.Settled && hovering && !dismiss.Visible) LayoutComposer();
+        RenderSubmission(now);
+        bool moving = growing || motion.Moving(now) || halo.Moving(now);
+        bool turning = Blooming && !Decoration.Stopped && Visible && MotionClock.Animated;
+        int interval = moving ? MotionInterval : TurnInterval;
+        if (motionTimer.Interval != interval) motionTimer.Interval = interval;
+        MotionClock.Run(motionTimer, moving || turning);
     }
 
-    float HeaderWidth(double progress) =>
-        (float)ComposerMotion.FoldWidth(progress, voiceCoach ? CoachWidth : FieldWidth, voiceCoach ? CoachHeight : FieldHeight) * DeviceDpi / 96;
+    InputGeometry.Limits InputLimits
+    {
+        get
+        {
+            var area = Screen.FromControl(this).WorkingArea;
+            double scale = DeviceDpi / 96.0;
+            var bounds = new ComposerPlacement.Area(0, 0, area.Width / scale, area.Height / scale);
+            return InputGeometry.LimitsOf(ComposerPlacement.PlaceBar(new(bounds, bounds, 0, 12), 0, 0).Width, bounds.Height);
+        }
+    }
+
+    InputAnimation.Shape GrowInput(InputGeometry.Limits limits)
+    {
+        double now = MotionClock.Now;
+        var shown = viewState.Bar.Presentation;
+        bool expanded = shown.Form == ComposerBar.Form.Expanded;
+        input.Show(new(expanded ? limits.ExpandedWidth : limits.CollapsedWidth, expanded ? 1 : 0, shown.TextHeight), now,
+            submitting: !motion.SubmitAt(now).Settled, animated: MotionClock.Animated && Visible && !compact);
+        growing = input.Moving(now);
+        if (growing)
+        {
+            motionTimer.Interval = MotionInterval;
+            MotionClock.Run(motionTimer, true);
+        }
+        return input.At(now);
+    }
+
+    GlassMotion.Header FoldingHeader(double progress) =>
+        GlassMotion.HeaderAt(progress, capsule.Width * 96.0 / DeviceDpi, capsule.Height * 96.0 / DeviceDpi, OrbDiameter,
+            reduceMotion: !MotionClock.Animated);
+
+    static GraphicsPath HeaderShape(RectangleF bounds, float radius, double petals)
+    {
+        var path = new GraphicsPath();
+        if (bounds.Width <= 0 || bounds.Height <= 0) return path;
+        path.AddPolygon(HeaderWall.Contour(bounds.Width, bounds.Height, Math.Max(0, radius), petals, rotation: 0)
+            .Select(point => new PointF(bounds.X + (float)point.X, bounds.Y + (float)point.Y)).ToArray());
+        return path;
+    }
 
     abstract class IconButton : Button
     {
         readonly HighlightAnimation highlight = new();
         readonly System.Windows.Forms.Timer fade;
-        bool hovered, held, pressed, clicked;
+        bool hovered, held, pressed, clicked, dragged;
 
         protected IconButton() => fade = MotionClock.Timer(RenderHighlight);
 
@@ -79,9 +130,32 @@ sealed partial class Realtime
         protected bool KeyboardFocused => Focused && !clicked;
         internal double HighlightOpacity => highlight.Opacity(MotionClock.Now);
 
+        internal bool Dragged
+        {
+            get => dragged;
+            set
+            {
+                if (dragged == value) return;
+                dragged = value;
+                SetPointer(hovered, held);
+            }
+        }
+
+        protected override void OnClick(EventArgs e)
+        {
+            if (!dragged) base.OnClick(e);
+        }
+
+        internal void ProbeDrag(params Point[] path)
+        {
+            OnMouseDown(new(MouseButtons.Left, 1, path[0].X, path[0].Y, 0));
+            foreach (var point in path) OnMouseMove(new(MouseButtons.Left, 0, point.X, point.Y, 0));
+            OnMouseUp(new(MouseButtons.Left, 1, path[^1].X, path[^1].Y, 0));
+        }
+
         internal void SetPointer(bool over, bool down)
         {
-            (hovered, held, pressed) = (over, down, over && down);
+            (hovered, held, pressed) = (over, down, over && down && !dragged);
             UpdateHighlight(MotionClock.Animated);
         }
 
@@ -128,7 +202,7 @@ sealed partial class Realtime
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            if (held && ClientRectangle.Contains(e.Location) != pressed) SetPointer(!pressed, true);
+            if (held && ClientRectangle.Contains(e.Location) != hovered) SetPointer(!hovered, true);
             base.OnMouseMove(e);
         }
 

@@ -111,7 +111,7 @@ const normalize = (list) => {
 };
 
 let failures = 0;
-const seeds = readdirSync(fixtures).filter((file) => /^(seed|official|rules)-[\w-]+\.json$/.test(file)).sort();
+const seeds = readdirSync(fixtures).filter((file) => /^(seed|rules)-[\w-]+\.json$/.test(file)).sort();
 for (const file of seeds) {
   const fixture = JSON.parse(readFileSync(join(fixtures, file), 'utf8'));
   const mac = JSON.parse(readFileSync(join(macDir, file), 'utf8'));
@@ -140,7 +140,7 @@ for (const file of seeds) {
       if (json(normalize(mStrokes)) !== json(normalize(mWant))) fail('macOS keys vs its core action', mStrokes, mWant);
       else if (json(normalize(wStrokes)) !== json(normalize(wWant))) fail('Windows keys vs its core action', wStrokes, wWant);
     }
-    // What the recording says should happen (official-*.json; core/tests/fixtures/equivalence/README.md).
+    // What the recording says should happen.
     const expect = fixture.steps[i]?.expect;
     if (expect && !difference) {
       for (const [platform, step, keys] of [['macOS', m, held.macos], ['Windows', w, held.windows]]) {

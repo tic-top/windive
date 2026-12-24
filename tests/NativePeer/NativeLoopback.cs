@@ -48,6 +48,7 @@ sealed class NativePeerTransport : IDisposable
     public Task Ready => ready.Task;
     public bool IsStopped => stopped.Task.IsCompleted;
     public event Action<string>? Message;
+    public event Action<byte[]>? Bytes;
     public event Action? Opened;
 
     public NativePeerTransport(bool duplexAudio = false)
@@ -93,6 +94,7 @@ sealed class NativePeerTransport : IDisposable
         };
         data.onmessage += (_, protocol, bytes) =>
         {
+            if (!IsStopped && protocol == DataChannelPayloadProtocols.WebRTC_Binary) Bytes?.Invoke(bytes);
             if (IsStopped || protocol is not (DataChannelPayloadProtocols.WebRTC_String or DataChannelPayloadProtocols.WebRTC_String_Empty)) return;
             try { Message?.Invoke(protocol == DataChannelPayloadProtocols.WebRTC_String_Empty ? "" : Encoding.UTF8.GetString(bytes)); }
             catch (Exception error) { ReportFailure(error); }

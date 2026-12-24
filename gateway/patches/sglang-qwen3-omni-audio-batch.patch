@@ -1,0 +1,44 @@
+--- a/python/sglang/srt/models/qwen3_omni_moe.py
++++ b/python/sglang/srt/models/qwen3_omni_moe.py
+@@ -491,30 +491,19 @@
+         )
+ 
+     def get_audio_feature(self, items: List[MultimodalDataItem]):
+-        device = next(self.audio_tower.parameters()).device
+-        feature_attention_mask = (
+-            torch.cat([item.feature_attention_mask for item in items], dim=0)
+-            .type(torch.long)
+-            .to(device)
+-        )
++        parameter = next(self.audio_tower.parameters())
++        masks = [item.feature_attention_mask.bool() for item in items]
+         input_features = (
+-            torch.cat([item.feature for item in items])
+-            .type(self.audio_tower.dtype)
+-            .to(next(self.audio_tower.parameters()).device)
+-        )
+-        if feature_attention_mask is not None:
+-            audio_feature_lengths = torch.sum(feature_attention_mask, dim=1)
+-            input_features = input_features.permute(0, 2, 1)[
+-                feature_attention_mask.bool()
+-            ].permute(1, 0)
+-        else:
+-            audio_feature_lengths = None
+-
+-        feature_lens = (
+-            audio_feature_lengths
+-            if audio_feature_lengths is not None
+-            else feature_attention_mask.sum(-1)
++            torch.cat(
++                [
++                    item.feature.permute(0, 2, 1)[mask.to(item.feature.device)]
++                    for item, mask in zip(items, masks)
++                ]
++            )
++            .permute(1, 0)
++            .to(parameter.device, parameter.dtype)
+         )
++        feature_lens = torch.cat([mask.sum(1) for mask in masks]).to(parameter.device)
+         audio_outputs = self.audio_tower(
+             input_features,
+             feature_lens=feature_lens,

@@ -1,0 +1,31 @@
+{
+ "name": "login",
+ "source": "Client behavior specification",
+ "steps": [
+  {"request": {"op": "accountState", "outcome": null}, "expect": {"ok": {"state": "checking", "label": "Checking", "action": null}}},
+  {"request": {"op": "accountState", "outcome": "use"}, "expect": {"ok": {"state": "connected", "label": "Connected to ChatGPT", "action": null}}},
+  {"request": {"op": "accountState", "outcome": "apiKey"}, "expect": {"ok": {"state": "apiKey", "label": "Codex is using an API key", "action": "signIn"}}},
+  {"request": {"op": "accountState", "outcome": "signedOut"}, "expect": {"ok": {"state": "signedOut", "label": "Not signed in", "action": "signIn"}}},
+  {"request": {"op": "accountState", "outcome": "invalidResponse"}, "expect": {"ok": {"state": "unavailable", "label": "Account status unavailable", "action": "retry"}}},
+  {"request": {"op": "accountState", "outcome": "failed"}, "expect": {"ok": {"state": "unavailable", "label": "Account status unavailable", "action": "retry"}}},
+  {"request": {"op": "loginStarted", "result": {"type": "chatgpt", "loginId": "login-1", "authUrl": "https://auth.openai.com/oauth/authorize?x=1"}}, "expect": {"ok": {"loginId": "login-1", "authUrl": "https://auth.openai.com/oauth/authorize?x=1"}}},
+  {"request": {"op": "loginStarted", "result": {"type": "chatgpt", "loginId": "login-1", "authUrl": "https://AUTH.openai.com:443/a"}}, "expect": {"ok": {"loginId": "login-1", "authUrl": "https://AUTH.openai.com:443/a"}}},
+  {"request": {"op": "loginStarted", "result": {"type": "chatgpt", "loginId": "login-1", "authUrl": "HTTPS://auth.openai.com"}}, "expect": {"ok": {"loginId": "login-1", "authUrl": "HTTPS://auth.openai.com"}}},
+  {"request": {"op": "loginStarted", "result": {"type": "chatgpt", "loginId": "login-1", "authUrl": "http://auth.openai.com/"}}, "expect": {"error": "invalidResponse", "message": "Could not open the sign-in page."}},
+  {"request": {"op": "loginStarted", "result": {"type": "chatgpt", "loginId": "login-1", "authUrl": "https://auth.openai.com.example/"}}, "expect": {"error": "invalidResponse", "message": "Could not open the sign-in page."}},
+  {"request": {"op": "loginStarted", "result": {"type": "chatgpt", "loginId": "login-1", "authUrl": "https://example.com/auth.openai.com"}}, "expect": {"error": "invalidResponse", "message": "Could not open the sign-in page."}},
+  {"request": {"op": "loginStarted", "result": {"type": "chatgpt", "loginId": "login-1", "authUrl": "https://auth.openai.com@example.com/"}}, "expect": {"error": "invalidResponse", "message": "Could not open the sign-in page."}},
+  {"request": {"op": "loginStarted", "result": {"type": "chatgpt", "loginId": "login-1", "authUrl": "https://user:pass@auth.openai.com/"}}, "expect": {"error": "invalidResponse", "message": "Could not open the sign-in page."}},
+  {"request": {"op": "loginStarted", "result": {"type": "chatgpt", "loginId": "login-1", "authUrl": "https://auth.openai.com:8443/"}}, "expect": {"error": "invalidResponse", "message": "Could not open the sign-in page."}},
+  {"request": {"op": "loginStarted", "result": {"type": "chatgpt", "loginId": "login-1", "authUrl": "https://auth.openai.com\\@example.com/"}}, "expect": {"error": "invalidResponse", "message": "Could not open the sign-in page."}},
+  {"request": {"op": "loginStarted", "result": {"type": "chatgpt", "loginId": "login-1", "authUrl": "javascript:alert(1)"}}, "expect": {"error": "invalidResponse", "message": "Could not open the sign-in page."}},
+  {"request": {"op": "loginStarted", "result": {"type": "chatgpt", "loginId": "login-1", "authUrl": ""}}, "expect": {"error": "invalidResponse", "message": "Could not open the sign-in page."}},
+  {"request": {"op": "loginStarted", "result": {"type": "chatgpt", "loginId": "login-1", "authUrl": " https://auth.openai.com/"}}, "expect": {"error": "invalidResponse", "message": "Could not open the sign-in page."}},
+  {"request": {"op": "loginStarted", "result": {"type": "chatgpt", "loginId": "", "authUrl": "https://auth.openai.com/"}}, "expect": {"error": "invalidResponse"}},
+  {"request": {"op": "loginEvent", "loginId": "login-1", "message": {"method": "account/updated", "params": {}}}, "expect": {"ok": {"done": false}}},
+  {"request": {"op": "loginEvent", "loginId": "login-1", "message": {"method": "account/login/completed", "params": {"loginId": "login-2", "success": true}}}, "expect": {"ok": {"done": false}}},
+  {"request": {"op": "loginEvent", "loginId": "login-1", "message": {"method": "account/login/completed", "params": {"loginId": "login-1", "success": true, "error": null}}}, "expect": {"ok": {"done": true}}},
+  {"request": {"op": "loginEvent", "loginId": "login-1", "message": {"method": "account/login/completed", "params": {"loginId": "login-1", "success": false, "error": "Expired"}}}, "expect": {"error": "loginFailed", "message": "Expired"}},
+  {"request": {"op": "loginEvent", "loginId": "login-1", "message": {"method": "account/login/completed", "params": {"loginId": "login-1", "success": false, "error": null}}}, "expect": {"error": "loginFailed", "message": "ChatGPT sign-in did not succeed."}}
+ ]
+}

@@ -57,7 +57,7 @@
     },
     {
       "what": "chord events",
-      "macos": "one key event carrying modifier flags; a modifier alone is a flagsChanged event",
+      "macos": "each modifier as its own flagsChanged event, the key, then the ups in reverse; a system hotkey stays one event carrying modifier flags",
       "windows": "each modifier key down, the key, then the ups in reverse",
       "trace": "compared after folding both into presses {key, mods}"
     },

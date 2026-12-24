@@ -10,26 +10,53 @@ sealed partial class Realtime
 {
     readonly ComboBox displays = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
     readonly Button share = new ComposerButton("send") { Text = UICore.Text("composer.send"), Visible = false };
-    readonly Button speak = new ComposerButton("mic") { Text = UICore.Text("composer.speak") };
+    readonly ComposerButton speak = new("mic") { Text = UICore.Text("composer.speak") };
     readonly Button cancelVoice = new ComposerButton("close") { Text = UICore.Text("composer.cancelVoice"), Visible = false };
-    readonly ComposerButton disconnectVoice = new("wave") { Text = UICore.Text("composer.disconnectVoice"), Visible = false };
+    readonly ComposerButton muteVoice = new("wave") { Text = UICore.Text("composer.mute"), Visible = false };
     readonly Spinner progress = new() { Visible = false };
-    readonly Button resumeVoice = new ComposerButton("resume") { Text = UICore.Text("composer.resumeVoice"), Visible = false };
-    readonly Control spacer = new() { Visible = false };
-    readonly Button stop = new ComposerButton("stop") { Text = UICore.Text("composer.stop"), Visible = false };
+    readonly Button unmuteVoice = new ComposerButton("mic") { Text = UICore.Text("composer.unmute"), Visible = false };
+    readonly ComposerButton stop = new("stop") { Text = UICore.Text("composer.stop"), Visible = false };
+    StopReconnecting? stopReconnecting;
     sealed class PromptEditor : TextBox
     {
+        const int CompositionEndMs = 100;
         bool composing;
+        long composed = long.MinValue / 2;
+        internal bool Composing => composing || Environment.TickCount64 - composed < CompositionEndMs;
         internal event Action<bool>? SubmitRequested;
+        internal Func<int, bool, bool>? ChooseReasoning;
+        internal event Action? EscapeRequested;
+        internal Func<bool, string, bool, string?> Recall { get; set; } = (_, _, _) => null;
+
+        bool CaretOnFirstLine => SelectionLength == TextLength ||
+            SelectionLength == 0 && GetLineFromCharIndex(SelectionStart) == 0;
+
+        bool RecallPrompt(bool up)
+        {
+            if (Recall(up, Text, CaretOnFirstLine) is not { } text) return false;
+            Replace(text);
+            ScrollToCaret();
+            return true;
+        }
+
+        internal void Replace(string text)
+        {
+            SelectAll();
+            Paste(text);
+        }
 
         protected override void WndProc(ref Message message)
         {
             if (message.Msg == 0x010D) composing = true;
-            if (message.Msg is 0x010E or 0x0008) composing = false;
+            if (message.Msg is 0x010E or 0x0008)
+            {
+                if (composing) composed = Environment.TickCount64;
+                composing = false;
+            }
             base.WndProc(ref message);
         }
 
-        internal bool EditKey(Keys keys)
+        internal bool EditKey(Keys keys, bool repeated = false)
         {
             if (composing || ReadOnly || !Enabled) return false;
             if (keys == (Keys.Shift | Keys.Enter))
@@ -37,19 +64,30 @@ sealed partial class Realtime
                 if (TextLength - SelectionLength + 2 <= MaxLength) SelectedText = Environment.NewLine;
                 return true;
             }
+            if (repeated && keys is Keys.Escape or Keys.Enter or (Keys.Control | Keys.Enter)) return true;
+            if (keys is Keys.Up or Keys.Down) return RecallPrompt(keys == Keys.Up);
+            if (keys == Keys.Escape)
+            {
+                EscapeRequested?.Invoke();
+                return true;
+            }
+            if ((keys & Keys.Modifiers) == Keys.Control && (keys & Keys.KeyCode) is var digit &&
+                digit is >= Keys.D1 and <= Keys.D9 or >= Keys.NumPad1 and <= Keys.NumPad9)
+                return ChooseReasoning?.Invoke(digit - (digit >= Keys.NumPad1 ? Keys.NumPad0 : Keys.D0), repeated) == true;
             if (keys != Keys.Enter && keys != (Keys.Control | Keys.Enter)) return false;
             SubmitRequested?.Invoke(keys != Keys.Enter);
             return true;
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData) =>
-            EditKey(keyData) || base.ProcessCmdKey(ref msg, keyData);
+            EditKey(keyData, (msg.LParam >> 30 & 1) != 0) || base.ProcessCmdKey(ref msg, keyData);
     }
 
     readonly PromptEditor prompt = new() { Dock = DockStyle.Fill, MaxLength = 16384, Multiline = true,
         WordWrap = true, AcceptsReturn = true, AccessibleDescription = "Enter to send, Shift+Enter for a new line, Ctrl+Enter to reopen on completion" };
     readonly ContextMenuStrip menu = new();
     readonly NotifyIcon tray = new() { Icon = AppIcons.Tray };
+    readonly PointerPassthrough passthrough;
     bool voiceCoach, escapeDown, inputMonitored;
     uint rawHeader;
     CommandPreviews? previews;
@@ -57,91 +95,91 @@ sealed partial class Realtime
     /// The buttons the last composer view shows (the probe reads it; `Visible` needs a shown window).
     IReadOnlyList<Control> composerShown = [];
 
-    /// The settings of this app run (macOS keeps them on `ViewState`), shared by every session window.
     static RunSettings? runSettings;
-    static RunSettings Settings => runSettings ??= new RunSettings(Environment.GetCommandLineArgs().Skip(1));
+    static RunSettings Settings => runSettings ??= OpenSettings();
+
+    static RunSettings OpenSettings()
+    {
+        var settings = new RunSettings(new SettingsStore(Environment.GetCommandLineArgs().Skip(1), SettingsStore.DefaultFile,
+            SetupState.Completed(SetupState.DefaultStore), PreviousShortcut()));
+        settings.Set("rememberPrompts", SessionController.Prompts.Enabled);
+        return settings;
+    }
+
     static SettingsForm? settingsWindow;
     /// The last physical Esc press (core `escape`).
     static double? lastEscape;
-    static readonly nint StopHotKey = 0x4F53, OpenHotKey = 0x4F4F;
-
-    static readonly (string Label, uint Modifiers, uint Key)[] OpenShortcuts =
-        [("Ctrl+Alt+Space", 3, 0x20), ("Ctrl+Shift+Space", 6, 0x20), ("Ctrl+Space", 2, 0x20)];
+    static readonly IReadOnlyList<SettingsCore.Shortcut> OpenShortcuts = SettingsCore.ShortcutStart([]).Open;
     const string ShortcutPath = @"HKEY_CURRENT_USER\Software\OpenSkydive";
-    int openChoice;
-    bool stopRegistered, openRegistered;
+    static Realtime? shortcutWindow;
+    string? shownProblem;
+    static ShortcutRegistration? shortcuts;
+    static ShortcutRegistration Shortcuts => shortcuts ??= new(Settings.Store, () => [],
+        (token, shortcut) => RegisterHotKey(shortcutWindow?.Handle ?? 0, token, shortcut.NativeModifiers | 0x4000, shortcut.KeyCode)
+            ? 0 : Marshal.GetLastWin32Error(),
+        token => UnregisterHotKey(shortcutWindow?.Handle ?? 0, token));
+    static readonly SkydiveAccount Account = new(_ => SessionController.CheckAccount(), ChatGPTSignIn.Run);
     ToolStripMenuItem? shortcutMenu;
     ToolStripItem? stopItem;
-    string? ActiveShortcut => openRegistered ? OpenShortcuts[openChoice].Label : null;
+    string? ActiveShortcut => Shortcuts.Held("open")?.Label;
 
-    static int PreferredShortcut()
+    static int? PreviousShortcut()
     {
-        try
-        {
-            return Microsoft.Win32.Registry.GetValue(ShortcutPath, "OpenShortcut", 0) is int i &&
-                i >= 0 && i < OpenShortcuts.Length ? i : 0;
-        }
-        catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException or IOException) { return 0; }
+        try { return Microsoft.Win32.Registry.GetValue(ShortcutPath, "OpenShortcut", null) as int?; }
+        catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException or IOException) { return null; }
     }
 
-    void ChooseShortcut(int choice)
+    void ShortcutsChanged()
     {
-        if (openRegistered && choice == openChoice) return;
-        var key = OpenShortcuts[choice];
-        if (!RegisterHotKey(Handle, (int)OpenHotKey + choice, key.Modifiers | 0x4000, key.Key))
-        {
-            tray.ShowBalloonTip(5000, Text, $"{key.Label} is unavailable. Use {ActiveShortcut ?? "Open from the tray"}.", ToolTipIcon.Warning);
-            return;
-        }
-        if (openRegistered && !UnregisterHotKey(Handle, (int)OpenHotKey + openChoice))
-        {
-            UnregisterHotKey(Handle, (int)OpenHotKey + choice);
-            tray.ShowBalloonTip(5000, Text, "Could not change the open shortcut.", ToolTipIcon.Warning);
-            return;
-        }
-        openRegistered = true;
-        openChoice = choice;
-        RealtimePointer.ReservedOpen = (key.Modifiers, key.Key);
+        if (IsDisposed || Disposing) return;
+        var open = Shortcuts.Held("open");
+        RealtimePointer.ReservedOpen = open == null ? null : (open.NativeModifiers, open.KeyCode);
+        RealtimePointer.ReservedStop = Shortcuts.Stop is { } stop ? (stop.NativeModifiers, stop.KeyCode) : null;
+        if (setup != null) setup.Shortcut = ActiveShortcut;
         UpdateShortcutLabels();
-        try { Microsoft.Win32.Registry.SetValue(ShortcutPath, "OpenShortcut", choice); }
-        catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException or IOException)
-        {
-            tray.ShowBalloonTip(5000, Text, "The shortcut changed for this window only.", ToolTipIcon.Warning);
-        }
+        var problem = Shortcuts.Recording == null ? Shortcuts.Problem("open") ?? Shortcuts.Problem("stop") : null;
+        if (problem == shownProblem) return;
+        shownProblem = problem;
+        if (problem == null || !tray.Visible) return;
+        tray.ShowBalloonTip(6000, UICore.Text("app.name"), problem, ToolTipIcon.Warning);
     }
 
     void UpdateShortcutLabels()
     {
         if (stopItem == null || shortcutMenu == null) return;
-        stopItem.Text = UICore.Text("status.stop") + (stopRegistered ? " (Ctrl+Shift+.)" : " (shortcut unavailable)");
-        shortcutMenu.Text = ActiveShortcut == null ? "Open shortcut (unavailable)" : $"Open shortcut ({ActiveShortcut})";
-        for (int i = 0; i < OpenShortcuts.Length; i++)
-            ((ToolStripMenuItem)shortcutMenu.DropDownItems[i]).Checked = openRegistered && openChoice == i;
-        setupWindow?.RefreshShortcut();
+        stopItem.Text = $"{UICore.Text("status.stop")} ({(Shortcuts.Problem("stop") == null ? Settings.Text("stop") : "shortcut unavailable")})";
+        shortcutMenu.Text = $"Open shortcut ({ActiveShortcut ?? "unavailable"})";
+        for (int i = 0; i < OpenShortcuts.Count; i++)
+            ((ToolStripMenuItem)shortcutMenu.DropDownItems[i]).Checked = ActiveShortcut == OpenShortcuts[i].Label;
     }
 
     bool Live => viewState.Live;
     bool Working => viewState.Working;
 
-    enum ComposerAction { Submit, SubmitAndReopen, EndVoice, ResumeVoice, Stop, Speak, OpenLogo, Dismiss }
+    enum ComposerAction { Submit, SubmitAndReopen, EndVoice, ToggleMute, Stop, Speak, OpenLogo, Dismiss, Escape }
 
     Action<ComposerAction> perform = _ => { };
 
-    void ConfigureControls(bool restoring)
+    void ConfigureControls(bool restoring, string? draft)
     {
         perform = Perform;
         BuildFloatingComposer();
+        ConnectBar();
         resumesCheckpoint = restoring;
         SetComposerStatus(viewState.Consent(restoring), controller.SignalError != null, copy: controller.SignalError != null);
-        prompt.Text = controller.InitialTask;
+        prompt.Text = draft ?? controller.InitialTask;
         controller.TaskEnded += OnTaskEnded;
         AcceptButton = share;
+        prompt.ChooseReasoning = (number, repeated) => Settings.Choose("reasoning", number, repeated);
         prompt.SubmitRequested += reopen =>
         {
             if (share.Visible && share.Enabled) perform(reopen ? ComposerAction.SubmitAndReopen : ComposerAction.Submit);
         };
+        prompt.Recall = controller.RecallPrompt;
+        prompt.EscapeRequested += () => perform(ComposerAction.Escape);
         // macOS `.contextMenu` on the composer.
-        ContextMenuStrip = status.ContextMenuStrip = menu;
+        ContextMenuStrip = status.ContextMenuStrip = MenuWatch.Follow(menu, MenuChanged);
+        MenuWatch.Follow(displays, MenuChanged);
         menu.Opening += (_, opening) => opening.Cancel = !BuildMenu();
         var screens = controller.Displays;
         for (int index = 0; index < screens.Length; ++index)
@@ -155,9 +193,9 @@ sealed partial class Realtime
         share.Click += (_, _) => perform(ComposerAction.Submit);
         speak.Click += (_, _) => perform(ComposerAction.Speak);
         cancelVoice.Click += (_, _) => perform(ComposerAction.EndVoice);
-        disconnectVoice.Click += (_, _) => perform(ComposerAction.EndVoice);
+        muteVoice.Click += (_, _) => perform(ComposerAction.ToggleMute);
         stop.Click += (_, _) => perform(ComposerAction.Stop);
-        resumeVoice.Click += (_, _) => perform(ComposerAction.ResumeVoice);
+        unmuteVoice.Click += (_, _) => perform(ComposerAction.ToggleMute);
         // The submission fence tests composerFocused.
         // Composer.swift binds this to the editor, not activation of its host window.
         void FocusChanged(object? sender, EventArgs e)
@@ -169,14 +207,16 @@ sealed partial class Realtime
         prompt.LostFocus += FocusChanged;
         VisibleChanged += FocusChanged;
         VisibleChanged += (_, _) => { if (!Visible) controller.DiscardVoice(); };
+        VisibleChanged += (_, _) => setup?.Session(Live, !Visible);
         Resize += FocusChanged;
         Settings.Changed += SettingChanged;
         Disposed += (_, _) => Settings.Changed -= SettingChanged;
         Shown += (_, _) =>
         {
+            if (!autoStart) ShowPromptFailure();
             if (setup is { Complete: false }) ShowSetup();
-            else if (autoStart) Begin(controller.Voice);
-            else if (!probing)
+            if (autoStart) Begin(controller.Voice, controller.InitialTask, approval: starting != null);
+            else if (!probing && setup is not { Complete: false })
             {
                 prompt.Focus();
                 _ = controller.PrepareVoiceAsync();
@@ -187,9 +227,6 @@ sealed partial class Realtime
         UpdateComposer();
     }
 
-    /// Raw input (user interruption and the Esc-twice stop), the Ctrl+Shift+. stop key (⇧⌘. through
-    /// the keymap, cmd → ctrl, core/KEYMAP.md) and the Ctrl+Alt+Space open key (macOS ⌃Space; Ctrl+Space
-    /// switches the input method, UI-DIVERGENCES.md). Probes and `--pattern` listen to none of them.
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
@@ -211,31 +248,15 @@ sealed partial class Realtime
         bool touchpad = RegisterRawInputDevices([new() { Page = 0x0D, Usage = 0x05, Flags = inputSinkWithDeviceChanges, Window = Handle }], 1,
             (uint)Marshal.SizeOf<Device>());
         RealtimeTrace.Shared?.Note("input_monitor", new { mouseAndKeyboard = inputMonitored, touchpad });
-        // MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_OEM_PERIOD. Like macOS, a key taken by another app is not an error.
-        stopRegistered = RegisterHotKey(Handle, (int)StopHotKey, 0x2 | 0x4 | 0x4000, 0xBE);
-        // MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE.
-        openChoice = PreferredShortcut();
-        var shortcut = OpenShortcuts[openChoice];
-        openRegistered = RegisterHotKey(Handle, (int)OpenHotKey + openChoice, shortcut.Modifiers | 0x4000, shortcut.Key);
-        RealtimePointer.ReservedOpen = openRegistered ? (shortcut.Modifiers, shortcut.Key) : null;
-        BeginInvoke(() =>
-        {
-            if (IsDisposed || !tray.Visible) return;
-            UpdateShortcutLabels();
-            if (!stopRegistered || !openRegistered)
-            {
-                var stopWarning = stopRegistered ? "" : "Ctrl+Shift+. unavailable. Use Stop in the tray menu. ";
-                var openWarning = openRegistered ? "" : $"{OpenShortcuts[openChoice].Label} unavailable. Choose another open shortcut in the tray menu.";
-                tray.ShowBalloonTip(6000, UICore.Text("app.name"), stopWarning + openWarning, ToolTipIcon.Warning);
-            }
-        });
+        shortcutWindow = this;
+        Shortcuts.Changed += ShortcutsChanged;
+        BeginInvoke(() => { if (!IsDisposed && shortcutWindow == this) Shortcuts.Start(); });
     }
 
-    /// macOS `shortcutPressed`: on the setup's shortcut step it moves the setup on, otherwise it opens.
     void ShortcutPressed()
     {
         if (setup is { View.Step: "shortcut" } && setupWindow is { Visible: true }) setup.Send("shortcut");
-        else ShowPanel();
+        else PanelPressed(ApplicationCore.PanelIntent.Shortcut);
     }
 
     protected override void OnHandleDestroyed(EventArgs e)
@@ -246,10 +267,13 @@ sealed partial class Realtime
             if (desktopHook != 0) UnhookWinEvent(desktopHook);
             desktopHook = 0;
             desktopChanged = null;
-            if (stopRegistered) UnregisterHotKey(Handle, (int)StopHotKey);
-            if (openRegistered) UnregisterHotKey(Handle, (int)OpenHotKey + openChoice);
-            RealtimePointer.ReservedOpen = null;
-            openRegistered = stopRegistered = false;
+            Shortcuts.Changed -= ShortcutsChanged;
+            if (shortcutWindow == this)
+            {
+                Shortcuts.End();
+                shortcutWindow = null;
+            }
+            RealtimePointer.ReservedOpen = RealtimePointer.ReservedStop = null;
         }
         base.OnHandleDestroyed(e);
     }
@@ -265,14 +289,21 @@ sealed partial class Realtime
         return true;
     }
 
-    /// macOS `handleEscape`: Esc closes the setup window (its own key handler); otherwise the
-    /// second Esc within a second stops and hides while the window shows or a session runs.
     void HandleEscape()
     {
         if (setupWindow is { IsDisposed: false } && ActiveForm == setupWindow) return;
-        var press = UICore.Escape(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency, lastEscape);
+        bool live = Live;
+        var press = UICore.Escape(live, prompt.Composing, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency, lastEscape, controller.HasInk, prompt.Focused);
         lastEscape = press.Previous;
-        if (press.Stop && (Visible && WindowState != FormWindowState.Minimized || compact || Working)) StopAndHide(StopCause.StopShortcut);
+        if (!press.Stop) return;
+        controller.ClearInk();
+        if (live) StopAndHide(StopCause.StopShortcut);
+    }
+
+    void StopShortcutPressed()
+    {
+        controller.ClearInk();
+        StopAndHide(StopCause.StopShortcut);
     }
 
     /// macOS `stopAndHide`.
@@ -301,34 +332,39 @@ sealed partial class Realtime
             case ComposerAction.Submit: Submit(); break;
             case ComposerAction.SubmitAndReopen: Submit(reopen: true); break;
             case ComposerAction.EndVoice: controller.Interrupt(StopCause.VoiceDisconnect); break;
-            case ComposerAction.ResumeVoice: controller.Resume(); break;
+            case ComposerAction.ToggleMute: controller.ToggleMute(); break;
             case ComposerAction.Stop: controller.StopPressed(); break;
             case ComposerAction.Speak: Speak(); break;
             case ComposerAction.OpenLogo: PanelPressed(ApplicationCore.PanelIntent.Logo); break;
-            case ComposerAction.Dismiss: DismissComposer(); break;
+            case ComposerAction.Dismiss: PanelPressed(ApplicationCore.PanelIntent.Close); break;
+            case ComposerAction.Escape: PanelPressed(ApplicationCore.PanelIntent.Escape); break;
             default: throw new InvalidDataException("Unknown composer action");
         }
     }
 
-    void Submit(bool reopen = false)
+    void Submit(bool reopen = false, string? suggestion = null) => Submit(suggestion ?? prompt.Text, reopen, suggestion != null);
+
+    void Submit(string typed, bool reopen, bool suggested = false)
     {
-        string text = prompt.Text.Trim();
-        if (text.Length == 0) return;
+        string text = typed.Trim();
+        if (text.Length == 0 || !controller.Fits(text)) return;
         if (controller.CanSubmit)
         {
+            var (animation, ink) = (viewState.Bar.NextAnimation, CaptureInk(text));
             if (!controller.Submit(text)) return;
             reopenOnCompletion = reopen;
-            prompt.Clear();
-            CollapseComposer();
-            UpdateComposer();
-            StartSubmitMotion();
+            ReplaceDraft(viewState.Bar.Sent(text, prompt.Text));
+            AcceptSubmission(animation, ink);
+            LeaveComposer(ComposerBar.Event.Synchronize);
             return;
         }
         if (controller.Running) return;
         reopenOnCompletion = reopen;
-        Begin(false);
+        Begin(false, text, suggested);
         if (!controller.Running && !retry) reopenOnCompletion = false;
     }
+
+    void Suggest(string phrase) => Submit(suggestion: phrase);
 
     /// The composer's microphone (macOS `activateMicrophone` and `toggleVoice`).
     void Speak()
@@ -342,52 +378,86 @@ sealed partial class Realtime
         }
         else if (!SetupState.MicrophoneAllowed())
         {
-            SetComposerStatus(UICore.Text("windows.microphone.denied"), true);
+            viewState.Bar.Show(new ComposerBar.Notice { Issue = ComposerBar.Issue.MicrophoneSettings }, ComposerBar.Source.Voice);
             return;
         }
-        Begin(true);
+        Begin(true, "");
     }
 
     /// Starts a realtime session in this window, or in a new one when this one already ran (`Restart`).
-    void Begin(bool voiceSession)
+    void Begin(bool voiceSession, string text, bool suggested = false, bool approval = false)
     {
         if (Live) return;
-        if (controller.SignalError is { } signalError) { SetComposerStatus(signalError, true, copy: true); return; }
-        if (controller.Stopping)
+        if (controller.SignalError is { } signalError)
         {
-            Restart(voiceSession);
+            SetComposerStatus(signalError, true, copy: true);
+            ReleaseFailed(returning: suggested || approval ? null : text);
             return;
         }
-        if (!voiceSession && string.IsNullOrWhiteSpace(prompt.Text)) return;
-        try { controller.Begin(voiceSession, prompt.Text); }
+        if (controller.Stopping)
+        {
+            Restart(voiceSession, text);
+            return;
+        }
+        text = text.Trim();
+        if (!voiceSession && text.Length == 0) return;
+        bool typed = !voiceSession && !approval;
+        var (animation, ink) = typed ? (viewState.Bar.NextAnimation, CaptureInk(text)) : default;
+        ReplaceDraft(typed ? viewState.Bar.Sent(text, prompt.Text) : viewState.Bar.Release(prompt.Text));
+        try { controller.Begin(voiceSession, text, approval); }
         catch (Exception error)
         {
             SetComposerStatus(error.Message, true, copy: true);
+            ReleaseFailed(returning: suggested || approval ? null : text);
             return;
         }
-        if (!voiceSession && controller.Running) StartSubmitMotion();
+        if (voiceSession || !controller.Running) return;
+        AcceptSubmission(animation, ink);
+    }
+
+    void AcceptSubmission(SubmitMotion.Animation? animation, SubmittedInk? ink)
+    {
+        StartSubmitMotion(animation, ink);
+        viewState.Bar.Submitted(animation);
     }
 
     void SetComposerFocus(bool editorFocused, bool visible, FormWindowState state)
     {
         bool focused = editorFocused && visible && state != FormWindowState.Minimized;
-        if (!Disposing && !IsDisposed) controller.SetComposerFocus(focused);
+        if (Disposing || IsDisposed) return;
+        controller.SetComposerFocus(focused);
     }
 
     void SettingChanged(string id, string effect)
     {
         if (IsDisposed) return;
         if (effect == "restartSession" && Live) controller.Interrupt(StopCause.SettingsChange);
-        if (id == "rememberPrompts" && !Settings.RememberPrompts) ClearPrompts();
+        if (effect == "ink") controller.TuneInk(Live);
+        if (id == "rememberPrompts")
+        {
+            bool clearsText = controller.EnablePrompts(Settings.RememberPrompts, prompt.Text);
+            if (Settings.RememberPrompts) ShowPromptFailure();
+            else ErasePrompts(clearsText);
+        }
+        if (effect == "placeComposer" && !probing) PlaceComposer(this, Screen.FromControl(this));
+        if (id == "rememberTasks" && !Settings.RememberTasks) controller.ForgetTasks();
         UpdateComposer();
     }
 
     /// macOS `SessionController.clearPrompts`.
-    void ClearPrompts()
+    void ClearPrompts() => ErasePrompts(controller.ClearPrompts(prompt.Text));
+
+    void ErasePrompts(bool clearsText)
     {
-        controller.ClearPrompts();
-        if (!controller.Running) prompt.Clear();
+        if (clearsText) prompt.Clear();
+        prompt.ClearUndo();
+        ShowPromptFailure();
         UpdateComposer();
+    }
+
+    void ShowPromptFailure()
+    {
+        if (SessionController.Prompts.Failure is { } failure) SetComposerStatus(failure.Message, true, copy: true);
     }
 
     static void ShowSettings()
@@ -397,11 +467,16 @@ sealed partial class Realtime
             settingsWindow.Activate();
             return;
         }
-        settingsWindow = new SettingsForm(Settings);
+        settingsWindow = new SettingsForm(Settings, shortcutWindow == null ? null : Shortcuts, SessionController.RequiresAccount ? Account : null,
+            menuChanged: open => shortcutWindow?.MenuChanged(open), session: () => shortcutWindow?.controller);
+        if (SessionController.RequiresAccount) _ = Account.Check();
         settingsWindow.Show();
     }
 
     // First-run setup (macOS showSetup, closeSetup, onStepChanged)
+
+    Point? MicrophoneOnScreen() => speak is { Visible: true, IsHandleCreated: true }
+        ? speak.PointToScreen(new Point(speak.Width / 2, speak.Height / 2)) : null;
 
     void ShowSetup()
     {
@@ -409,8 +484,9 @@ sealed partial class Realtime
         setup.RefreshMicrophonePermission();
         if (setupWindow is not { IsDisposed: false })
         {
-            var window = setupWindow = new SkydiveSetup(setup, () => ActiveShortcut, OpenShortcuts.Reverse().Select(key => key.Label).ToArray(),
-                label => ChooseShortcut(Array.FindIndex(OpenShortcuts, key => key.Label == label)));
+            var window = setupWindow = new SkydiveSetup(setup, OpenShortcuts.Reverse().Select(key => key.Label).ToArray(),
+                label => Shortcuts.Change("open", OpenShortcuts.Single(key => key.Label == label)))
+                { Microphone = MicrophoneOnScreen, Suggest = Suggest };
             setup.StepChanged += SetupStepChanged;
             window.FormClosed += (_, _) =>
             {
@@ -418,12 +494,17 @@ sealed partial class Realtime
                 if (setupWindow != window) return;
                 setupWindow = null;
                 voiceCoach = false;
+                bool finished = !setup.Complete && !retry && !quitting && setup.Send("closed");
                 if (!setup.Complete && !Working) Hide();
                 UpdateComposer();
+                if (finished) ShowWindow();
             };
         }
         voiceCoach = setup.View.VoiceCoach;
-        if (voiceCoach) ShowWindow(false);
+        if (setup.View.Composer)
+        {
+            if (voiceCoach || !Visible) ShowWindow(false);
+        }
         else if (!Working) Hide();
         UpdateComposer();
         setupWindow.Show();
@@ -454,17 +535,8 @@ sealed partial class Realtime
     void ConfigureTray()
     {
         tray.Text = UICore.Text("app.name");
-        var items = new ContextMenuStrip();
-        items.Items.Add(UICore.Text("status.open"), null, (_, _) => ShowPanel());
-        stopItem = items.Items.Add(UICore.Text("status.stop"), null, (_, _) => StopAndHide(StopCause.TrayStop));
-        shortcutMenu = new ToolStripMenuItem("Open shortcut");
-        foreach (int i in Enumerable.Range(0, OpenShortcuts.Length))
-            shortcutMenu.DropDownItems.Add(new ToolStripMenuItem(OpenShortcuts[i].Label, null, (_, _) => ChooseShortcut(i)));
-        items.Items.Add(shortcutMenu);
-        items.Items.Add(UICore.Text("status.settings"), null, (_, _) => ShowSettings());
-        if (!probing && !controller.Pattern) AppUpdater.Attach(this, items, tray, () => controller.Running, Quit);
-        items.Items.Add(UICore.Text("status.quit"), null, (_, _) => Quit());
-        tray.ContextMenuStrip = items;
+        var items = BuildStatusMenu();
+        tray.ContextMenuStrip = MenuWatch.Follow(items, MenuChanged);
         tray.MouseDown += (_, _) => TrayDown();
         tray.MouseClick += (_, click) =>
         {
@@ -487,15 +559,43 @@ sealed partial class Realtime
     void PanelPressed(ApplicationCore.PanelIntent intent)
     {
         switch (ApplicationCore.Panel(intent, setup is not { Complete: false }, Working, viewState.VoiceOn,
-            viewState.VoiceStarting, hasNotice, Visible && !compact && WindowState != FormWindowState.Minimized))
+            viewState.VoiceStarting, Visible && !compact && WindowState != FormWindowState.Minimized,
+            ContainsFocus || NoticeFocused, prompt.TextLength > 0, Settings.KeepSession))
         {
             case ApplicationCore.PanelAction.None: break;
             case ApplicationCore.PanelAction.Show: ShowPanel(); break;
-            case ApplicationCore.PanelAction.Collapse: CollapseComposer(); break;
-            case ApplicationCore.PanelAction.Hide: Hide(); break;
+            case ApplicationCore.PanelAction.Collapse: LeaveComposer(ComposerBar.Event.OutsidePress); break;
+            case ApplicationCore.PanelAction.Hide: HideComposer(); break;
             case ApplicationCore.PanelAction.DisconnectAndHide: StopAndHide(StopCause.TrayStop); break;
+            case ApplicationCore.PanelAction.HintClose: HintClose(); break;
+            case ApplicationCore.PanelAction.ClearDraft: ClearDraft(); break;
+            case ApplicationCore.PanelAction.LeaveInput:
+                viewState.Bar.Send(ComposerBar.Event.LeaveInput);
+                LeaveInput();
+                break;
+            case ApplicationCore.PanelAction.Stop: controller.StopPressed(); break;
             default: throw new InvalidDataException("Unknown panel action");
         }
+    }
+
+    void ClearDraft()
+    {
+        prompt.Replace("");
+    }
+
+    [DllImport("user32.dll", EntryPoint = "ShowWindow")]
+    static extern bool ShowNativeWindow(nint window, int command);
+
+    [DllImport("user32.dll", EntryPoint = "SetFocus")]
+    static extern nint FocusNativeWindow(nint window);
+
+    void LeaveInput()
+    {
+        const int HideWindow = 0, ShowWithoutActivating = 4;
+        ShowNativeWindow(Handle, HideWindow);
+        if (ContainsFocus) FocusNativeWindow(0);
+        ShowNativeWindow(Handle, ShowWithoutActivating);
+        outsidePending = false;
     }
 
     /// macOS Quit (`NSApp.terminate`): ends the session and the app.
@@ -511,6 +611,7 @@ sealed partial class Realtime
     {
         bool unfold = compact;
         LeaveCompact();
+        viewState.Bar.Send(ComposerBar.Event.OrbPress);
         FoldComposer(toCompact: false, animated: unfold);
         if (!probing) LayoutComposer();
         passive = !focus;
@@ -610,14 +711,22 @@ sealed partial class Realtime
         return menu.Items.Count > 0;
     }
 
-    /// The capsule's controls follow the macOS composer's trailing controls (`core/src/ui/composer.rs`); the
-    /// window title carries the compact pill's label, the voice tip its own bubble.
+    void MenuChanged(bool open)
+    {
+        controller.MenuChanged(open);
+        viewState.MenuOpen = open;
+        UpdateComposer();
+    }
+
     void UpdateComposer()
     {
         if (Disposing || IsDisposed || controller.Pattern) return;
-        var view = composerView = viewState.Composer(voiceCoach, prompt.Text);
-        prompt.PlaceholderText = view.Caption;
-        UpdateCue();
+        if (shortcutWindow == this) Shortcuts.SessionActive = Live;
+        setup?.Session(Live, !Visible);
+        UpdateBar();
+        var view = composerView = viewState.Composer(voiceCoach, prompt.Text, Shortcuts.Held("stop")?.Label);
+        var bar = viewState.Bar.Presentation;
+        ShowPlaceholder();
         prompt.AccessibleName = view.Label("instructions");
         var shown = new List<Control>();
         foreach (var item in view.Trailing)
@@ -625,46 +734,63 @@ sealed partial class Realtime
             switch (item)
             {
                 case "send": shown.Add(share); share.Text = view.Label("send"); break;
-                case "speak": shown.Add(speak); speak.Text = view.Label("speak"); break;
+                case "speak": shown.Add(speak); speak.Text = view.Label("speak");
+                    speak.Tip = bar.MicrophoneProblem;
+                    speak.AccessibleDescription = bar.MicrophoneValue;
+                    break;
                 case "progress": shown.Add(progress); break;
                 case "cancelVoice": shown.Add(cancelVoice); cancelVoice.Text = view.Label("cancelVoice"); break;
-                case "waveform": shown.Add(disconnectVoice); disconnectVoice.Text = view.Label("waveform"); break;
-                case "resumeVoice":
-                    shown.Add(resumeVoice);
-                    resumeVoice.Text = view.Label("resumeVoice");
+                case "waveform": shown.Add(muteVoice); muteVoice.Text = view.Label("waveform"); break;
+                case "unmute":
+                    shown.Add(unmuteVoice);
+                    unmuteVoice.Text = view.Label("unmute");
+                    unmuteVoice.AccessibleDescription = bar.MicrophoneValue;
                     break;
-                case "stop": shown.Add(stop); stop.Text = view.Label("stop"); break;
-                case "spacer": shown.Add(spacer); break;
+                case "stop":
+                    shown.Add(stop);
+                    stop.Text = view.Label("stop");
+                    stop.Tip = view.StopTip;
+                    (stopReconnecting ??= new(stop)).Update(view.StopReconnecting);
+                    break;
                 default: throw new InvalidDataException($"Unknown composer control {item}");
             }
         }
-        foreach (var control in new Control[] { share, speak, progress, cancelVoice, disconnectVoice, resumeVoice, stop, spacer })
+        foreach (var control in new Control[] { share, speak, progress, cancelVoice, muteVoice, unmuteVoice, stop })
             control.Visible = shown.Contains(control);
         composerShown = shown;
-        if (view.Dismiss == null) hovering = false;
+        if (!view.Dismiss) hovering = false;
         LayoutComposer();
         UpdatePill(view);
         UpdateVoiceMeter();
-        Text = Working || Live ? $"{UICore.Text("app.name")} · {view.CompactLabel}" : UICore.Text("app.name");
+        RenderMotion();
+        Text = Live && bar.Rows.FirstOrDefault(row => row is not ComposerBar.Row.Notice) is { } row
+            ? $"{UICore.Text("app.name")} · {row.Title}" : UICore.Text("app.name");
     }
+
+    bool OverControls(Point screen) =>
+        Visible && WindowState != FormWindowState.Minimized && Covers(this, composerParts, screen) ||
+        pill is { Visible: true } && pill.Guarded.Contains(screen) || NoticeBounds.Contains(screen);
+
+    void ISessionHost.RestoreControls() => passthrough.Restore();
 
     void ISessionHost.ProtectControls(string? type, Point point, bool dragging)
     {
         var target = point + (Size)controller.Bounds.Location;
-        if (compact && pill != null && type is "move" or "click" or "drag" or "scroll" or "double_click")
+        if (type is "move" or "click" or "drag" or "scroll" or "double_click")
         {
-            // The notice under the pill goes with it (`LayoutNoticeBubble`).
-            if (type == "drag" || dragging || pill.Guarded.Contains(target) || NoticeBounds.Contains(target))
-                pill.Hide();
-            else if (!pill.Visible && !probing && pill.CanShow()) pill.Present(display);
-        }
-        if (type is "click" or "drag" or "scroll" or "double_click" || type == "move" && dragging)
-        {
-            if (Visible && WindowState != FormWindowState.Minimized && (Covers(this, composerParts, target) || NoticeBounds.Contains(target)))
-                throw new InvalidDataException("Control window is in the way");
+            bool expanded = Visible && WindowState != FormWindowState.Minimized, small = pill is { Visible: true };
+            switch (ComposerClearance.For(type, dragging, expanded, small || !NoticeBounds.IsEmpty, prompt.Focused, OverControls(target)))
+            {
+                case ApplicationCore.PointerClearance.Deliver: break;
+                case ApplicationCore.PointerClearance.PassThrough:
+                    passthrough.Begin([this, pill, noticeBubble], Stopwatch.GetTimestamp());
+                    break;
+                case ApplicationCore.PointerClearance.Refuse: throw new OperationCanceledException("Control window is in the way");
+                default: throw new InvalidDataException("Unknown pointer clearance");
+            }
         }
         if ((ContainsFocus || NoticeFocused) && type is "type" or "keypress" or "hold")
-            throw new InvalidDataException("Control window has focus");
+            throw new OperationCanceledException("Control window has focus");
     }
 
     void UpdateSharingStatus()
@@ -686,22 +812,29 @@ sealed partial class Realtime
         reopenOnCompletion = false;
     }
 
+    DisplaySource? ChosenDisplay()
+    {
+        var screens = controller.Displays;
+        if (displays.SelectedIndex >= 0 && displays.SelectedIndex < screens.Length) return screens[displays.SelectedIndex];
+        SetComposerStatus(UICore.Text("notice.screenChanged"), true);
+        return null;
+    }
+
     /// A window runs one session; the next Send or Speak opens a new one (`Run`), started at once.
-    void Restart(bool voiceSession)
+    void Restart(bool voiceSession, string text)
     {
         if (Live) return;
-        if (!voiceSession && string.IsNullOrWhiteSpace(prompt.Text)) return;
-        var screens = controller.Displays;
-        if (displays.SelectedIndex < 0 || displays.SelectedIndex >= screens.Length)
-        {
-            SetComposerStatus(UICore.Text("notice.screenChanged"), true);
-            return;
-        }
-        nextArgs = voiceSession ? ["--realtime", "--voice"] : ["--realtime", "--execute", prompt.Text];
-        nextDisplay = screens[displays.SelectedIndex];
-        resumeHistory = SessionController.ResumeNext && viewState.CanResume;
+        if (!voiceSession && string.IsNullOrWhiteSpace(text)) return;
+        if (ChosenDisplay() is not { } screen) return;
+        nextArgs = voiceSession ? ["--realtime", "--voice"] : ["--realtime", "--execute", text];
+        bool typed = !voiceSession && approved == null;
+        nextDraft = typed ? viewState.Bar.Sent(text, prompt.Text) : viewState.Bar.Release(prompt.Text);
+        if (typed && nextDraft.Length == 0) nextDraft = null;
+        nextDisplay = screen;
+        resumeHistory = approved == null && SessionController.ResumeNext && viewState.CanResume;
         SessionController.ResumeNext = false;
         retry = true;
+        kept = controller.KeepAnnotations();
         setupWindow?.Close();
         Close();
     }

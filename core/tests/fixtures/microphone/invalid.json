@@ -1,0 +1,6 @@
+[
+  {"request": {"version": 2, "now": 0, "event": {"type": "tick"}}, "response": {"error": "unsupportedVersion"}},
+  {"request": {"version": 1, "now": -1, "event": {"type": "tick"}}, "response": {"error": "badRequest"}},
+  {"request": {"version": 1, "now": 0, "event": {"type": "explode"}}, "response": {"error": "badRequest"}},
+  {"request": {"version": 1, "now": 0, "event": {"type": "disable", "extra": 1}}, "response": {"error": "badRequest"}}
+]

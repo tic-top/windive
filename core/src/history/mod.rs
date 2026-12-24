@@ -20,23 +20,21 @@ mod drafts;
 pub mod fixture;
 mod items;
 pub mod json;
-mod ledger;
-mod ledger_format;
 mod session;
-mod vfs;
+pub mod transfer;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-pub use archive::sha256_hex;
 pub use drafts::{Drafts, Ticket};
 pub use items::ItemStore;
 pub use session::{make_pages, valid_item, valid_item_id, Session, UserText, ARCHIVE_BYTES, CHUNK_BYTES, PAGE_BYTES};
+pub use transfer::sha256_hex;
 
-use archive::Archive;
 use json::{self as j, Object};
+use transfer::{Download, Pages, Updates};
 
 /// Swift `RealtimeHistory.Failure` (without the test-only `probeFailed`), plus
 /// `UnsupportedCommand` for task commands Swift rejects with
@@ -49,7 +47,6 @@ pub enum Failure {
     InvalidUpdate,
     InvalidAttachment,
     Unavailable,
-    UnsupportedStream,
     UnsupportedCommand,
 }
 
@@ -63,7 +60,6 @@ impl Failure {
             Self::InvalidUpdate => "invalidUpdate",
             Self::InvalidAttachment => "invalidAttachment",
             Self::Unavailable => "unavailable",
-            Self::UnsupportedStream => "unsupportedStream",
             Self::UnsupportedCommand => "unsupportedCommand",
         }
     }
@@ -191,27 +187,18 @@ impl Continuation {
     }
 }
 
-#[derive(Clone, Debug)]
-struct PendingUpdate {
-    id: String,
-    count: i64,
-    next_index: i64,
-    bytes: Vec<u8>,
-}
-
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 struct Restore {
     session_id: String,
     history: Session,
-    revision: i64,
-    pages: Vec<Vec<u8>>,
+    pages: Pages,
     expires_at: f64,
-    next_page: i64,
+    superseded: bool,
 }
 
 impl Restore {
     fn new(session_id: &str, history: Session, revision: i64, pages: Vec<Vec<u8>>, expires_at: f64) -> Self {
-        Self { session_id: session_id.to_owned(), history, revision, pages, expires_at, next_page: 0 }
+        Self { session_id: session_id.to_owned(), history, pages: Pages::new(revision, pages), expires_at, superseded: false }
     }
 }
 
@@ -261,12 +248,14 @@ pub struct History {
     retain_history_items: bool,
     checkpoint: Option<Checkpoint>,
     confirmed_tasks: BTreeMap<i64, TaskSummary>,
-    archive: Option<Archive>,
+    archive: Option<Download>,
     staged: Option<TaskChanges>,
     attachments: BTreeMap<String, Vec<u8>>,
     previous_task_summaries: Vec<TaskSummary>,
     closed: bool,
-    pending: Option<PendingUpdate>,
+    stored: Option<BTreeMap<i64, TaskSummary>>,
+    activated: BTreeSet<i64>,
+    updates: Updates,
     task_revision: Option<i64>,
     last_receipt: Option<Receipt>,
     has_task_roster: bool,
@@ -292,7 +281,9 @@ impl Default for History {
             attachments: BTreeMap::new(),
             previous_task_summaries: Vec::new(),
             closed: false,
-            pending: None,
+            stored: None,
+            activated: BTreeSet::new(),
+            updates: Updates::default(),
             task_revision: None,
             last_receipt: None,
             has_task_roster: false,
@@ -417,11 +408,11 @@ impl History {
         exit_kind: Option<&str>,
     ) -> Option<Continuation> {
         let owner = self.owner.as_ref()?;
-        if self.continuation_invalidated || Scope::new(account, target).as_ref() != Some(owner) {
+        if self.stored.is_some() || self.continuation_invalidated || Scope::new(account, target).as_ref() != Some(owner) {
             return None;
         }
         let snapshot = self.local_snapshot.as_ref()?;
-        let mut saved = if self.pending.is_none() && self.staged.is_none() { self.checkpoint.clone() } else { None };
+        let mut saved = if !self.updates.waiting() && self.staged.is_none() { self.checkpoint.clone() } else { None };
         if let Some(items) = saved.as_mut().and_then(|s| s.items.as_mut()) {
             items.prune(now);
         }
@@ -437,6 +428,39 @@ impl History {
         })
     }
 
+    pub fn show_stored(&mut self, tasks: Vec<TaskSummary>) {
+        let next: BTreeMap<i64, TaskSummary> = tasks.into_iter().map(|task| (task.id, task)).collect();
+        let prior = self.stored.take().unwrap_or_default();
+        for id in prior.keys().filter(|id| !next.contains_key(id)) {
+            self.tasks.remove(id);
+            self.activated.remove(id);
+        }
+        for (id, task) in next.iter().filter(|(id, task)| prior.get(id) != Some(task)) {
+            self.tasks.insert(*id, task.clone());
+        }
+        self.stored = Some(next);
+        self.has_task_roster = true;
+    }
+
+    pub fn leave_store(&mut self, created: Option<&Value>, forget: bool) {
+        self.stored = None;
+        self.has_task_roster = false;
+        self.tasks.retain(|id, _| self.activated.contains(id));
+        if forget {
+            self.invalidate_continuation();
+        }
+        let session = created.and_then(|event| event.get("session")).and_then(Value::as_object);
+        if let Some(session) = session
+            && let Some(id) = j::string(session.get("id"))
+        {
+            self.matches(session, id);
+        }
+    }
+
+    pub(crate) fn keep_running(&mut self, prior: &mut Self) {
+        self.activated = std::mem::take(&mut prior.activated);
+    }
+
     pub fn close(&mut self) {
         self.closed = true;
         self.restore = None;
@@ -449,7 +473,8 @@ impl History {
         self.staged = None;
         self.attachments.clear();
         self.previous_task_summaries.clear();
-        self.pending = None;
+        self.updates = Updates::default();
+        self.activated.clear();
         self.task_revision = None;
         self.last_receipt = None;
         self.has_task_roster = false;
@@ -466,7 +491,8 @@ impl History {
         }
         self.restore = match (self.local_snapshot.is_none(), self.restore.take()) {
             (true, Some(pending)) => {
-                Some(Restore::new(&pending.session_id, pending.history, pending.revision, Vec::new(), f64::INFINITY))
+                let revision = pending.pages.revision;
+                Some(Restore::new(&pending.session_id, pending.history, revision, Vec::new(), f64::INFINITY))
             }
             _ => None,
         };
@@ -536,6 +562,7 @@ impl History {
         let current = self.tasks.get(&id).cloned();
         match kind {
             "computer.task.activate" => {
+                self.activated.insert(id);
                 if current.is_some() || (!self.has_task_roster && self.tasks.len() < 1024) {
                     let title = current.as_ref().map_or_else(|| format!("Task {id}"), |c| c.title.clone());
                     self.tasks.insert(id, TaskSummary::new(id, &title, "active"));
@@ -546,12 +573,19 @@ impl History {
                 self.tasks.remove(&id);
             }
             "computer.task.finish" => {
-                let Some(current) = &current else { return Ok(false) };
-                self.tasks.insert(id, TaskSummary::new(id, &current.title, "done"));
+                if let Some(current) = &current {
+                    self.tasks.insert(id, TaskSummary::new(id, &current.title, "done"));
+                }
             }
             _ => return Err(Failure::UnsupportedCommand),
         }
-        Ok(current.is_some_and(|c| c.state == "active") && !self.tasks.values().any(|t| t.state == "active"))
+        let activated = self.activated.remove(&id);
+        let ended = match current {
+            Some(task) => activated || task.state == "active",
+            None => activated && kind == "computer.task.finish",
+        };
+        let running = |id: &i64| self.tasks.get(id).is_none_or(|task| task.state != "done" && task.state != "paused");
+        Ok(ended && !self.activated.iter().any(running))
     }
 
     /// Handles one server event and returns the replies to send, in order.
@@ -570,6 +604,9 @@ impl History {
         }
         let Some(kind) = j::string(event.get("type")) else { return Ok(Vec::new()) };
         self.last_issue = None;
+        if self.stored.is_some() && kind.starts_with("memory.") {
+            return Ok(Vec::new());
+        }
         match kind {
             "session.created" => self.created(event, now, expected)?,
             "session.closed" | "error" => self.close(),
@@ -580,17 +617,15 @@ impl History {
                     (Some(transfer), Some(attachment))
                         if self.local_snapshot.is_some() && update_ok && j::only(event, &keys) =>
                     {
-                        return Ok(vec![json!({
-                            "type": "memory.attachment.unavailable", "transfer_id": transfer, "attachment_id": attachment,
-                        })]);
+                        return Ok(vec![transfer::unavailable(transfer, attachment)]);
                     }
                     _ => self.last_issue = Some(Failure::InvalidRequest),
                 }
             }
             "memory.attachment.chunk" | "memory.attachment.unavailable" => return Ok(self.attachment(kind, event)),
             "memory.history.request" => {
-                let has_pages = self.restore.as_ref().is_some_and(|r| !r.pages.is_empty());
-                if self.pending.is_some() || self.staged.is_some() || !has_pages {
+                let has_pages = self.restore.as_ref().is_some_and(|r| !r.superseded && !r.pages.is_empty());
+                if self.updates.waiting() || self.staged.is_some() || !has_pages {
                     self.last_issue = Some(Failure::Unavailable);
                     return Ok(Vec::new());
                 }
@@ -661,6 +696,9 @@ impl History {
         if self.expected_session_id.as_deref().is_some_and(|expected| expected != id) {
             return false;
         }
+        if self.stored.is_some() {
+            return true;
+        }
         if j::missing(session.get("history")) {
             return self.restore.is_none();
         }
@@ -669,7 +707,7 @@ impl History {
         let history = session.get("history").and_then(Value::as_object).and_then(Session::decode);
         let (Some(_), Some(revision), Some(history)) = (window, revision, history) else { return false };
         if let Some(restore) = &self.restore {
-            return restore.session_id == id && revision == restore.revision && history == restore.history;
+            return restore.session_id == id && revision == restore.pages.revision && history == restore.history;
         }
         if self.owner.is_none() || history.resume || history.remaining_items != 0 {
             return false;
@@ -700,32 +738,38 @@ impl History {
             self.discard_update(Some(Failure::Unavailable));
             return Vec::new();
         }
-        let archive = self.archive.as_mut().expect("checked above");
+        let keys = ["type", "event_id", "transfer_id", "attachment_id", "index", "count", "data"];
+        let mut archive = self.archive.take().expect("checked above");
         match archive.append(event) {
-            Err(_) => self.discard_update(Some(Failure::InvalidAttachment)),
-            Ok(false) => {}
-            Ok(true) => {
-                if archive.has_pending() {
-                    let id = self.transfer_ids.next();
-                    let archive = self.archive.as_mut().expect("checked above");
-                    return archive.next_request(id).into_iter().collect();
+            Ok(complete) if j::only(event, &keys) => {
+                if !complete || archive.waiting() {
+                    let request = if complete { archive.request(self.transfer_ids.next()) } else { None };
+                    self.archive = Some(archive);
+                    return request.into_iter().collect();
                 }
-                let archive = self.archive.take().expect("checked above");
                 let staged = self.staged.take().expect("checked above");
                 self.commit(staged);
                 if self.last_issue.is_none() {
-                    self.attachments = archive.sealed;
+                    self.attachments = archive.received.into_iter().collect();
                 }
             }
+            _ => self.discard_update(Some(Failure::InvalidAttachment)),
         }
         Vec::new()
     }
 
+    fn supersede_restore(&mut self) {
+        match &mut self.restore {
+            Some(restore) if restore.pages.is_streaming() => restore.superseded = true,
+            restore => *restore = None,
+        }
+    }
+
     fn discard_update(&mut self, issue: Option<Failure>) {
         if self.local_snapshot.is_some() {
-            self.restore = None;
+            self.supersede_restore();
         }
-        self.pending = None;
+        self.updates = Updates::default();
         self.archive = None;
         self.staged = None;
         self.checkpoint = None;
@@ -742,38 +786,19 @@ impl History {
         {
             return Err(invalid);
         }
-        if let Some(update) = event.get("update").and_then(Value::as_object) {
-            return if self.pending.is_none() { Ok(Some(update.clone())) } else { Err(invalid) };
+        if let Some(chunk) = event.get("chunk") {
+            let chunk = chunk.as_object().ok_or(invalid)?;
+            if j::identifier(chunk.get("update_id")).is_none()
+                || !j::only(chunk, &["update_id", "index", "count", "data"])
+            {
+                return Err(invalid);
+            }
         }
-        let chunk = event.get("chunk").and_then(Value::as_object).ok_or(invalid)?;
-        let id = j::identifier(chunk.get("update_id")).ok_or(invalid)?;
-        let count = j::integer(chunk.get("count")).filter(|c| (1..=256).contains(c)).ok_or(invalid)?;
-        let index = j::integer(chunk.get("index")).filter(|i| (0..count).contains(i)).ok_or(invalid)?;
-        let encoded = j::string(chunk.get("data")).filter(|d| d.len() <= 43_692).ok_or(invalid)?;
-        let bytes = j::base64_decode(encoded).filter(|b| !b.is_empty() && b.len() <= CHUNK_BYTES).ok_or(invalid)?;
-        if !j::only(chunk, &["update_id", "index", "count", "data"]) {
-            return Err(invalid);
+        match self.updates.receive(event) {
+            Ok(Some(Value::Object(update))) => Ok(Some(update)),
+            Ok(None) => Ok(None),
+            _ => Err(invalid),
         }
-        let pending = self.pending.get_or_insert_with(|| PendingUpdate {
-            id: id.to_owned(),
-            count,
-            next_index: 0,
-            bytes: Vec::new(),
-        });
-        if pending.id != id || pending.count != count || pending.next_index != index {
-            return Err(invalid);
-        }
-        pending.bytes.extend_from_slice(&bytes);
-        pending.next_index += 1;
-        if index + 1 != count {
-            return Ok(None);
-        }
-        let complete = self.pending.take().expect("inserted above");
-        let update: Object = serde_json::from_slice(&complete.bytes).map_err(|_| invalid)?;
-        if j::string(update.get("update_id")) != Some(id) {
-            return Err(invalid);
-        }
-        Ok(Some(update))
     }
 
     fn supports_checkpoint(update: &Object, tasks: &[&Object]) -> bool {
@@ -828,7 +853,7 @@ impl History {
                 Err(invalid)
             };
         }
-        self.restore = None;
+        self.supersede_restore();
         let next = j::integer(update.get("next_task_id"));
         if update.contains_key("next_task_id") {
             let floor = self.last_receipt.as_ref().and_then(|r| r.next_task_id).unwrap_or(1);
@@ -871,8 +896,8 @@ impl History {
             }
             Some(_) => return Err(invalid),
         };
-        let mut incoming = Archive::new(update_id, &items)?;
-        let request = if incoming.has_pending() { incoming.next_request(self.transfer_ids.next()) } else { None };
+        let mut incoming = Download::new(update_id, archive::manifests(&items)?);
+        let request = if incoming.waiting() { incoming.request(self.transfer_ids.next()) } else { None };
         let changed_items = !items.is_empty() || !deleted_items.is_empty();
         let reference_only = items.iter().any(|item| {
             j::string(item.get("kind")).is_some_and(|k| ["observation", "image_header", "system_prompt"].contains(&k))
@@ -885,7 +910,7 @@ impl History {
         if changed_items {
             match (&mut records, &self.checkpoint) {
                 (Some(records), Some(checkpoint)) if supported => {
-                    records.apply(&items, &deleted_items, checkpoint.session.number, now)?;
+                    supported = records.apply(&items, &deleted_items, checkpoint.session.number, now).is_ok();
                 }
                 _ => supported = false,
             }
@@ -921,7 +946,10 @@ impl History {
         for id in &changes.changed {
             match changes.visible.get(id) {
                 Some(task) => candidate.insert(*id, task.clone()),
-                None => candidate.remove(id),
+                None => {
+                    self.activated.remove(id);
+                    candidate.remove(id)
+                }
             };
         }
         if candidate.len() > 1024 {
@@ -964,33 +992,21 @@ impl History {
             return Err(Failure::Unavailable);
         }
         let restore = self.restore.as_mut().ok_or(Failure::Unavailable)?;
-        if !j::missing(event.get("stream")) {
-            return Err(Failure::UnsupportedStream);
-        }
         let keys = ["type", "event_id", "origin_revision", "page_index", "stream"];
-        let index = j::integer(event.get("page_index"));
-        let valid = j::only(event, &keys)
-            && j::integer(event.get("origin_revision")) == Some(restore.revision)
-            && index.is_some_and(|i| (0..restore.pages.len() as i64).contains(&i))
-            && index.is_some_and(|i| i == restore.next_page || i == restore.next_page - 1);
-        let (true, Some(index)) = (valid, index) else { return Err(Failure::InvalidRequest) };
+        let index = restore.pages.index(event).filter(|_| j::only(event, &keys)).ok_or(Failure::InvalidRequest)?;
         if now >= restore.expires_at {
             self.restore = None;
             return Err(Failure::Unavailable);
         }
-        let bytes = &restore.pages[index as usize];
-        let count = bytes.len().div_ceil(CHUNK_BYTES);
-        let replies = bytes
-            .chunks(CHUNK_BYTES)
-            .enumerate()
-            .map(|(chunk, data)| {
-                json!({
-                    "type": "memory.history.page", "origin_revision": restore.revision, "page_index": index,
-                    "chunk_index": chunk, "chunk_count": count, "data": j::base64_encode(data),
-                })
-            })
-            .collect();
-        restore.next_page = index + 1;
-        Ok(replies)
+        Ok(restore.pages.answer(event, index))
+    }
+
+    pub fn stream(&mut self) -> Result<(Vec<Value>, bool), Failure> {
+        let Some(restore) = &mut self.restore else { return Ok((Vec::new(), false)) };
+        let slice = restore.pages.stream().map_err(|_| Failure::Unavailable)?;
+        if restore.superseded && !slice.1 {
+            self.restore = None;
+        }
+        Ok(slice)
     }
 }

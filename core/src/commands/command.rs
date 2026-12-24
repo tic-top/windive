@@ -6,6 +6,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::Failure;
 use super::held;
+use super::hotkeys;
 use super::keymap::{self, Key};
 use super::value::{Object, integer, is_space, number, string};
 use crate::display::{COMMAND_LEFT_CLICK, COMMAND_MOVE, COMMAND_OTHER, COMMAND_PASS};
@@ -16,10 +17,6 @@ pub const ACTION_VERSION: u32 = 1;
 /// Every action kind, in a fixed order.
 pub const ACTION_KINDS: [&str; 10] = ["move", "click", "drag", "scroll", "key", "text", "hold", "release", "wait", "finish"];
 
-/// Symbolic hotkey names the original resolves through the system's
-/// shortcut table instead of parsing them as key combinations.
-pub const SYMBOLIC_HOTKEYS: [&str; 3] = ["spotlight", "space_left", "space_right"];
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Command {
     pub id: String,
@@ -29,6 +26,9 @@ pub struct Command {
     pub capture_ntp: Option<i64>,
     /// The update carried a capture stamp that is not a non-negative integer.
     pub invalid_capture: bool,
+    pub partial: bool,
+    pub skip_status: Option<String>,
+    pub skip_code: Option<String>,
 }
 
 /// 1–512 UTF-8 bytes and not only whitespace.
@@ -53,11 +53,49 @@ impl Command {
             fields: fields.clone(),
             capture_ntp: stamp.filter(|stamp| *stamp > 0),
             invalid_capture: raw.is_some() && stamp.unwrap_or(-1) < 0,
+            partial: false,
+            skip_status: None,
+            skip_code: None,
         })
     }
 
+    pub fn opening_text(update: &Object) -> Option<Command> {
+        if string(update.get("op")) != Some("begin")
+            || string(update.get("command_type")) != Some("computer.text")
+            || update.get("preview").is_some_and(|preview| !preview.is_null())
+        {
+            return None;
+        }
+        Command::opening(update, json!({"type": "computer.text", "text": ""}))
+    }
+
+    pub fn opening_ink(update: &Object) -> Option<Command> {
+        if string(update.get("op")) != Some("begin") || string(update.get("command_type")) != Some("computer.ink") {
+            return None;
+        }
+        let command = Command::opening(update, json!({"type": "computer.ink"}))?;
+        Some(Command { partial: true, ..command })
+    }
+
+    fn opening(update: &Object, command: Value) -> Option<Command> {
+        let mut ready = update.clone();
+        ready.insert("op".into(), "ready".into());
+        ready.insert("command".into(), command);
+        Command::from_update(&ready)
+    }
+
+    pub fn typing(&self, text: &str, partial: bool) -> Command {
+        let mut command = Command { partial, ..self.clone() };
+        command.fields.insert("text".into(), text.into());
+        command
+    }
+
+    pub fn stopped(self, status: &str, code: &str) -> Command {
+        Command { skip_status: Some(status.to_owned()), skip_code: Some(code.to_owned()), ..self }
+    }
+
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut value = json!({
             "id": self.id,
             "type": self.kind,
             "fields": self.fields,
@@ -65,7 +103,17 @@ impl Command {
             "invalidCapture": self.invalid_capture,
             "setsPointerTarget": self.sets_pointer_target(),
             "usesPointerTarget": self.uses_pointer_target(),
-        })
+        });
+        if self.partial {
+            value["partial"] = true.into();
+        }
+        if let Some(status) = &self.skip_status {
+            value["skipStatus"] = status.as_str().into();
+        }
+        if let Some(code) = &self.skip_code {
+            value["skipCode"] = code.as_str().into();
+        }
+        value
     }
 
     /// Reads back what [`Command::to_json`] wrote (hosts pass commands back
@@ -82,6 +130,9 @@ impl Command {
             fields: object.get("fields")?.as_object()?.clone(),
             capture_ntp: capture,
             invalid_capture: object.get("invalidCapture").and_then(Value::as_bool).unwrap_or(false),
+            partial: object.get("partial").and_then(Value::as_bool).unwrap_or(false),
+            skip_status: string(object.get("skipStatus")).map(str::to_owned),
+            skip_code: string(object.get("skipCode")).map(str::to_owned),
         })
     }
 
@@ -170,8 +221,8 @@ impl Command {
         let present: Vec<&str> = ["key", "name", "character"].into_iter().filter(|n| self.fields.contains_key(*n)).collect();
         let [field] = present[..] else { return Err(Failure::Unsupported) };
         let raw = string(self.fields.get(field)).ok_or(Failure::Unsupported)?;
-        if self.is("computer.hotkey") && field == "name" && SYMBOLIC_HOTKEYS.contains(&raw) {
-            return Ok(Key::Symbolic(raw.to_owned()));
+        if self.is("computer.hotkey") && field == "name" && let Some(hotkey) = hotkeys::find(raw) {
+            return Ok(Key::Symbolic(hotkey));
         }
         if field == "character" {
             if raw.graphemes(true).count() != 1 {
@@ -262,7 +313,7 @@ mod tests {
         assert_eq!(key(json!({"type": "computer.press", "key": "cmd++"})), keys(&["cmd", "+"]));
         assert_eq!(key(json!({"type": "computer.press", "key": "+"})), keys(&["+"]));
         assert_eq!(key(json!({"type": "computer.hold", "key": "a+b"})), keys(&["a+b"]));
-        assert_eq!(key(json!({"type": "computer.hotkey", "name": "spotlight"})), Ok(Key::Symbolic("spotlight".into())));
+        assert_eq!(key(json!({"type": "computer.hotkey", "name": "spotlight"})), Ok(Key::Symbolic(hotkeys::find("spotlight").unwrap())));
         assert_eq!(key(json!({"type": "computer.press", "name": "spotlight"})), keys(&["spotlight"]));
         assert_eq!(key(json!({"type": "computer.press", "character": "é"})), Ok(Key::Character("é".into())));
         assert_eq!(key(json!({"type": "computer.press", "character": "ab"})), Err(Failure::Unsupported));

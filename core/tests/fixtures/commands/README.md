@@ -20,8 +20,18 @@ The op `fixtureTranscript` runs a fixture and returns every call it made as
 C ABI on fresh handles and require identical responses: `cargo test` (`tests/commands_fixtures.rs`),
 Swift (`OpenSkydive --commands-probe`) and C# (`tests/NativeCommands`).
 
+`failure.json` covers `fail`: `{command, reason, reviewed, nowNtp}`, where `reason` is `execution`,
+`canvasLimit`, `staleFrame` or `missingFrame`. It returns `{status, code, needsNewFrame, releaseInput,
+endsSession, notice, skipped: [{command, status, code}]}`.
+
 `keymap.json` holds every row of `core/KEYMAP.md` for both platforms. A step can carry `codes`,
 which hosts read from the file and test against their own key tables. For macOS, `codes` lists
 `[CGKeyCode, CGEventFlags of the key-down]` per chord, and the Swift probe checks them with
 `Desktop.shortcut`. For Windows, `codes` lists the virtual keys of each chord in press order, and
 `tests/NativeCommands` checks them through `NativeCommands.Translate` and `Desktop.PlanKeys`.
+
+`keyboard.json` covers which keyboard focus states permit typing (`keyboardPermitted`: `ordinary`, `password`
+or `unavailable`), whether the rest of a text may follow (`textContinues`: the window is the `same`, `changed`
+or `unknown`) and how text is cut into pieces of whole characters (`textPieces`: `[[character, …], …]`).
+
+`review-frame.json` covers `reviewApproved` (`{nowNtp}`, called when a `confirm` is approved): it returns `{endsSession, skipped: [{command, status, code}]}` for the queued commands that needed a picture, and no later command with a stamp at or before `nowNtp` is accepted.

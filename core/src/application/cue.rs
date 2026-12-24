@@ -24,7 +24,7 @@ pub(super) const END: Cue = Cue { sound: Sound::End, microphone_delay: 0.0 };
 pub(super) fn ending(voice: Voice, source: &str) -> Option<Cue> {
     let audible = match source {
         "StopButton" | "StopShortcut" | "TrayStop" | "TaskFinished" | "DisplayChanged" => voice != Voice::Off,
-        "VoiceDisconnect" => matches!(voice, Voice::Listening | Voice::Paused),
+        "VoiceDisconnect" => voice.joined(),
         _ => false,
     };
     audible.then_some(END)

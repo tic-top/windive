@@ -259,6 +259,11 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": []
+    },
+    {
+     "down": true,
      "key": "left",
      "mods": [
       "cmd"
@@ -267,6 +272,10 @@
     {
      "down": false,
      "key": "left"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 6,
@@ -393,6 +402,11 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": []
+    },
+    {
+     "down": true,
      "key": "v",
      "mods": [
       "cmd"
@@ -401,6 +415,10 @@
     {
      "down": false,
      "key": "v"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 9,
@@ -517,6 +535,11 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": []
+    },
+    {
+     "down": true,
      "key": "tab",
      "mods": [
       "cmd"
@@ -525,6 +548,10 @@
     {
      "down": false,
      "key": "tab"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 13,
@@ -991,6 +1018,11 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": []
+    },
+    {
+     "down": true,
      "key": "a",
      "mods": [
       "cmd"
@@ -999,6 +1031,10 @@
     {
      "down": false,
      "key": "a"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 27,
@@ -1113,6 +1149,11 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": []
+    },
+    {
+     "down": true,
      "key": "tab",
      "mods": [
       "cmd"
@@ -1121,6 +1162,10 @@
     {
      "down": false,
      "key": "tab"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 29,
@@ -1310,6 +1355,11 @@
    "events": [
     {
      "down": true,
+     "key": "cmd",
+     "mods": []
+    },
+    {
+     "down": true,
      "key": "tab",
      "mods": [
       "cmd"
@@ -1318,6 +1368,10 @@
     {
      "down": false,
      "key": "tab"
+    },
+    {
+     "down": false,
+     "key": "cmd"
     }
    ],
    "i": 32,

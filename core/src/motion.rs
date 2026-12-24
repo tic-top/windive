@@ -56,10 +56,9 @@ pub const STEP_NS: u64 = 8_000_000;
 pub const EXACT_SLEEP_NS: u64 = 2_500_000;
 /// Explicit speeds above this move at once unless a button is held.
 pub const IMMEDIATE_ABOVE: f64 = 5200.0;
-/// ln 7, the original's constant `0x3fff2272ae325a57`: the log curve
 /// `600 · ln(1 + d/100) / ln 7` equals `d` at 600 points.
 const LN_7: f64 = f64::from_bits(0x3fff_2272_ae32_5a57);
-/// `1 − 8e⁻⁷`, the original's constant `0x3fefc43d28c7b6ad`, so the curve ends at 1.
+pub const CURVE_BISECTIONS: u32 = 40;
 const EASE_SCALE: f64 = f64::from_bits(0x3fef_c43d_28c7_b6ad);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,7 +104,7 @@ pub fn duration_ns(distance: f64, rate: f64, ordinary: bool, local: bool) -> Opt
 /// Position easing: a critically damped approach
 /// `(1 − (1 + 7u)·e^(−7u)) / (1 − 8e⁻⁷)`, 0 at `u = 0`, 1 at `u = 1`.
 pub fn ease_exponential(progress: f64) -> f64 {
-    let clamped = progress.min(1.0) * 7.0; // fminnm
+    let clamped = progress.min(1.0) * 7.0;
     let scaled = if progress >= 0.0 { clamped } else { 0.0 };
     let factor = scaled + 1.0;
     (1.0 - factor * (-scaled).exp()) / EASE_SCALE
@@ -115,6 +114,27 @@ pub fn ease_exponential(progress: f64) -> f64 {
 pub fn ease_smoothstep(progress: f64) -> f64 {
     let square = progress * progress;
     square * (3.0 - (progress + progress))
+}
+
+fn curve(first: f64, second: f64, parameter: f64) -> f64 {
+    let rest = 1.0 - parameter;
+    3.0 * rest * rest * parameter * first + parameter * parameter * (3.0 * rest * second + parameter)
+}
+
+pub fn curve_parameter(first: f64, second: f64, time: f64) -> f64 {
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..CURVE_BISECTIONS {
+        let middle: f64 = (low + high) / 2.0;
+        if curve(first, second, middle) < time { low = middle } else { high = middle }
+    }
+    (low + high) / 2.0
+}
+
+pub fn ease_curve([first_x, first_y, second_x, second_y]: [f64; 4], time: f64) -> f64 {
+    if time >= 1.0 {
+        return 1.0;
+    }
+    if time > 0.0 { curve(first_y, second_y, curve_parameter(first_x, second_x, time)) } else { 0.0 }
 }
 
 /// Same layout as `SkydiveMotion` in `include/SkydiveCore.h`. Built by
@@ -149,7 +169,7 @@ pub struct MotionStep {
     pub done: bool,
 }
 
-/// `frinta`: round half away from zero.
+/// round half away from zero.
 fn round(value: f64) -> f64 {
     value.round()
 }

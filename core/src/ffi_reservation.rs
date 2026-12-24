@@ -7,8 +7,8 @@ use crate::reservation::{Reservation, call};
 pub struct SkydiveReservation(Mutex<Poisonable<Reservation>>);
 
 #[unsafe(no_mangle)]
-pub extern "C" fn skydive_reservation_new() -> *mut SkydiveReservation {
-    Box::into_raw(Box::new(SkydiveReservation(Mutex::default())))
+pub extern "C" fn skydive_reservation_new(enabled: bool) -> *mut SkydiveReservation {
+    Box::into_raw(Box::new(SkydiveReservation(Mutex::new(Poisonable::new(Reservation::new(enabled))))))
 }
 
 #[unsafe(no_mangle)]

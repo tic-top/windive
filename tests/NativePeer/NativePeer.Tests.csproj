@@ -8,7 +8,9 @@
   <Import Project="NativePeer.props" />
   <ItemGroup>
     <Compile Include="../../clients/windows/Session/WindowsLatency.cs" Link="WindowsLatency.cs" />
-    <Compile Include="../../clients/windows/Transport/IRealtimePeer.cs;../../clients/windows/Transport/TailRtcPeer.cs" />
+    <Compile Include="../../clients/windows/Transport/IRealtimePeer.cs;../../clients/windows/Transport/TailRtcPeer.cs;../../clients/windows/Transport/ReservedPeer.cs;../../clients/windows/Session/ConnectionReservation.cs;../../clients/windows/Core/ReservationCore.cs;../../clients/windows/Transport/DefaultMicrophone.cs" />
     <Compile Include="../../clients/windows/Transport/NativeAudio*.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="../../clients/windows/Core/SpeechMeter.cs" />
   </ItemGroup>
+  <Import Project="../SessionCore.targets" />
 </Project>

@@ -8,11 +8,9 @@ command -v cargo >/dev/null || { echo "Install Rust first: brew install rustup &
 export MACOSX_DEPLOYMENT_TARGET=14.0
 targets=(aarch64-apple-darwin x86_64-apple-darwin)
 rustup target add "${targets[@]}" >/dev/null 2>&1 || true
-libs=()
-for target in "${targets[@]}"; do
-    cargo build --release --locked --lib --target "$target"
-    libs+=("target/$target/release/libSkydiveCore.a")
-done
+cargo build --release --locked --lib "${targets[@]/#/--target=}"
+libs=("${targets[@]/%//release/libSkydiveCore.a}")
+libs=("${libs[@]/#/target/}")
 mkdir -p build/apple
 lipo -create "${libs[@]}" -output build/apple/libSkydiveCore.a
 echo "built core/build/apple/libSkydiveCore.a"

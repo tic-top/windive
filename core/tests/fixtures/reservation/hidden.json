@@ -1,0 +1,7 @@
+{"enabled":true,"steps":[
+  {"request":{"version":1,"now":0,"event":{"type":"refresh","composerVisible":true,"busy":false}},"response":{"version":1,"action":{"type":"prepare","generation":1},"release":[],"refreshAt":null}},
+  {"request":{"version":1,"now":100,"event":{"type":"answered","generation":1,"offer":{"endpoint":"http://127.0.0.1:1/realtime/sd","authorization":"synthetic-a","account":"account-a","body":{"session":{"type":"skydive","context":"one"},"transport":{"type":"webrtc","sdp":"v=0 reserved","instant_connect":true}}},"expires":"2026-12-23T08:01:00Z","wallMs":1798012800000}},"response":{"version":1,"action":null,"release":[],"refreshAt":50100}},
+  {"request":{"version":1,"now":50100,"event":{"type":"refresh","composerVisible":false,"busy":false}},"response":{"version":1,"action":null,"release":[],"refreshAt":55100}},
+  {"request":{"version":1,"now":55099,"event":{"type":"refresh","composerVisible":false,"busy":false}},"response":{"version":1,"action":null,"release":[],"refreshAt":55100}},
+  {"request":{"version":1,"now":55100,"event":{"type":"refresh","composerVisible":false,"busy":false}},"response":{"version":1,"action":null,"release":[1],"refreshAt":null}}
+]}

@@ -4,16 +4,16 @@ extension RealtimeProbe {
     static func checkMac() async throws {
         try checkOffer()
         try checkHandshake()
+        try checkEarlyError()
         print("PASS \(try ApplicationCore.probeFixtures()) application fixture calls")
         print("PASS \(try UICore.probeFixtures()) UI flow and copy fixture calls")
-        try await ComposerMotionProbe.run()
-        try ComposerControlProbe.run()
         try RealtimeSessionInfo.probe()
         try await SessionDiagnostics.probe()
-        print("PASS \(try await ReservationProbe.replay()) reservation fixture calls")
+        try await UsageProbe.run()
+        print("PASS \(try ReservationProbe.replay()) reservation fixture calls")
+        try await CaptureCoreProbe.run()
         try RealtimeNack.probe()
-        try CommandCore.probe()
-        try SessionProbe.probeControl()
+        try await SessionProbe.probeControl()
         try SessionProbe.probeLifecycle()
         try checkEvents()
         print("PASS startup buffer, receipts, batches, previews, cancellation and safety outcomes")
@@ -29,16 +29,18 @@ extension RealtimeProbe {
         print("PASS display selection, thumbnail isolation and composed video")
         try RealtimeInspection.probe()
         print("PASS inspect sizing, coordinate mapping, acknowledgements and timeout")
-        try RealtimeAnnotations.probe()
-        print("PASS annotation paths, ink playback pixels, selection copies and canvas windows from core effects")
         try RealtimePointer.probe()
         try RealtimeCursorCompositor.probe()
         try RealtimePreview.probe()
         try await RealtimeConfirmation.probe()
         try await checkReviewedTarget()
+        try await checkExchangeLimit()
+        try await TaskLedgerProbe.checkFallback()
+        try await TaskLedgerProbe.checkReset()
         print("PASS pointer angle, command previews, explicit confirmation, timeout and cancellation")
         try await checkActions()
         try await RealtimeInputProbe.run()
+        try InputMonitorWatch.probe()
         try checkEncoder()
     }
 
@@ -68,17 +70,134 @@ extension RealtimeProbe {
         print("PASS Windive RTC binary media, control, truncation and size limits")
     }
 
+    private static func rejection(status: Int, _ body: [String: Any]) throws -> ApplicationCore.ServerFailure {
+        let data = try JSONSerialization.data(withJSONObject: body)
+        guard case .rejected(let failure, _, _) = try ApplicationCore.answer(status: status, official: true, body: data)
+        else { throw OpenSkydiveError.message("SD answer regression") }
+        return failure
+    }
+
     private static func checkHandshake() throws {
+        let accepted = #"{"session":{"id":"one"},"transport":{"type":"webrtc","sdp":"v=0"}}"#
         let created: [String: Any] = ["type": "session.created", "session": ["id": "one"]]
         let error: [String: Any] = ["type": "error", "error": ["code": "denied", "message": "Not available"]]
         guard try ApplicationCore.handshake(created, expectedSessionID: "one") == .created("one"),
               try ApplicationCore.handshake(created, expectedSessionID: "two") == .mismatch,
               try ApplicationCore.handshake(created, expectedSessionID: nil) == .mismatch,
-              try ApplicationCore.handshake(error, expectedSessionID: nil) == .failure(code: "denied", message: "Not available"),
+              try ApplicationCore.handshake(error, expectedSessionID: nil) == .failure(try rejection(status: 500, error)),
+              try rejection(status: 401, [:]).logCode == "http_401",
+              try ApplicationCore.answer(status: 200, official: false, body: Data(accepted.utf8)) == .accepted(sessionID: "one", sdp: "v=0"),
               try ApplicationCore.handshake(["type": "session.closed"], expectedSessionID: nil) == .closed,
               try ApplicationCore.handshake(["type": "telemetry.frame"], expectedSessionID: nil) == .other else {
             throw OpenSkydiveError.message("SD handshake regression")
         }
+    }
+
+    private static func checkEarlyError() throws {
+        let failure = OpenSkydiveError.message("SD early error regression")
+        let created: [String: Any] = ["type": "session.created", "session": ["id": "early"]]
+        let busy: [String: Any] = ["type": "error", "error": ["code": "internal_error", "message": "Detail"]]
+        let denied: [String: Any] = ["type": "error", "error": ["code": "forbidden", "message": "Detail"]]
+        func admit(_ event: [String: Any], _ buffer: inout RealtimeEventBuffer) throws -> RealtimeEventBuffer.Admission {
+            try buffer.admit(event, as: ApplicationCore.handshake(event, expectedSessionID: "early"), bytes: 64)
+        }
+        var unopened = RealtimeEventBuffer()
+        guard case .refused = try admit(busy, &unopened) else { throw failure }
+        let draft = "Synthetic draft"
+        for (error, connected, typed, remaining) in [(busy, true, "", ""), (denied, false, "", draft), (denied, false, "Typed later", "Typed later")] {
+            let controller = SessionController(overlays: SessionOverlays(simulated: true), input: RealtimeInput(record: { _ in }))
+            defer { controller.disconnect() }
+            try controller.dispatch("start", ["voice": false, "official": true])
+            controller.trackStart(Task {}, prompt: controller.drafts.capture(draft))
+            controller.view.task = typed
+            var buffer = RealtimeEventBuffer()
+            guard try admit(created, &buffer) == .created("early"), try admit(error, &buffer) == .buffered else { throw failure }
+            for event in buffer.drain() { try controller.handle(event, expectedSessionID: "early") }
+            guard controller.lastExitKind == (connected ? "appQuit" : "unexpectedExit"), controller.view.task == remaining,
+                  typed.isEmpty || controller.view.bar.retry(draft: typed).send == draft else {
+                throw OpenSkydiveError.message("SD early error draft regression: \(controller.view.task)")
+            }
+        }
+        var ended = RealtimeEventBuffer()
+        _ = try admit(created, &ended)
+        _ = try admit(denied, &ended)
+        guard try admit(["type": "session.closed"], &ended) == .buffered, ended.drain().count == 3 else { throw failure }
+    }
+
+    private static func checkExchangeLimit() async throws {
+        let failure = OpenSkydiveError.message("SD exchange limit regression")
+        let listener = socket(AF_INET, SOCK_STREAM, 0)
+        defer { Darwin.close(listener) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let opened = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(listener, $0, length) == 0 && listen(listener, 4) == 0 && getsockname(listener, $0, &length) == 0
+            }
+        }
+        guard opened else { throw failure }
+        let signal = SkydiveRealtimeSignal("http://127.0.0.1:\(UInt16(bigEndian: address.sin_port))/realtime/sd")
+        func exchange(_ seconds: Double) async throws {
+            _ = try await signal.exchange(sdp: "v=0", credentials: nil, reasoning: .medium, ink: true, resume: [:],
+                                          screen: nil, guidance: [:], timeLimit: seconds)
+        }
+        do {
+            try await exchange(0.2)
+            throw failure
+        } catch let error as SkydiveRealtimeSignal.Rejection {
+            guard error.failure.logCode == "timeout", error.failure.notice == UICore.text("notice.connectionFailed") else { throw failure }
+        }
+        let run = Task { try await exchange(20) }
+        try await Task.sleep(for: .milliseconds(200))
+        run.cancel()
+        do {
+            try await run.value
+            throw failure
+        } catch is SkydiveRealtimeSignal.Rejection {
+            throw failure
+        } catch is CancellationError {
+        } catch let error as URLError where error.code == .cancelled {}
+        try await checkRedirect()
+    }
+
+    private static func checkRedirect() async throws {
+        let failure = OpenSkydiveError.message("SD redirect regression")
+        let listener = socket(AF_INET, SOCK_STREAM, 0)
+        defer { Darwin.close(listener) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let opened = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(listener, $0, length) == 0 && listen(listener, 4) == 0 && getsockname(listener, $0, &length) == 0
+            }
+        }
+        guard opened else { throw failure }
+        let base = "http://127.0.0.1:\(UInt16(bigEndian: address.sin_port))"
+        let reply = Array("HTTP/1.1 307 Temporary Redirect\r\nLocation: \(base)/moved\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+        let connections = Task.detached {
+            var count = 0
+            var ready = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+            while poll(&ready, 1, count == 0 ? 5000 : 500) > 0 {
+                let client = accept(listener, nil, nil)
+                var request = [UInt8](repeating: 0, count: 65_536)
+                _ = recv(client, &request, request.count, 0)
+                _ = send(client, reply, reply.count, 0)
+                Darwin.close(client)
+                count += 1
+            }
+            return count
+        }
+        var refused = false
+        do {
+            _ = try await SkydiveRealtimeSignal(base + "/realtime/sd").exchange(
+                sdp: "v=0", credentials: nil, reasoning: .medium, ink: true, resume: [:], screen: nil, guidance: [:], timeLimit: 5)
+        } catch let error as SkydiveRealtimeSignal.Rejection { refused = error.failure.logCode == "http_307" }
+        guard await connections.value == 1, refused else { throw failure }
+        print("PASS a redirected session request is refused and never sent to the new address")
     }
 
     private static func checkReviewedTarget() async throws {
@@ -128,6 +247,12 @@ extension RealtimeProbe {
               let transport = wire["transport"] as? [String: Any], transport["dcid"] as? Int == 0 else {
             throw OpenSkydiveError.message("Realtime offer regression")
         }
+        let screen: [String: Any] = ["points": [1512, 982], "native": [3024, 1964]]
+        guard let described = try JSONSerialization.jsonObject(with: offer.body(screen: screen)) as? [String: Any],
+              let context = (described["session"] as? [String: Any])?["context"] as? String,
+              context.hasPrefix("Screen "), session["context"] == nil else {
+            throw OpenSkydiveError.message("Offer context regression")
+        }
         let test = SkydiveRealtimeSignal.Offer(transport: .init(sdp: "v=0"), reasoning: .high)
         let canvasOnly = SkydiveRealtimeSignal.Offer(transport: .init(sdp: "v=0"), ink: false)
         guard let canvasWire = try JSONSerialization.jsonObject(with: canvasOnly.body()) as? [String: Any],
@@ -170,7 +295,7 @@ extension RealtimeProbe {
               commands.accept(["delivery": "inference_transport", "client_event_id": "original"]) else { throw failure }
         guard try commands.acceptBatch(UInt64(17)), try !commands.acceptBatch(17), (try? commands.acceptBatch(19)) == nil
         else { throw failure }
-        _ = try commands.apply([["op": "begin", "command_id": "first", "command_type": "computer.text"]])
+        _ = try commands.apply([["op": "begin", "command_id": "first", "command_type": "computer.label", "preview": ["at": [1, 1]]]])
         guard commands.isEmpty, commands.previewCount == 1, commands.previewLabel == "Preparing text" else { throw failure }
         let change = try commands.apply([["op": "ready", "command_id": "first", "command": ["type": "computer.click"]],
                                          ["op": "ready", "command_id": "second", "command": ["type": "computer.click"]]],
@@ -178,6 +303,24 @@ extension RealtimeProbe {
         guard change.skipped.map(\.id) == ["second"], commands.previewCount == 0, commands.startNext()?.id == "first",
               commands.active == "first", commands.isEmpty else { throw failure }
         commands.endActive()
+        let reviewed = CommandCore()
+        let date = Date()
+        let now = CommandCore.nowNTP(date)
+        func ready(_ id: String, _ type: String, _ stamp: Int64) -> [String: Any] {
+            ["op": "ready", "command_id": id, "input_video_capture_ntp_ms": stamp, "command": ["type": "computer." + type]]
+        }
+        _ = try reviewed.apply([ready("gate", "confirm", now - 3000), ready("queued", "click", now - 3000),
+                                ready("release", "release", now - 3000)], gate: .init(nowNTP: now))
+        guard reviewed.startNext()?.id == "gate" else { throw failure }
+        let approval = try reviewed.approved(at: date.addingTimeInterval(-1))
+        guard approval.endsSession, approval.skipped.map(\.command.id) == ["queued"],
+              approval.skipped.allSatisfy({ $0.status == "skipped" && $0.code == "review_cancelled" }) else { throw failure }
+        reviewed.endActive()
+        guard reviewed.startNext()?.id == "release" else { throw failure }
+        reviewed.endActive()
+        let late = try reviewed.apply([ready("during", "click", now - 1500), ready("same", "click", now - 3000),
+                                       ready("fresh", "click", now - 500)], gate: .init(nowNTP: now, reviewed: true))
+        guard late.skipped.map(\.id) == ["during", "same"], late.invalidateReview else { throw failure }
         _ = try commands.updateSafety(["type": "computer.safety.started", "check_id": "one"])
         guard commands.checking,
               try commands.updateSafety(["type": "computer.safety.finished", "check_id": "one", "outcome": "blocked"]) != nil,

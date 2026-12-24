@@ -42,6 +42,26 @@ final class CommandCore {
         let requireRecordedFrame: Bool
     }
 
+    enum FaultReason: String {
+        case execution, canvasLimit, staleFrame, missingFrame
+    }
+
+    struct Fault {
+        struct Skipped {
+            let command: RealtimeCommand
+            let status: String
+            let code: String
+        }
+
+        let status: String
+        let code: String?
+        let needsNewFrame: Bool
+        let releaseInput: Bool
+        let endsSession: Bool
+        let notice: String?
+        let skipped: [Skipped]
+    }
+
     private let application: ApplicationCore?
     private let generation: UInt64
     private let handle: OpaquePointer?
@@ -93,6 +113,23 @@ final class CommandCore {
         let request: [String: Any] = ["op": "reviewPermits", "command": command.json, "targetX": target.0,
                                       "targetY": target.1, "atTarget": atTarget]
         return (try? value(request)) as? Bool == true
+    }
+
+    static func keyboardPermitted(_ focus: KeyboardProtection.Focus) throws -> Bool {
+        guard let permitted = try value(["op": "keyboardPermitted", "focus": focus.rawValue]) as? Bool
+        else { throw failure("badReply") }
+        return permitted
+    }
+
+    static func textContinues(_ window: KeyboardProtection.Window) throws -> Bool {
+        guard let continues = try value(["op": "textContinues", "window": window.rawValue]) as? Bool
+        else { throw failure("badReply") }
+        return continues
+    }
+
+    static func textPieces(_ text: String) throws -> [[String]] {
+        guard let pieces = try value(["op": "textPieces", "text": text]) as? [[String]] else { throw failure("badReply") }
+        return pieces
     }
 
     static func displayIntent(_ command: RealtimeCommand, pointer: (x: Int, y: Int)) throws
@@ -178,13 +215,55 @@ final class CommandCore {
 
     func startNext() -> RealtimeCommand? { command(["op": "startNext"]) }
     func endActive() { _ = try? call(["op": "endActive"]) }
+    func interruptTyping(_ id: String, status: String, code: String) -> [RealtimeCommand] {
+        Self.commands((try? call(["op": "interruptTyping", "id": id, "status": status, "code": code])) ?? [])
+    }
     func takeReviewCancellation() -> RealtimeCommand? { command(["op": "takeReviewCancellation"]) }
-    func drain() -> [RealtimeCommand] { Self.commands((try? call(["op": "drain"])) ?? []) }
+    func drain(code: String = "user_input") -> [RealtimeCommand] {
+        Self.commands((try? call(["op": "drain", "code": code])) ?? [])
+    }
+    func yield(to activity: ApplicationCore.Takeover, code: String = "user_input") throws
+        -> (skipped: [RealtimeCommand], releaseKeys: Bool) {
+        guard let result = try call(["op": "yield", "activity": activity.rawValue, "code": code]) as? [String: Any],
+              let skipped = result["skipped"], let releaseKeys = result["releaseKeys"] as? Bool
+        else { throw Self.failure("badReply") }
+        return (Self.commands(skipped), releaseKeys)
+    }
     func clearPreviews() { _ = try? call(["op": "clearPreviews"]) }
+    func suspendPreviews() { _ = try? call(["op": "suspendPreviews"]) }
+
+    func fail(_ command: RealtimeCommand, _ reason: FaultReason, reviewed: Bool, at date: Date = Date()) throws -> Fault {
+        let result = try call(["op": "fail", "command": command.json, "reason": reason.rawValue,
+                               "reviewed": reviewed, "nowNtp": Self.nowNTP(date)]) as? [String: Any] ?? [:]
+        guard let status = result["status"] as? String, let needsNewFrame = result["needsNewFrame"] as? Bool,
+              let releaseInput = result["releaseInput"] as? Bool, let endsSession = result["endsSession"] as? Bool,
+              let skipped = result["skipped"] as? [[String: Any]] else { throw Self.failure("badReply") }
+        return Fault(status: status, code: result["code"] as? String, needsNewFrame: needsNewFrame,
+                     releaseInput: releaseInput, endsSession: endsSession, notice: (result["notice"] as? String).map { UICore.text($0) },
+                     skipped: try Self.skippedEntries(skipped))
+    }
+
+    func approved(at date: Date = Date()) throws -> (skipped: [Fault.Skipped], endsSession: Bool) {
+        let result = try call(["op": "reviewApproved", "nowNtp": Self.nowNTP(date)]) as? [String: Any] ?? [:]
+        guard let endsSession = result["endsSession"] as? Bool, let skipped = result["skipped"] as? [[String: Any]]
+        else { throw Self.failure("badReply") }
+        return (try Self.skippedEntries(skipped), endsSession)
+    }
+
+    private static func skippedEntries(_ entries: [[String: Any]]) throws -> [Fault.Skipped] {
+        try entries.map { entry in
+            guard let command = (entry["command"] as? [String: Any]).flatMap({ RealtimeCommand(core: $0) }),
+                  let status = entry["status"] as? String, let code = entry["code"] as? String
+            else { throw failure("badReply") }
+            return Fault.Skipped(command: command, status: status, code: code)
+        }
+    }
 
     var previews: [RealtimePreview] {
         ((try? call(["op": "previews"])) as? [[String: Any]] ?? []).compactMap(RealtimePreview.init(core:))
     }
+
+    var draft: [String: Any]? { (try? call(["op": "draft"])) as? [String: Any] }
 
     /// Drafts projected onto `geometry`'s display, in display points.
     func marks(in geometry: ScreenGeometry) -> [RealtimePreview.Mark] {

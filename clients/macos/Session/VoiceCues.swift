@@ -20,11 +20,11 @@ final class VoiceCues {
         sound(cue.sound)
     }
 
-    func bind(_ peer: SkydiveRealtimePeer) {
+    func bind(_ peer: SkydiveRealtimePeer, resuming: Bool = false) {
         opening?.cancel()
         opening = nil
         microphone = peer
-        microphoneStartsAt = nil
+        if !resuming { microphoneStartsAt = nil }
     }
 
     func setMicrophone(_ enabled: Bool, on peer: SkydiveRealtimePeer?) {

@@ -20,7 +20,7 @@ public sealed class CommandCore : IDisposable
     /// One command as the core describes it (`Command::to_json`). `Fields` is
     /// the server's command object.
     public sealed record Command(string Id, string Type, JsonElement Fields, long? CaptureNtp, bool InvalidCapture,
-        bool SetsPointerTarget, bool UsesPointerTarget)
+        bool SetsPointerTarget, bool UsesPointerTarget, bool Partial = false, string? SkipStatus = null, string? SkipCode = null)
     {
         /// The capture stamp in the old convention: 0 when absent, -1 when invalid.
         public long Stamp => CaptureNtp ?? (InvalidCapture ? -1 : 0);
@@ -28,7 +28,7 @@ public sealed class CommandCore : IDisposable
         public JsonObject Json => new()
         {
             ["id"] = Id, ["type"] = Type, ["fields"] = JsonNode.Parse(Fields.GetRawText()),
-            ["captureNTP"] = CaptureNtp, ["invalidCapture"] = InvalidCapture
+            ["captureNTP"] = CaptureNtp, ["invalidCapture"] = InvalidCapture, ["partial"] = Partial
         };
 
         internal static Command? From(JsonNode? node)
@@ -37,7 +37,7 @@ public sealed class CommandCore : IDisposable
                 value["type"]?.GetValue<string>() is not { } type || value["fields"] is not JsonObject fields) return null;
             return new Command(id, type, JsonSerializer.SerializeToElement(fields), value["captureNTP"]?.GetValue<long>(),
                 value["invalidCapture"]?.GetValue<bool>() ?? false, value["setsPointerTarget"]?.GetValue<bool>() ?? false,
-                value["usesPointerTarget"]?.GetValue<bool>() ?? false);
+                value["usesPointerTarget"]?.GetValue<bool>() ?? false, value["partial"]?.GetValue<bool>() ?? false, value["skipStatus"]?.GetValue<string>(), value["skipCode"]?.GetValue<string>());
         }
     }
 
@@ -53,8 +53,12 @@ public sealed class CommandCore : IDisposable
     {
         public long Stamp => CaptureNtp ?? (InvalidCapture ? -1 : 0);
     }
+    public enum FaultReason { Execution, CanvasLimit, StaleFrame, MissingFrame }
+    public sealed record Skipped(Command Command, string Status, string Code);
+    public sealed record Fault(string Status, string? Code, bool NeedsNewFrame, bool ReleaseInput, bool EndsSession,
+        string? Notice, Skipped[] Skipped);
     /// A draft snapshot (`Preview::to_json`).
-    public sealed record Preview(string Id, string Text, string? Tool, IReadOnlyList<PointF> Points, PointF? At,
+    public sealed record Preview(string Id, string Text, string? Tool, PointF? At,
         string? Color, float Size)
     {
         public bool IsInk => Tool != null;
@@ -248,15 +252,52 @@ public sealed class CommandCore : IDisposable
 
     public Command? StartNext() => Command.From(Call(new() { ["op"] = "startNext" }));
     public void EndActive() => Call(new() { ["op"] = "endActive" });
+    public Command[] InterruptTyping(string id, string status, string code) =>
+        Commands(Call(new() { ["op"] = "interruptTyping", ["id"] = id, ["status"] = status, ["code"] = code }));
     public Command? TakeReviewCancellation() => Command.From(Call(new() { ["op"] = "takeReviewCancellation" }));
-    public Command[] Drain() => Commands(Call(new() { ["op"] = "drain" }));
+    public Command[] Drain(string code = "user_input") => Commands(Call(new() { ["op"] = "drain", ["code"] = code }));
+    internal (Command[] Skipped, bool ReleaseKeys) Yield(ApplicationCore.Takeover activity, string code = "user_input")
+    {
+        var result = Call(new() { ["op"] = "yield", ["activity"] = (uint)activity, ["code"] = code })!;
+        return (Commands(result["skipped"]), result["releaseKeys"]!.GetValue<bool>());
+    }
     public void ClearPreviews() => Call(new() { ["op"] = "clearPreviews" });
+    public void SuspendPreviews() => Call(new() { ["op"] = "suspendPreviews" });
+
+    public Fault Fail(Command command, FaultReason reason, bool reviewed, long nowNtp)
+    {
+        var result = Call(new()
+        {
+            ["op"] = "fail", ["command"] = command.Json, ["reviewed"] = reviewed, ["nowNtp"] = nowNtp,
+            ["reason"] = reason switch
+            {
+                FaultReason.Execution => "execution", FaultReason.CanvasLimit => "canvasLimit",
+                FaultReason.StaleFrame => "staleFrame", FaultReason.MissingFrame => "missingFrame",
+                _ => throw new ArgumentOutOfRangeException(nameof(reason))
+            }
+        })!;
+        return new Fault(result["status"]!.GetValue<string>(), result["code"]?.GetValue<string>(),
+            result["needsNewFrame"]!.GetValue<bool>(), result["releaseInput"]!.GetValue<bool>(), result["endsSession"]!.GetValue<bool>(),
+            result["notice"]?.GetValue<string>() is { } notice ? UICore.Text(notice) : null,
+            SkippedEntries(result["skipped"]!));
+    }
+
+    public (Skipped[] Skipped, bool EndsSession) Approved(long nowNtp)
+    {
+        var result = Call(new() { ["op"] = "reviewApproved", ["nowNtp"] = nowNtp })!;
+        return (SkippedEntries(result["skipped"]!), result["endsSession"]!.GetValue<bool>());
+    }
+
+    static Skipped[] SkippedEntries(JsonNode entries) => entries.AsArray().Select(entry => new Skipped(
+        Command.From(entry!["command"])!, entry["status"]!.GetValue<string>(), entry["code"]!.GetValue<string>())).ToArray();
 
     public Preview[] Previews => Call(new() { ["op"] = "previews" }) is JsonArray items
         ? items.Select(item => new Preview(item!["id"]!.GetValue<string>(), item["text"]?.GetValue<string>() ?? "",
-            item["tool"]?.GetValue<string>(), Points(item["points"]), Point(item["at"]), item["color"]?.GetValue<string>(),
+            item["tool"]?.GetValue<string>(), Point(item["at"]), item["color"]?.GetValue<string>(),
             item["size"]!.GetValue<float>())).ToArray()
         : [];
+
+    public JsonObject? Draft => Call(new() { ["op"] = "draft" }) as JsonObject;
 
     /// Drafts projected onto a display of `display` pixels showing a frame of `frame` pixels.
     public Mark[] Marks(Size frame, SizeF display) => Call(new()
@@ -327,6 +368,16 @@ public sealed class CommandCore : IDisposable
         var result = Value(new() { ["op"] = "wheelDelta", ["points"] = points, ["lines"] = lines, ["carry"] = carry })!;
         return (result["delta"]!.GetValue<long>(), result["carry"]!.GetValue<double>());
     }
+
+    public static bool KeyboardPermitted(string focus) =>
+        Value(new() { ["op"] = "keyboardPermitted", ["focus"] = focus })!.GetValue<bool>();
+
+    public static bool TextContinues(string window) =>
+        Value(new() { ["op"] = "textContinues", ["window"] = window })!.GetValue<bool>();
+
+    public static string[][] TextPieces(string text) =>
+        [.. Value(new() { ["op"] = "textPieces", ["text"] = text })!.AsArray()
+            .Select(piece => piece!.AsArray().Select(character => character!.GetValue<string>()).ToArray())];
 
     /// How long after the last command input still held is released and the queued commands are
     /// skipped (macOS `releaseTimeout`; core `heldTimeout`, core/src/commands/held.rs).

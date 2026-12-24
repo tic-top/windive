@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import os
 
 enum TailRtcWire {
     enum Packet {
@@ -56,15 +57,14 @@ enum TailRtcWire {
 @MainActor
 final class TailRtcPeer {
     private let process = Process()
+    private var recorded = false
     private var reader: Task<Void, Never>?
     private var writer: TailRtcWriter?
     private var speaker: TailRtcSpeaker?
     private var synthetic: SyntheticAudioDevice?
     private(set) var sendsAudio = false
-    private var recording: TailRtcInput?
-    private var microphoneWatch: Task<Void, Never>?
-    private var nextStamp: UInt64 = 0
-    var microphoneLevel: Double { recording?.level ?? 0 }
+    private var microphone: DefaultMicrophone?
+    var microphoneLevel: Double { microphone?.level ?? 0 }
     private var requestKey = true
     private(set) var offer: String?
     private(set) var ready = false
@@ -73,11 +73,19 @@ final class TailRtcPeer {
     var voiceTiming: (@Sendable (String) -> Void)? {
         didSet { writer?.setVoiceTiming(voiceTiming) }
     }
+    var microphoneVolume = 1.0 {
+        didSet { writer?.setMicrophoneVolume(microphoneVolume) }
+    }
     var onProgress: (() -> Void)?
     var onMessage: ((Data) -> Void)?
     var onFailure: ((String) -> Void)?
+    var onMicrophoneFailure: ((String) -> Void)?
+    var onIceChanged: ((Bool) -> Void)?
+    var onSlowConnection: ((Bool) -> Void)?
+    var onRecordingFailed: ((String?) -> Void)?
 
-    func start(endpoint: URL, video: Bool, microphone: Bool, synthetic: SyntheticAudioDevice?) throws {
+    func start(endpoint: URL, video: Bool, microphone: Bool, synthetic: SyntheticAudioDevice?,
+               reserving: Bool = false) throws {
         guard let path = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("windive-rtc"),
               FileManager.default.isExecutableFile(atPath: path.path) else {
             throw OpenSkydiveError.message("未找到 windive-rtc，请将它与 OpenSkydive 放在同一目录。")
@@ -87,9 +95,10 @@ final class TailRtcPeer {
         process.executableURL = path
         self.synthetic = synthetic
         sendsAudio = microphone || synthetic != nil
-        var flags = ["--pcm-output"]
+        var flags = ["--pcm-output", "--ice-events", "--rate-events"]
         if !sendsAudio { flags.append("--recv-audio-only") }
         if !video { flags.append("--no-video") }
+        if reserving { flags.append("--reserve") }
         if !local {
             flags += ["--bind", "auto"]
         } else if let address = ProcessInfo.processInfo.environment["SKYDIVE_RTC_BIND"], !address.isEmpty {
@@ -104,7 +113,10 @@ final class TailRtcPeer {
             throw OpenSkydiveError.message("无法配置 Windive RTC 管道。")
         }
         try process.run()
-        writer = TailRtcWriter(input.fileHandleForWriting, voiceTiming: voiceTiming) { [weak self] in self?.fail("Windive RTC 发送失败。") }
+        writer = TailRtcWriter(input.fileHandleForWriting, voiceTiming: voiceTiming, overflow: { [weak self] in
+            self?.fail("30 秒的麦克风音频没有发出，请重新连接。")
+        }) { [weak self] in self?.fail("Windive RTC 发送失败。") }
+        writer?.setMicrophoneVolume(microphoneVolume)
         let readQueue = DispatchQueue(label: "Windive.TailRtcReader", qos: .userInitiated)
         reader = Task { [weak self, handle = output.fileHandleForReading] in
             do {
@@ -126,6 +138,11 @@ final class TailRtcPeer {
             let type: String
             let sdp: String?
             let text: String?
+            let state: String?
+            let slow: Bool?
+            let code: Int?
+            let reason: String?
+            let bitrate: Int64?
         }
         let message: Message
         switch packet {
@@ -144,12 +161,47 @@ final class TailRtcPeer {
         case "ready" where !ready && offer != nil:
             ready = true
             onProgress?()
+        case "refused" where !ready:
+            throw OpenSkydiveError.message("预留的连接被拒绝（STUN \(message.code ?? 0)）。")
         case "keyframe" where ready: requestKey = true
+        case "rate" where ready:
+            guard let bitrate = message.bitrate, bitrate > 0 else { throw OpenSkydiveError.message("无效的 Windive RTC 消息。") }
+            writer?.setEstimate(bitrate)
+        case "ice" where ready:
+            switch message.state {
+            case "connected": onIceChanged?(true)
+            case "disconnected": onIceChanged?(false)
+            default: throw OpenSkydiveError.message("无效的 Windive RTC 消息。")
+            }
+        case "network" where ready:
+            guard let slow = message.slow else { throw OpenSkydiveError.message("无效的 Windive RTC 消息。") }
+            onSlowConnection?(slow)
+        case "recordingFailed" where ready: onRecordingFailed?(message.reason)
         case "data" where ready:
             guard let text = message.text else { throw OpenSkydiveError.message("控制消息缺失。") }
             onMessage?(Data(text.utf8))
         default: throw OpenSkydiveError.message("无效的 Windive RTC 消息。")
         }
+    }
+
+    func offered(within seconds: Int) async throws -> String {
+        let (signals, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        onProgress = { signal.yield() }
+        onFailure = { _ in signal.finish() }
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(seconds))
+            signal.finish()
+        }
+        defer {
+            timeout.cancel()
+            onProgress = nil
+            onFailure = nil
+        }
+        if let offer { return offer }
+        for await _ in signals {
+            if let offer { return offer }
+        }
+        throw CancellationError()
     }
 
     private func fail(_ message: String) {
@@ -165,43 +217,38 @@ final class TailRtcPeer {
 
     func setMicrophoneEnabled(_ enabled: Bool) throws {
         guard sendsAudio else { return }
-        if !enabled {
-            microphoneWatch?.cancel()
-            microphoneWatch = nil
-            if let recording { nextStamp = recording.stop() }
-            recording = nil
+        guard enabled else {
+            microphone?.setEnabled(false)
             return
         }
         guard ready, let writer else { throw CancellationError() }
-        guard recording == nil else { return }
-        let source = TailRtcInput(after: nextStamp) { source, data, stamp in
+        if synthetic == nil, AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
+            throw OpenSkydiveError.message(UICore.text("setup.microphone.denied"))
+        }
+        if microphone == nil {
+            microphone = try DefaultMicrophone(devices: synthetic == nil ? .system : .synthetic) { [synthetic] stamp, interrupted in
+                try Self.openMicrophone(after: stamp, synthetic: synthetic, writer: writer, interrupted: interrupted)
+            } failed: { [weak self] in
+                self?.onMicrophoneFailure?("麦克风停止传输音频。")
+            }
+        }
+        microphone?.setEnabled(true)
+    }
+
+    private static func openMicrophone(after stamp: UInt64, synthetic: SyntheticAudioDevice?, writer: TailRtcWriter,
+                                       interrupted: @escaping @MainActor (DefaultMicrophone.Interruption) -> Void) throws -> TailRtcInput {
+        let source = TailRtcInput(after: stamp, volume: { writer.microphoneVolume }) { source, data, stamp in
             writer.pushPCM(source, data: data, timestamp: stamp)
         }
-        do {
-            try source.start(synthetic: synthetic) { [weak self, weak source] in
-                DispatchQueue.main.async { [weak self, weak source] in
-                    guard let self, let source, self.recording === source else { return }
-                    self.fail("Windive RTC 麦克风音频转换失败。")
-                }
-            }
-            recording = source
-            microphoneWatch = Task { [weak self, weak source] in
-                var previous = source?.clock
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
-                    guard let self, let source, self.recording === source else { return }
-                    let current = source.clock
-                    guard current != previous else {
-                        self.fail("麦克风停止传输音频。")
-                        return
-                    }
-                    previous = current
-                }
-            }
-        } catch {
+        let notify: @Sendable (DefaultMicrophone.Interruption) -> Void = { interruption in
+            DispatchQueue.main.async { interrupted(interruption) }
+        }
+        do { try source.start(synthetic: synthetic, reconfigured: { notify(.reconfigured) }) { notify(.stopped) } }
+        catch {
             source.stop()
             throw error
         }
+        return source
     }
 
     func send(_ data: Data) throws {
@@ -211,9 +258,17 @@ final class TailRtcPeer {
         try writer.send(["type": "data", "text": text])
     }
 
-    func prepareScreen(width: Int, height: Int, fps: Double) {
+    func sendHistory(_ data: Data) throws {
+        guard ready, let writer, data.count <= 65_536, let text = String(data: data, encoding: .utf8) else {
+            throw OpenSkydiveError.message("Windive RTC 控制消息发送失败。")
+        }
+        writer.sendHistory(try JSONSerialization.data(withJSONObject: ["type": "history", "text": text],
+                                                      options: .withoutEscapingSlashes))
+    }
+
+    func prepareScreen(width: Int, height: Int, fps: Double, quality: Double) {
         self.fps = ceil(fps)
-        writer?.prepare(width: width, height: height, fps: self.fps)
+        writer?.prepare(width: width, height: height, fps: self.fps, quality: quality, announce: ready)
     }
 
     func tryPush(_ pixels: CVPixelBuffer, timestampNS: Int64, onEncoded: (@MainActor @Sendable (Int64) -> Void)?) {
@@ -222,9 +277,30 @@ final class TailRtcPeer {
         requestKey = !writer.tryPush(frame, fps: fps, key: requestKey)
     }
 
+    func record(_ command: Data) throws {
+        guard ready, let writer else { throw CancellationError() }
+        try writer.send(command)
+        recorded = true
+    }
+
+    func finish(after seconds: Double) throws {
+        guard ready, let writer else { throw CancellationError() }
+        microphone?.setEnabled(false)
+        speaker = nil
+        reader?.cancel()
+        reader = nil
+        onProgress = nil
+        onMessage = nil
+        onFailure = nil
+        onIceChanged = nil
+        onRecordingFailed = nil
+        try writer.send(JSONSerialization.data(withJSONObject: ["type": "finish", "seconds": seconds] as [String: Any]))
+    }
+
     func dispose() {
         ready = false
-        try? setMicrophoneEnabled(false)
+        microphone?.setEnabled(false)
+        microphone = nil
         synthetic = nil
         sendsAudio = false
         reader?.cancel()
@@ -232,7 +308,7 @@ final class TailRtcPeer {
         speaker = nil
         writer?.close()
         writer = nil
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [process] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + (recorded ? 12 : 0.5)) { [process] in
             if process.isRunning { process.terminate() }
         }
     }
@@ -241,7 +317,9 @@ final class TailRtcPeer {
 private final class TailRtcWriter: @unchecked Sendable {
     private let queue = DispatchQueue(label: "Windive.TailRtcWriter", qos: .userInitiated)
     private let video = DispatchSemaphore(value: 6)
-    private let audio = DispatchSemaphore(value: 6)
+    private let audio = OSAllocatedUnfairLock(initialState: (waiting: UInt32(0), overflowed: false))
+    private let volume = OSAllocatedUnfairLock(initialState: 1.0)
+    private let overflow: @MainActor @Sendable () -> Void
     private let control = DispatchSemaphore(value: 64)
     private let input: FileHandle
     private let failure: @MainActor @Sendable () -> Void
@@ -257,9 +335,11 @@ private final class TailRtcWriter: @unchecked Sendable {
     private var firstSample = true
     private var firstSubmission = true
 
-    init(_ input: FileHandle, voiceTiming: (@Sendable (String) -> Void)?, failure: @escaping @MainActor @Sendable () -> Void) {
+    init(_ input: FileHandle, voiceTiming: (@Sendable (String) -> Void)?,
+         overflow: @escaping @MainActor @Sendable () -> Void, failure: @escaping @MainActor @Sendable () -> Void) {
         self.input = input
         self.voiceTiming = voiceTiming
+        self.overflow = overflow
         self.failure = failure
     }
 
@@ -279,7 +359,10 @@ private final class TailRtcWriter: @unchecked Sendable {
     }
 
     func send(_ command: [String: String]) throws {
-        let data = try JSONSerialization.data(withJSONObject: command, options: .withoutEscapingSlashes)
+        try send(JSONSerialization.data(withJSONObject: command, options: .withoutEscapingSlashes))
+    }
+
+    func send(_ data: Data) throws {
         guard control.wait(timeout: .now()) == .success else {
             throw OpenSkydiveError.message("Windive RTC 控制队列已满。")
         }
@@ -289,10 +372,23 @@ private final class TailRtcWriter: @unchecked Sendable {
         }
     }
 
+    func sendHistory(_ data: Data) {
+        queue.async { [self] in
+            if !write(type: 0, data: data) { DispatchQueue.main.async(execute: failure) }
+        }
+    }
+
     func pushPCM(_ source: TailRtcInput, data: Data, timestamp: UInt32) {
-        guard audio.wait(timeout: .now()) == .success else { return }
+        let (admitted, reports) = audio.withLock { state in
+            let admitted = MicrophoneAudio.admits(waiting: state.waiting, frames: Self.packetFrames)
+            if admitted { state.waiting += Self.packetFrames }
+            defer { state.overflowed = state.overflowed || !admitted }
+            return (admitted, !admitted && !state.overflowed)
+        }
+        if reports { DispatchQueue.main.async(execute: overflow) }
+        guard admitted else { return }
         queue.async { [self, weak source] in
-            defer { audio.signal() }
+            defer { audio.withLock { $0.waiting -= Self.packetFrames } }
             guard source?.running == true else { return }
             if firstSample {
                 firstSample = false
@@ -304,8 +400,25 @@ private final class TailRtcWriter: @unchecked Sendable {
         }
     }
 
-    func prepare(width: Int, height: Int, fps: Double) {
+    private static let packetFrames: UInt32 = 960
+    var microphoneVolume: Double { volume.withLock { $0 } }
+    func setMicrophoneVolume(_ value: Double) { volume.withLock { $0 = value } }
+
+    func drained(_ done: @escaping @Sendable () -> Void) { queue.async(execute: done) }
+
+    func setEstimate(_ bitrate: Int64) {
         queue.async { [self] in
+            if !encoder.setEstimate(bitrate) { DispatchQueue.main.async(execute: failure) }
+        }
+    }
+
+    func prepare(width: Int, height: Int, fps: Double, quality: Double, announce: Bool) {
+        queue.async { [self] in
+            if announce {
+                let maximum = ExternalScreenEncoder.targetBitrate(pixels: width * height, fps: fps, scale: quality)
+                _ = write(type: 0, data: Data(#"{"type":"videoRate","maximum":\#(maximum)}"#.utf8))
+            }
+            encoder.quality = quality
             _ = encoder.prepare(width: width, height: height, fps: fps)
         }
     }
@@ -370,5 +483,34 @@ private final class TailRtcSpeaker {
     deinit {
         player.stop()
         engine.stop()
+    }
+}
+
+extension TailRtcPeer {
+    private final class BacklogCalls {
+        var overflows = 0
+        var failures = 0
+    }
+
+    static func probeMicrophoneBacklog() async throws {
+        let failure = OpenSkydiveError.message("麦克风积压探针失败。")
+        let pipe = Pipe(), device = SyntheticAudioDevice(samples: [])
+        let source = TailRtcInput(after: 0) { _, _, _ in }
+        let calls = BacklogCalls()
+        let writer = TailRtcWriter(pipe.fileHandleForWriting, voiceTiming: nil, overflow: { calls.overflows += 1 }) { calls.failures += 1 }
+        try source.start(synthetic: device) {}
+        let packet = Data(count: 3840), packetsInThirtySeconds = 1500
+        for index in 0..<packetsInThirtySeconds { writer.pushPCM(source, data: packet, timestamp: UInt32(index * 960)) }
+        try await Task.sleep(for: .milliseconds(50))
+        guard calls.overflows == 0 else { throw failure }
+        for index in 0..<100 { writer.pushPCM(source, data: packet, timestamp: UInt32((packetsInThirtySeconds + index) * 960)) }
+        try await Task.sleep(for: .milliseconds(50))
+        source.stop()
+        guard calls.overflows == 1, calls.failures == 0 else { throw failure }
+        let reader = pipe.fileHandleForReading
+        DispatchQueue.global().async { while !reader.availableData.isEmpty {} }
+        await withCheckedContinuation { done in writer.drained { done.resume() } }
+        try pipe.fileHandleForWriting.close()
+        print("PASS microphone backlog keeps 30 seconds and reports the overflow once")
     }
 }

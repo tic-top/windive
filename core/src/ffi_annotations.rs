@@ -13,8 +13,8 @@ use crate::annotations::board::Board;
 /// The annotations of one session. A panic poisons the handle: every later
 /// call answers `{"error": "internal"}`.
 pub struct SkydiveAnnotations {
-    board: Board,
-    poisoned: bool,
+    pub(crate) board: Board,
+    pub(crate) poisoned: bool,
 }
 
 #[unsafe(no_mangle)]

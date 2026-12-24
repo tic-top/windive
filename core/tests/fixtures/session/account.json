@@ -40,6 +40,10 @@
   {"handle": null, "request": {"op": "account", "token": "a.!!!.c"}, "response": {"ok": null}},
   {"handle": null, "request": {"op": "account", "token": "a.b.c"}, "response": {"ok": null}},
   {"handle": null, "request": {"op": "account"}, "response": {"error": "badRequest", "message": "token must be a string"}},
-  {"handle": null, "request": {"op": "account", "token": 7}, "response": {"error": "badRequest", "message": "token must be a string"}}
+  {"handle": null, "request": {"op": "account", "token": 7}, "response": {"error": "badRequest", "message": "token must be a string"}},
+  {"handle": null, "request": {"op": "user", "token": "h.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdC0xIiwiY2hhdGdwdF91c2VyX2lkIjoidXNlci0xIiwidXNlcl9pZCI6InVzZXItMiJ9fQ.s"}, "response": {"ok": "user-1"}},
+  {"handle": null, "request": {"op": "user", "token": "h.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsidXNlcl9pZCI6InVzZXItMiJ9fQ.s"}, "response": {"ok": "user-2"}},
+  {"handle": null, "request": {"op": "user", "token": "h.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdC0xIn19.s"}, "response": {"ok": null}},
+  {"handle": null, "request": {"op": "user"}, "response": {"error": "badRequest", "message": "token must be a string"}}
  ]
 }

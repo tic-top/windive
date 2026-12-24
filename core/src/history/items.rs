@@ -116,6 +116,6 @@ impl ItemStore {
         let mut ordered: Vec<&Record> = self.records.values().collect();
         ordered.sort_by(|a, b| newest_first((a.created, &a.id), (b.created, &b.id)));
         let expires_at = ordered.iter().map(|record| record.expires_at).fold(f64::INFINITY, f64::min);
-        Ok((pack_pages(ordered.iter().map(|record| record.body.as_slice()))?, expires_at))
+        Ok((pack_pages(&ordered.iter().map(|record| record.body.as_slice()).collect::<Vec<_>>())?, expires_at))
     }
 }

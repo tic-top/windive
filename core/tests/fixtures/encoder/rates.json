@@ -1,0 +1,14 @@
+[
+  {"ceiling": 8000000, "estimate": 0, "rate": {"average": 8000000, "burstBytes": 10000000, "burstSeconds": 1.0, "windowBytes": 5000000, "windowSeconds": 5.0, "keyFrameFrames": 7200, "keyFrameSeconds": 240, "maxQP": 39}},
+  {"ceiling": 8000000, "estimate": -5, "rate": {"average": 8000000, "burstBytes": 10000000, "burstSeconds": 1.0, "windowBytes": 5000000, "windowSeconds": 5.0, "keyFrameFrames": 7200, "keyFrameSeconds": 240, "maxQP": 39}},
+  {"ceiling": 8000000, "estimate": 2000000, "rate": {"average": 2000000, "burstBytes": 2500000, "burstSeconds": 1.0, "windowBytes": 1250000, "windowSeconds": 5.0, "keyFrameFrames": 7200, "keyFrameSeconds": 240, "maxQP": 39}},
+  {"ceiling": 8000000, "estimate": 30000000, "rate": {"average": 8000000, "burstBytes": 10000000, "burstSeconds": 1.0, "windowBytes": 5000000, "windowSeconds": 5.0, "keyFrameFrames": 7200, "keyFrameSeconds": 240, "maxQP": 39}},
+  {"ceiling": 500000, "estimate": 499999, "rate": {"average": 499999, "burstBytes": 624998, "burstSeconds": 1.0, "windowBytes": 312495, "windowSeconds": 5.0, "keyFrameFrames": 7200, "keyFrameSeconds": 240, "maxQP": 39}},
+  {"ceiling": 33177600, "estimate": 33177601, "rate": {"average": 33177600, "burstBytes": 41472000, "burstSeconds": 1.0, "windowBytes": 20736000, "windowSeconds": 5.0, "keyFrameFrames": 7200, "keyFrameSeconds": 240, "maxQP": 39}},
+  {"ceiling": 33177600, "estimate": 16777217, "rate": {"average": 16777217, "burstBytes": 20971520, "burstSeconds": 1.0, "windowBytes": 10485760, "windowSeconds": 5.0, "keyFrameFrames": 7200, "keyFrameSeconds": 240, "maxQP": 39}},
+  {"ceiling": 8000000, "estimate": 1, "rate": {"average": 1, "burstBytes": 1, "burstSeconds": 1.0, "windowBytes": 0, "windowSeconds": 5.0, "keyFrameFrames": 7200, "keyFrameSeconds": 240, "maxQP": 39}},
+  {"ceiling": 8000000, "estimate": 1099511627776, "rate": {"average": 8000000, "burstBytes": 10000000, "burstSeconds": 1.0, "windowBytes": 5000000, "windowSeconds": 5.0, "keyFrameFrames": 7200, "keyFrameSeconds": 240, "maxQP": 39}},
+  {"ceiling": 0, "estimate": 1, "rate": null},
+  {"ceiling": -1, "estimate": 1, "rate": null},
+  {"ceiling": 4294967296, "estimate": 1, "rate": null}
+]

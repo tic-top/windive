@@ -41,8 +41,28 @@ struct FrameSubmissionFence {
     }
 }
 
+private struct PreparedStream {
+    let stream: SCStream
+    let filter: SCContentFilter
+    let displayID: CGDirectDisplayID
+    let bounds: CGRect
+    let displayUUID: CFUUID?
+    let composition: MultiDisplayComposition?
+    let cadence: ModelVideoCadence
+    let size: CGSize
+}
+
+private final class PendingDisplay {
+    let prepared: PreparedStream
+    var error: Error?
+    var sample: CMSampleBuffer?
+
+    init(_ prepared: PreparedStream) { self.prepared = prepared }
+}
+
 @MainActor
 final class RealtimeScreenCapture: NSObject {
+    private static let switchedPictureDelay = 0.025
     private let peer: SkydiveRealtimePeer?
     private let multiDisplay: Bool
     private let options: RealtimeCaptureOptions
@@ -58,6 +78,9 @@ final class RealtimeScreenCapture: NSObject {
     var currentDisplayID: CGDirectDisplayID { displayID }
     var multiDisplayLayout: MultiDisplayLayout? { composition?.layout }
     private var stream: SCStream?
+    private var pending: PendingDisplay?
+    private var retiring: Task<Void, Never>?
+    private var holdsFrames = false
     private var activeFilter: SCContentFilter?
     private var displayUUID: CFUUID?
     private var testWindow: SCWindow?
@@ -102,7 +125,7 @@ final class RealtimeScreenCapture: NSObject {
 
     private func sendFrame(_ output: CVPixelBuffer, at time: CMTime, timestamp: Int64,
                            via peer: SkydiveRealtimePeer, detail: RealtimeInspection? = nil) throws {
-        let observation = nack.active ? try nack.beforeFrame(capturedAt: time, heldKeyCodes: heldKeyCodes?(), send: peer.send) : nil
+        let observation = observesInput ? try nack.beforeFrame(capturedAt: time, heldKeyCodes: heldKeyCodes?(), send: peer.send) : nil
         let token = inspectionID
         let generation = callbackGeneration
         let revision = submission.control.revision
@@ -137,6 +160,19 @@ final class RealtimeScreenCapture: NSObject {
         }
         if sources.isEmpty { return displayID == CGMainDisplayID() && bounds == CGDisplayBounds(displayID) }
         return sources.allSatisfy(\.isCurrent)
+    }
+
+    private var recordingOnly = false
+    var observesInput: Bool { !recordingOnly && nack.active }
+    var submitsFrames: Bool { submission.control.submit != 0 }
+
+    func keepRecording() {
+        recordingOnly = true
+        onError = nil
+        onVideoEncoded = nil
+        onDetailEncoded = nil
+        heldKeyCodes = nil
+        endInspection()
     }
 
     var inputGeometry: ScreenGeometry? {
@@ -211,7 +247,7 @@ final class RealtimeScreenCapture: NSObject {
     }
 
     private func submit(_ pixels: CVPixelBuffer, time: CMTime, timestamp: Int64, displayTime: CMTime, allowEarly: Bool) {
-        guard let peer, stream != nil, submission.permits(time) else { return }
+        guard let peer, stream != nil, !holdsFrames, submission.permits(time) else { return }
         if inspectionID != nil {
             deferredFrame = (pixels, time, timestamp, displayTime)
             return
@@ -228,7 +264,7 @@ final class RealtimeScreenCapture: NSObject {
             frameTimer?.schedule(deadline: .distantFuture)
         }
         guard displaysCurrent else {
-            fail(OpenSkydiveError.message("显示器已变化，请重新开始任务。"))
+            fail(OpenSkydiveError.displayChanged)
             return
         }
         let output: CVPixelBuffer
@@ -255,6 +291,11 @@ final class RealtimeScreenCapture: NSObject {
         return cutoff
     }
 
+    func requestFreshFrame() {
+        _ = markDisplayChange()
+        if detailStamp == nil { scheduleResumeIfNeeded(afterAction: true) }
+    }
+
     func waitForActionFrame(after cutoff: CMTime) async throws {
         if detailStamp == nil { scheduleResumeIfNeeded(afterAction: true) }
         _ = try await waitForFrame(after: cutoff)
@@ -275,10 +316,10 @@ final class RealtimeScreenCapture: NSObject {
         scheduleResumeIfNeeded()
     }
 
-    private func scheduleResumeIfNeeded(afterAction: Bool = false) {
+    private func scheduleResumeIfNeeded(afterAction: Bool = false, after delay: Double? = nil) {
         guard inspectionID == nil, afterAction || detailStamp != nil, let frame = inputGeometry else { return }
         cancelResume()
-        let interval = afterAction ? max(0.15, cadence.interval) : cadence.interval
+        let interval = delay ?? (afterAction ? max(0.15, cadence.interval) : cadence.interval)
         resumeTask = Task { [weak self] in
             do {
                 try await Task.sleep(for: .seconds(interval))
@@ -457,9 +498,6 @@ final class RealtimeScreenCapture: NSObject {
         try Task.checkCancellation()
         guard starting == epoch else { throw CancellationError() }
         let main = CGMainDisplayID()
-        guard let display = content.displays.first(where: { $0.displayID == main }) else {
-            throw OpenSkydiveError.message("无法找到主显示器。")
-        }
         let exclusion = try DesktopCaptureExclusion(content, options: options, cursorID: cursorID)
         if multiDisplay {
             let available = content.displays.compactMap { DisplaySource($0, exclusion: exclusion) }
@@ -469,22 +507,38 @@ final class RealtimeScreenCapture: NSObject {
                 }
             }
         }
-        let filter = exclusion.filter(for: display)
-        try await startStream(display, filter: filter)
+        let initial = pointerDisplayID ?? main
+        guard let display = content.displays.first(where: { $0.displayID == initial }) else {
+            throw OpenSkydiveError.message("无法找到主显示器。")
+        }
+        try await startStream(display, filter: exclusion.filter(for: display))
+    }
+
+    var displayIDs: [CGDirectDisplayID] { sources.map(\.id) }
+
+    var pointerDisplayID: CGDirectDisplayID? {
+        DisplaySource.pointed(Desktop.pointer, in: sources.map { ($0.id, $0.bounds) })
     }
 
     func switchDisplay(to id: CGDirectDisplayID) async throws {
         try Task.checkCancellation()
-        guard testWindow == nil, inputGeometry != nil, let source = sources.first(where: { $0.id == id }) else {
+        guard displaysCurrent else {
+            fail(OpenSkydiveError.displayChanged)
+            throw OpenSkydiveError.displayChanged
+        }
+        guard testWindow == nil, stream != nil, submission.control.submit != 0,
+              let source = sources.first(where: { $0.id == id }) else {
             throw OpenSkydiveError.message("目标显示器不可用。")
         }
-        guard displayID != id else { return }
         let switching = epoch
         let cutoff = markDisplayChange()
-        await stopStream()
+        cancelResume()
+        holdsFrames = true
         do {
+            if displayID != id { try await replaceStream(with: source) }
             guard switching == epoch else { throw CancellationError() }
-            try await startStream(source.display, filter: source.filter)
+            holdsFrames = false
+            scheduleResumeIfNeeded(afterAction: true, after: Self.switchedPictureDelay)
             _ = try await waitForFrame(after: cutoff)
             guard switching == epoch, displayID == id, submitted.isNumeric,
                   submitted > cutoff, inputGeometry != nil else {
@@ -492,17 +546,63 @@ final class RealtimeScreenCapture: NSObject {
             }
         } catch {
             if switching == epoch {
-                fail(error)
-                await stop()
+                holdsFrames = false
+                if case OpenSkydiveError.displayChanged = error { fail(error) } else { requestFreshFrame() }
             }
             throw error
         }
     }
 
-    private func configuration() -> SCStreamConfiguration {
+    private func replaceStream(with source: DisplaySource) async throws {
+        let switching = epoch
+        await retiring?.value
+        guard switching == epoch else { throw CancellationError() }
+        let next = PendingDisplay(try prepareStream(source.display, filter: source.filter))
+        let prepared = next.prepared
+        pending = next
+        do {
+            async let thumbnails: Void = refreshThumbnails(for: prepared)
+            try await prepared.stream.startCapture()
+            await thumbnails
+            try Task.checkCancellation()
+            guard switching == epoch, pending === next else { throw CancellationError() }
+            if let error = next.error { throw error }
+            guard displaysCurrent else { throw OpenSkydiveError.displayChanged }
+        } catch {
+            if pending === next { pending = nil }
+            await Self.stop(prepared.stream, output: self)
+            throw error
+        }
+        pending = nil
+        let previous = stream
+        thumbnailTask?.cancel()
+        thumbnailTask = nil
+        adopt(prepared)
+        geometry = ScreenGeometry(width: Int(prepared.size.width), height: Int(prepared.size.height),
+                                  displayBounds: prepared.bounds)
+        holdsFrames = false
+        if let sample = next.sample { receive(sample) }
+        Task { [weak self] in await self?.startThumbnails() }
+        retiring = Task { [weak self] in
+            guard let self, let previous else { return }
+            await Self.stop(previous, output: self)
+        }
+    }
+
+    private func refreshThumbnails(for prepared: PreparedStream) async {
+        guard let composition = prepared.composition else { return }
+        await Self.refreshThumbnails(sources.filter { $0.id != prepared.displayID }, in: composition,
+                                     showsCursor: showsSystemCursor)
+    }
+
+    private static func stop(_ stream: SCStream, output: any SCStreamOutput) async {
+        try? await stream.stopCapture()
+        try? stream.removeStreamOutput(output, type: .screen)
+    }
+
+    func configuration() -> SCStreamConfiguration {
         let configuration = SCStreamConfiguration()
-        configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        configuration.colorSpaceName = CGColorSpace.sRGB
+        ModelPixels.apply(to: configuration)
         configuration.showsCursor = showsSystemCursor
         configuration.capturesAudio = false
         if #available(macOS 15, *) { configuration.captureMicrophone = false }
@@ -514,14 +614,11 @@ final class RealtimeScreenCapture: NSObject {
         return configuration
     }
 
-    private func startStream(_ display: SCDisplay? = nil, filter: SCContentFilter,
-                             windowVideoWidth: Int? = nil) async throws {
-        if let display {
-            displayID = display.displayID
-            bounds = CGDisplayBounds(displayID)
-            displayUUID = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue()
-        }
-        guard displaysCurrent else { throw OpenSkydiveError.message("显示器已变化，请重新开始任务。") }
+    private func prepareStream(_ display: SCDisplay? = nil, filter: SCContentFilter,
+                               windowVideoWidth: Int? = nil) throws -> PreparedStream {
+        let displayID = display?.displayID ?? self.displayID
+        let bounds = display.map { CGDisplayBounds($0.displayID) } ?? self.bounds
+        let displayUUID = display.flatMap { CGDisplayCreateUUIDFromDisplayID($0.displayID)?.takeRetainedValue() }
         let configuration = configuration()
         if let windowVideoWidth {
             configuration.width = windowVideoWidth
@@ -531,7 +628,7 @@ final class RealtimeScreenCapture: NSObject {
             let scale = CGFloat(filter.pointPixelScale)
             let native = CGSize(width: (points.width * scale).rounded(), height: (points.height * scale).rounded())
             let strip: CGFloat = sources.isEmpty ? 0 : CGFloat(MultiDisplayLayout.defaultStrip)
-            guard let size = RealtimeInspection.videoSize(points: points, native: native, strip: strip) else {
+            guard let size = RealtimeInspection.videoSize(points: points, native: native, strip: strip, scale: options.video.scale) else {
                 throw OpenSkydiveError.message("无法确定实时视频尺寸。")
             }
             configuration.width = Int(size.width)
@@ -541,42 +638,60 @@ final class RealtimeScreenCapture: NSObject {
             configuration.width = max(2, Int(Double(display.width) * scale) & ~1)
             configuration.height = max(2, Int(Double(display.height) * scale) & ~1)
         }
+        var composition: MultiDisplayComposition?
         if !sources.isEmpty {
             let active = ScreenGeometry(width: configuration.width, height: configuration.height, displayBounds: bounds)
             let layout = try MultiDisplayLayout(active: active, displays: sources.map { ($0.id, $0.bounds) })
             composition = try MultiDisplayComposition(layout: layout)
         }
         let replay = peer?.isOfflineReplay == true
-        let matchDisplay = !replay && UserDefaults.standard.bool(forKey: "skydive.displayFrameRate")
+        let video = replay ? VideoOptions() : options.video
         let screen = testWindow == nil ? NSScreen.screens.first {
             ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID
         } : nil
         let maximumFPS = Double(max(1, screen?.maximumFramesPerSecond ?? 60))
-        let requestedFPS = replay ? 60 : UserDefaults.standard.double(forKey: "skydive.fps")
-        let fps = matchDisplay ? maximumFPS :
-            min(maximumFPS, requestedFPS.isFinite && requestedFPS >= 1 ? requestedFPS : 60)
-        peer?.prepareScreen(width: multiDisplayLayout?.width ?? configuration.width,
-                            height: multiDisplayLayout?.height ?? configuration.height, fps: fps)
-        cadence = ModelVideoCadence(fps: fps, displayFPS: maximumFPS)
-        configuration.minimumFrameInterval = matchDisplay ? .zero :
+        let fps = video.rate(displayMaximum: maximumFPS)
+        peer?.prepareScreen(width: composition?.layout.width ?? configuration.width,
+                            height: composition?.layout.height ?? configuration.height, fps: fps, quality: video.quality)
+        configuration.minimumFrameInterval = video.matchesDisplay ? .zero :
             CMTime(seconds: 0.5 / fps, preferredTimescale: 1_000_000)
         configuration.queueDepth = 8
         if measureCapture {
             print("minimum_ms=\(configuration.minimumFrameInterval.seconds * 1000) queue=\(configuration.queueDepth)")
         }
-        try Task.checkCancellation()
-
         let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: .main)
-        self.stream = stream
-        activeFilter = filter
+        return PreparedStream(stream: stream, filter: filter, displayID: displayID, bounds: bounds, displayUUID: displayUUID,
+                              composition: composition, cadence: ModelVideoCadence(fps: fps, displayFPS: maximumFPS),
+                              size: CGSize(width: configuration.width, height: configuration.height))
+    }
+
+    private func adopt(_ prepared: PreparedStream) {
+        displayID = prepared.displayID
+        bounds = prepared.bounds
+        displayUUID = prepared.displayUUID
+        composition = prepared.composition
+        cadence = prepared.cadence
+        activeFilter = prepared.filter
+        stream = prepared.stream
+    }
+
+    private func startStream(_ display: SCDisplay? = nil, filter: SCContentFilter,
+                             windowVideoWidth: Int? = nil) async throws {
+        try Task.checkCancellation()
+        let prepared = try prepareStream(display, filter: filter, windowVideoWidth: windowVideoWidth)
+        adopt(prepared)
+        let stream = prepared.stream
         do {
+            guard displaysCurrent else { throw OpenSkydiveError.displayChanged }
             if composition != nil { await startThumbnails() }
             try Task.checkCancellation()
-            guard self.stream === stream, displaysCurrent else { throw CancellationError() }
+            guard self.stream === stream else { throw CancellationError() }
+            guard displaysCurrent else { throw OpenSkydiveError.displayChanged }
             try await stream.startCapture()
             try Task.checkCancellation()
-            guard self.stream === stream, displaysCurrent else { throw CancellationError() }
+            guard self.stream === stream else { throw CancellationError() }
+            guard displaysCurrent else { throw OpenSkydiveError.displayChanged }
         } catch {
             if self.stream === stream { await stopStream() }
             throw error
@@ -594,7 +709,7 @@ final class RealtimeScreenCapture: NSObject {
         guard !first.isCancelled, self.composition === composition else { return }
         thumbnailTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: .seconds(SKYDIVE_THUMBNAIL_REFRESH))
                 guard self?.composition === composition else { return }
                 await Self.refreshThumbnails(secondary, in: composition, showsCursor: showsCursor)
             }
@@ -603,18 +718,28 @@ final class RealtimeScreenCapture: NSObject {
 
     private static func refreshThumbnails(_ secondary: [DisplaySource], in composition: MultiDisplayComposition,
                                           showsCursor: Bool) async {
-        for source in secondary {
-            guard !Task.isCancelled, source.isCurrent,
-                  let tile = composition.layout.tiles.first(where: { $0.id == source.id }) else { return }
-            let config = SCStreamConfiguration()
-            config.width = Int(tile.content.width)
-            config.height = Int(tile.content.height)
-            config.showsCursor = showsCursor
-            config.capturesAudio = false
-            let image = try? await SCScreenshotManager.captureImage(contentFilter: source.filter, configuration: config)
-            guard !Task.isCancelled, source.isCurrent else { return }
-            composition.setThumbnail(image, for: source.id)
+        await withTaskGroup(of: Void.self) { group in
+            for source in secondary {
+                guard let tile = composition.layout.tiles.first(where: { $0.id == source.id }) else { continue }
+                group.addTask { @MainActor in
+                    guard !Task.isCancelled, source.isCurrent else { return }
+                    let captured = ContinuousClock.now
+                    let configuration = thumbnailConfiguration(tile.content.size, showsCursor: showsCursor)
+                    guard let image = try? await SCScreenshotManager.captureImage(contentFilter: source.filter, configuration: configuration),
+                          !Task.isCancelled, source.isCurrent else { return }
+                    composition.setThumbnail(image, for: source.id, captured: captured)
+                }
+            }
         }
+    }
+
+    static func thumbnailConfiguration(_ size: CGSize, showsCursor: Bool) -> SCStreamConfiguration {
+        let configuration = SCStreamConfiguration()
+        configuration.width = Int(size.width)
+        configuration.height = Int(size.height)
+        configuration.showsCursor = showsCursor
+        configuration.capturesAudio = false
+        return configuration
     }
 
     private func stopThumbnails() {
@@ -657,11 +782,13 @@ final class RealtimeScreenCapture: NSObject {
         geometry = nil
         submitted = .invalid
         displayID = 0
+        holdsFrames = false
         listener?.finish()
-        guard let stream else { return }
-        self.stream = nil
-        try? await stream.stopCapture()
-        try? stream.removeStreamOutput(self, type: .screen)
+        let streams = [pending?.prepared.stream, stream].compactMap { $0 }
+        pending = nil
+        stream = nil
+        for stream in streams { await Self.stop(stream, output: self) }
+        await retiring?.value
     }
 
     func waitForFrame(after boundary: CMTime = .invalid, newerThan sequence: Int? = nil,
@@ -698,38 +825,53 @@ final class RealtimeScreenCapture: NSObject {
 }
 
 extension RealtimeScreenCapture: SCStreamOutput, SCStreamDelegate {
-    nonisolated func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
-                            of type: SCStreamOutputType) {
-        guard type == .screen, sampleBuffer.isValid, let pixels = sampleBuffer.imageBuffer,
-              let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
+    private static func complete(_ sample: CMSampleBuffer) -> CVPixelBuffer? {
+        guard sample.isValid, let pixels = sample.imageBuffer,
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
                 as? [[SCStreamFrameInfo: Any]],
               let status = attachments.first?[.status] as? Int,
-              status == SCFrameStatus.complete.rawValue else { return }
-        MainActor.assumeIsolated {
-            guard stream === self.stream else { return }
-            let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-            guard submission.receive(time, strict: peer == nil) else { return }
-            let timestamp = CMTimeConvertScale(time, timescale: 1_000_000_000, method: .default).value
-            if measureCapture {
-                if let previousTimestamp, timestamp > previousTimestamp {
-                    frameIntervalsMS.append(Double(timestamp - previousTimestamp) / 1_000_000)
-                }
-                previousTimestamp = timestamp
+              status == SCFrameStatus.complete.rawValue else { return nil }
+        return pixels
+    }
+
+    private func receive(_ sample: CMSampleBuffer) {
+        let time = CMSampleBufferGetPresentationTimeStamp(sample)
+        guard let pixels = Self.complete(sample), submission.receive(time, strict: peer == nil) else { return }
+        let timestamp = CMTimeConvertScale(time, timescale: 1_000_000_000, method: .default).value
+        if measureCapture {
+            if let previousTimestamp, timestamp > previousTimestamp {
+                frameIntervalsMS.append(Double(timestamp - previousTimestamp) / 1_000_000)
             }
-            geometry = ScreenGeometry(width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels),
-                                      displayBounds: bounds)
-            frameSequence += 1
-            if peer != nil {
-                submit(pixels, time: time, timestamp: timestamp, displayTime: Self.displayTime(sampleBuffer), allowEarly: true)
-            } else { latestPixels = pixels }
-            listener?.yield()
+            previousTimestamp = timestamp
+        }
+        geometry = ScreenGeometry(width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels),
+                                  displayBounds: bounds)
+        frameSequence += 1
+        if peer != nil {
+            submit(pixels, time: time, timestamp: timestamp, displayTime: Self.displayTime(sample), allowEarly: true)
+        } else { latestPixels = pixels }
+        listener?.yield()
+    }
+
+    nonisolated func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
+                            of type: SCStreamOutputType) {
+        guard type == .screen else { return }
+        MainActor.assumeIsolated {
+            if stream === self.stream {
+                receive(sampleBuffer)
+            } else if stream === pending?.prepared.stream, Self.complete(sampleBuffer) != nil {
+                pending?.sample = sampleBuffer
+            }
         }
     }
 
     nonisolated func stream(_ stream: SCStream, didStopWithError error: any Error) {
         Task { @MainActor in
-            guard stream === self.stream else { return }
-            fail(error)
+            if stream === self.stream {
+                fail(error)
+            } else if stream === pending?.prepared.stream {
+                pending?.error = error
+            }
         }
     }
 }

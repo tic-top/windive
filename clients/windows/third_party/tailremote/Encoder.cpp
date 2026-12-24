@@ -280,7 +280,8 @@ bool Encoder::open(ID3D11Device* device, const std::string& backend, int w, int 
     applyBitrate(targetBitrate_);
     setBool(codecApi_.Get(), CODECAPI_AVLowLatencyMode, true);
     setU32(codecApi_.Get(), CODECAPI_AVEncMPVDefaultBPictureCount, 0);
-    setU32(codecApi_.Get(), CODECAPI_AVEncMPVGOPSize, static_cast<UINT32>(hevc ? std::min(7200, fps_ * 240) : fps_ * 4));
+    setU32(codecApi_.Get(), CODECAPI_AVEncMPVGOPSize, static_cast<UINT32>(std::min(7200, fps_ * 240)));
+    setU32(codecApi_.Get(), CODECAPI_AVEncVideoMaxQP, 39);
     setU32(codecApi_.Get(), CODECAPI_AVEncCommonQualityVsSpeed, 50);
 
     ComPtr<IMFMediaType> outType;
@@ -373,6 +374,9 @@ void Encoder::applyBitrate(int bitrate) {
 void Encoder::setBitrate(int bitrate) {
     if (bitrate <= 0) return;
     targetBitrate_ = bitrate;
+    if (codecApi_ && !vbrRateControl_) {
+        setU32(codecApi_.Get(), CODECAPI_AVEncCommonBufferSize, static_cast<UINT32>(std::max(1, bitrate / 2)));
+    }
     applyBitrate(bitrate);
 }
 

@@ -1,22 +1,19 @@
 <Project>
+  <Import Project="NativeCore.targets" />
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Core/SessionCore.cs" Link="SessionCore.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Core/CaptureCore.cs" Link="CaptureCore.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Core/RecordingCore.cs" Link="RecordingCore.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Core/ApplicationCore.cs" Link="ApplicationCore.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Core/CommandCore.cs" Link="CommandCore.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Core/UICore.cs" Link="UICore.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Core/StatusMenu.cs" Link="StatusMenu.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Core/PracticeCore.cs" Link="PracticeCore.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Core/ComposerBar.cs" Link="ComposerBar.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Core/ComposerFailure.cs" Link="ComposerFailure.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Core/SceneMotion.cs" Link="SceneMotion.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Core/SubmitMotion.cs" Link="SubmitMotion.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Core/VisualMotion.cs" Link="VisualMotion.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../clients/windows/Core/SettingsCore.cs" Link="SettingsCore.cs" />
   </ItemGroup>
-  <!-- Builds the shared Rust core (../core) for the host and copies the library
-       SessionCore.cs loads via DllImport("SkydiveCore") next to the test binary. -->
-  <Target Name="BuildSessionCore" BeforeTargets="CopyFilesToOutputDirectory">
-    <PropertyGroup>
-      <CoreManifest>$(MSBuildThisFileDirectory)../core/Cargo.toml</CoreManifest>
-      <CoreOutput>$(MSBuildThisFileDirectory)../core/target/release/</CoreOutput>
-      <CargoPath Condition="!$([MSBuild]::IsOSPlatform('Windows'))">PATH=/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH </CargoPath>
-    </PropertyGroup>
-    <MakeDir Directories="$(TargetDir)" />
-    <Exec Condition="'$(OpenSkydiveTestCoreBuilt)' != '1'" Command="$(CargoPath)cargo build --release --locked --lib --manifest-path &quot;$(CoreManifest)&quot;" />
-    <Copy Condition="$([MSBuild]::IsOSPlatform('Windows'))" SourceFiles="$(CoreOutput)SkydiveCore.dll" DestinationFolder="$(TargetDir)" />
-    <Copy Condition="$([MSBuild]::IsOSPlatform('OSX'))" SourceFiles="$(CoreOutput)libSkydiveCore.dylib" DestinationFolder="$(TargetDir)" />
-    <Copy Condition="$([MSBuild]::IsOSPlatform('Linux'))" SourceFiles="$(CoreOutput)libSkydiveCore.so" DestinationFolder="$(TargetDir)" />
-  </Target>
 </Project>

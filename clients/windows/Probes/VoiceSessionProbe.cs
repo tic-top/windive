@@ -10,6 +10,8 @@ sealed partial class SessionController
         public event Action<Exception>? Failed { add { } remove { } }
         public event Action? KeyFrameRequested { add { } remove { } }
         public event Action<byte[]>? Opus { add { } remove { } }
+        public event Action<bool>? IceChanged { add { } remove { } }
+        public bool Expired => false;
         public bool MicrophoneEnabled { get; private set; }
         public double MicrophoneLevel => 0;
         public Task StartAsync(Func<string, Task<string>> signal, CancellationToken token) => Task.CompletedTask;
@@ -25,7 +27,7 @@ sealed partial class SessionController
         public ValueTask DisposeAsync() => default;
     }
 
-    sealed class QuietHost : ISessionHost
+    internal sealed class QuietHost : ISessionHost
     {
         sealed class QuietTimer : ISessionTimer
         {
@@ -38,19 +40,26 @@ sealed partial class SessionController
         public ILatencyDisplay OpenLatencyDisplay() => throw new InvalidOperationException("Unexpected latency display");
         public void Post(Action action) => action();
         public bool HasFocus => false;
+        public bool ComposerVisible => false;
         public bool OwnsPointer(Point position) => false;
         public bool InputMonitored => true;
         public bool ApplySharingPolicy() => true;
         public int SelectedDisplay => 0;
         public void DisplaySelected(int index) { }
-        public void SetStatus(string text, bool isError, bool reconnectVoice, bool copy, bool diagnostics) { }
+        public string Status { get; private set; } = "";
+        public void SetStatus(string text, bool isError, bool copy, bool diagnostics, bool keepsFailed) => Status = text;
         public void RefreshComposer() { }
         public void RefreshSharing() { }
-        public void Collapse() { }
-        public void Expand() { }
-        public void PromptSent(string text) { }
+        public void MicrophoneGateChanged() { }
+        public void RestorePrompt(string text) { }
+        public void Leave(ComposerBar.Event change) { }
+        public void Expand(bool focus) { }
+        public void Fail(ComposerBar.Failure failure) { }
+        public void ReturnPrompt(string text) { }
         public void Ended(bool exit) { }
+        public void ShowNotice(ComposerBar.Notice? notice, ComposerBar.Source source) { }
         public void ProtectControls(string? type, Point point, bool dragging) { }
+        public void RestoreControls() { }
         public void Preview(IReadOnlyList<CommandCore.Mark>? marks) { }
         public Task<bool> ConfirmAsync(Point local, string? action, double duration, Func<bool> active,
             Func<bool> canApprove, Action approve, CancellationToken token) => Task.FromResult(false);
@@ -78,7 +87,6 @@ sealed partial class SessionController
             controller.sound = played => Record(played == ApplicationCore.VoiceSound.Start ? VoiceEvent.Start : VoiceEvent.End);
             controller.running = true;
             controller.SetupProbeVoice();
-            controller.history.Started(controller.application.Generation);
             controller.peer = new RecordingPeer(Record);
             controller.SetupProbeCommandSession();
             controller.UpdateGate(controller.application.UpdateControl(new(0, 0, ApplicationCore.ControlKind.Blur, 0)));
@@ -100,12 +108,12 @@ sealed partial class SessionController
             pump(0.5);
             ExpectOpening("connected");
             events.Clear();
-            controller.StopPressed();
-            Expect("paused", VoiceEvent.Close, VoiceEvent.End);
+            controller.ToggleMute();
+            Expect("muted", VoiceEvent.Close, VoiceEvent.End);
             events.Clear();
-            controller.Resume();
+            controller.ToggleMute();
             pump(0.5);
-            ExpectOpening("resumed");
+            ExpectOpening("unmuted");
             events.Clear();
             controller.Interrupt(StopCause.VoiceDisconnect);
             Expect("voice turned off", VoiceEvent.Close, VoiceEvent.End);

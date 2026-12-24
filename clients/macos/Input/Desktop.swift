@@ -1,13 +1,13 @@
 import AppKit
 import SkydiveCore
 import ApplicationServices
-import Carbon.HIToolbox
 import ScreenCaptureKit
 
 struct DesktopCaptureExclusion {
     private let application: SCRunningApplication
     private let options: RealtimeCaptureOptions
     private let cursorWindows: [SCWindow]
+    private let setupWindows: [SCWindow]
 
     init(applications: [SCRunningApplication], windows: [SCWindow],
          options: RealtimeCaptureOptions = .init(), cursorID: CGWindowID? = nil) throws {
@@ -17,6 +17,7 @@ struct DesktopCaptureExclusion {
             throw OpenSkydiveError.message("无法从画面中排除 OpenSkydive，已停止采集。请重新打开任务窗口后重试。")
         }
         application = own
+        setupWindows = windows.filter { $0.owningApplication?.processID == pid && $0.title == UICore.text("setup.title") }
         self.options = options
         if options.needsCursorWindow, let cursorID {
             guard let cursor = windows.first(where: {
@@ -38,19 +39,58 @@ struct DesktopCaptureExclusion {
         if options.includeUI {
             return SCContentFilter(display: display, excludingWindows: cursorWindows)
         }
-        return SCContentFilter(display: display, excludingApplications: [application], exceptingWindows: cursorWindows)
+        return SCContentFilter(display: display, excludingApplications: [application], exceptingWindows: cursorWindows + setupWindows)
     }
 }
 
 @MainActor
 enum Desktop {
-    static var canCapture: Bool { CGPreflightScreenCaptureAccess() }
-    static var canControl: Bool { AXIsProcessTrusted() }
+    static var canCapture: Bool {
+        canCapture(preflight: CGPreflightScreenCaptureAccess, settings: {
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first?.processIdentifier
+        }, windows: {
+            CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        }, renew: { _ = CGRequestScreenCaptureAccess() })
+    }
+    static var canControl: Bool { DeviceControlAccess.current.allowsControl }
 
-    static func requestCapture() { _ = CGRequestScreenCaptureAccess() }
+    static func requireInput(trusted: Bool) throws {
+        guard trusted else { throw OpenSkydiveError.message(UICore.text("notice.inputBlocked")) }
+    }
 
-    static func requestControl() {
-        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+    static func canCapture(preflight: () -> Bool, settings: () -> pid_t?, windows: () -> [[String: Any]],
+                           renew: () -> Void) -> Bool {
+        if preflight() { return true }
+        guard let settings = settings(), windows().contains(where: { readsTitle(of: $0, owner: settings) }) else { return false }
+        renew()
+        return true
+    }
+
+    private static func readsTitle(of window: [String: Any], owner: pid_t) -> Bool {
+        guard window[kCGWindowOwnerPID as String] as? pid_t == owner,
+              let bounds = window[kCGWindowBounds as String] as? [String: Double],
+              let width = bounds["Width"], let height = bounds["Height"] else { return false }
+        return width > 600 && height >= 470 && window[kCGWindowName as String] is String
+    }
+
+    static func requestCapture(open: (URL) -> Void = { NSWorkspace.shared.open($0) }) {
+        openPrivacySettings(capture: true, open: open)
+    }
+
+    static func requestControl(open: (URL) -> Void = { NSWorkspace.shared.open($0) }) {
+        openPrivacySettings(capture: false, open: open)
+    }
+
+    static func openPrivacySettings(capture: Bool, open: (URL) -> Void = { NSWorkspace.shared.open($0) }) {
+        open(privacySettings(capture ? "ScreenCapture" : "Accessibility"))
+    }
+
+    static func requestMicrophone(open: (URL) -> Void = { NSWorkspace.shared.open($0) }) {
+        open(privacySettings("Microphone"))
+    }
+
+    private static func privacySettings(_ page: String) -> URL {
+        URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(page)")!
     }
 
     static var pointer: CGPoint? { CGEvent(source: nil)?.location }
@@ -141,12 +181,24 @@ enum Desktop {
         var flags: CGEventFlags = []
         var modifier: CGEventFlags = []
 
-        func event(down: Bool) throws -> CGEvent {
-            guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
+        func event(down: Bool, create: (CGKeyCode, Bool) -> CGEvent? = Self.create) throws -> CGEvent {
+            guard let event = create(code, down) else {
                 throw OpenSkydiveError.message("无法创建键盘事件。")
             }
             event.flags = down ? flags.union(modifier) : flags
             return event
+        }
+
+        func event(down: Bool, typing character: String,
+                   create: (CGKeyCode, Bool) -> CGEvent? = Self.create) throws -> CGEvent {
+            let event = try event(down: down, create: create)
+            let units = Array(character.utf16)
+            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+            return event
+        }
+
+        static func create(code: CGKeyCode, down: Bool) -> CGEvent? {
+            CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
         }
     }
 
@@ -181,65 +233,11 @@ enum Desktop {
         }
     }
 
-    static func tap(_ key: Key, unicode: [UInt16] = [], validate: () throws -> Void, send: (CGEvent) -> Void) throws {
-        let down = try key.event(down: true)
-        let up = try key.event(down: false)
-        if !unicode.isEmpty {
-            unicode.withUnsafeBufferPointer {
-                down.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress)
-            }
-            var empty: UInt16 = 0
-            up.keyboardSetUnicodeString(stringLength: 0, unicodeString: &empty)
-        }
-        try validate()
-        try Task.checkCancellation()
-        send(down)
-        send(up)
-    }
-
-    static func typeText(_ text: String, validate: () throws -> Void, send: (CGEvent) -> Void) async throws {
-        var buffer: [UInt16] = []
-        for scalar in text.unicodeScalars {
-            if buffer.count + scalar.utf16.count > 16 {
-                try tap(Key(code: 0), unicode: buffer, validate: validate, send: send)
-                buffer.removeAll(keepingCapacity: true)
-                try await Task.sleep(for: .milliseconds(12))
-            }
-            buffer.append(contentsOf: scalar.utf16)
-        }
-        if !buffer.isEmpty {
-            try tap(Key(code: 0), unicode: buffer, validate: validate, send: send)
-        }
-    }
-
     static func characterKey(_ value: String, command: Bool) throws -> Key {
-        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
-              let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else {
-            throw OpenSkydiveError.message("无法读取当前键盘布局。")
+        guard let key = try KeyboardLayout.current(command: command).key(for: value.precomposedStringWithCanonicalMapping) else {
+            throw OpenSkydiveError.message("当前键盘布局无法输入这个字符，请使用文字输入。")
         }
-        let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue()
-        guard CFDataGetLength(data) >= MemoryLayout<UCKeyboardLayout>.size,
-              let bytes = CFDataGetBytePtr(data) else { throw OpenSkydiveError.message("键盘布局数据无效。") }
-        defer { withExtendedLifetime(data) {} }
-        let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
-        let keyboard = UInt32(LMGetKbdType())
-        let base = command ? cmdKey : 0
-        var units = [UniChar](repeating: 0, count: 8)
-        for modifiers in [0, shiftKey, optionKey, shiftKey | optionKey] {
-            for code: CGKeyCode in 0...50 where code != 36 && code != 48 {
-                var deadKey: UInt32 = 0
-                var length = 0
-                let status = UCKeyTranslate(layout, code, UInt16(kUCKeyActionDown), UInt32((base | modifiers) >> 8),
-                                            keyboard, 0, &deadKey, units.count, &length, &units)
-                guard status == noErr, deadKey == 0, length > 0,
-                      String(decoding: units.prefix(length), as: UTF16.self) == value else { continue }
-                var flags: CGEventFlags = []
-                if modifiers & shiftKey != 0 { flags.insert(.maskShift) }
-                if modifiers & optionKey != 0 { flags.insert(.maskAlternate) }
-                return Key(code: code, flags: flags)
-            }
-        }
-        throw OpenSkydiveError.message("当前键盘布局无法输入这个字符，请使用文字输入。")
+        return key
     }
 
     static func shortcut(_ keys: [String]) throws -> Key {

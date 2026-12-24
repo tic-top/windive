@@ -67,7 +67,9 @@ sealed class RealtimeTrace
         try { parsed = JsonNode.Parse(data); }
         catch (JsonException) { }
         var record = new JsonObject { ["kind"] = direction, ["t"] = t, ["bytes"] = System.Text.Encoding.UTF8.GetByteCount(data) };
-        if (parsed is JsonObject) record["event"] = parsed;
+        if (parsed?["type"] is JsonValue kind && kind.TryGetValue<string>(out var type) && type.StartsWith("memory.", StringComparison.Ordinal))
+            record["event"] = new JsonObject { ["type"] = type };
+        else if (parsed is JsonObject) record["event"] = parsed;
         else record["raw"] = data.Length > 4096 ? data[..4096] : data;
         Write(record);
     }

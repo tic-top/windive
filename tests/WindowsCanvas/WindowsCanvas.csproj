@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../clients/windows/Overlay/RealtimeAnnotations*.cs;../../clients/windows/Overlay/RealtimeCanvas*.cs"
+    <Compile Include="../../clients/windows/Overlay/RealtimeAnnotations*.cs;../../clients/windows/Overlay/RealtimeCanvas*.cs;../../clients/windows/Overlay/InkBrush.cs;../../clients/windows/Overlay/InkNote*.cs;../../clients/windows/Overlay/InkCursor*.cs"
              Exclude="../../clients/windows/Overlay/*.Windows.cs" Link="%(Filename)%(Extension)" />
   </ItemGroup>
   <Import Project="../SessionCore.targets" />

@@ -11,7 +11,7 @@ using Microsoft.Win32.SafeHandles;
 /// catalog, the setup steps, the composer's controls and menu, the settings and the notices.
 /// Same type and method names as clients/macos/Core/UICore.swift; windows and controls stay
 /// native (WinForms).
-public static class UICore
+public static partial class UICore
 {
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
@@ -70,9 +70,13 @@ public static class UICore
 
     /// One physical Esc press at `at` seconds: whether it stops Skydive (the second within a second),
     /// and the press to pass as `previous` next time (core `escape`).
-    public static (bool Stop, double? Previous) Escape(double at, double? previous)
+    public static (bool Stop, double? Previous) Escape(bool active, bool composing, double at, double? previous, bool drawings, bool typing)
     {
-        var reply = Call(new JsonObject { ["op"] = "escape", ["at"] = at, ["previous"] = previous })["ok"]!;
+        var reply = Call(new JsonObject
+        {
+            ["op"] = "escape", ["active"] = active, ["composing"] = composing, ["drawings"] = drawings, ["typing"] = typing,
+            ["at"] = at, ["previous"] = previous
+        })["ok"]!;
         return (reply["stop"]!.GetValue<bool>(), reply["previous"]?.GetValue<double>());
     }
 
@@ -80,61 +84,60 @@ public static class UICore
 
     public sealed record Option(string Id, string Title);
 
-    public sealed record Setting(string Id, string Kind, string Title, string? Help, JsonNode? Value,
-        IReadOnlyList<Option> Options, string Effect);
+    public sealed record Setting(string Id, string Kind, string? Section, string Title, string? Help, JsonNode? Value,
+        IReadOnlyList<Option> Options, string Effect, double Minimum, double Maximum, string? Locked, bool Hidden);
 
-    public static IReadOnlyList<Setting> Settings(IEnumerable<string> args)
+    public static IReadOnlyList<Setting> Settings(IEnumerable<string> args, JsonObject? stored = null, string documents = "",
+        bool recordingBusy = false)
     {
         var reply = Call(new JsonObject
         {
             ["op"] = "settings", ["platform"] = "windows",
-            ["args"] = new JsonArray(args.Select(arg => (JsonNode?)arg).ToArray())
+            ["args"] = new JsonArray(args.Select(arg => (JsonNode?)arg).ToArray()),
+            ["stored"] = stored?.DeepClone(), ["documents"] = documents, ["recordingBusy"] = recordingBusy
         });
-        return reply["ok"]!.AsArray().Select(row => new Setting(row!["id"]!.GetValue<string>(), row["kind"]!.GetValue<string>(),
-            row["title"]!.GetValue<string>(), row["help"]?.GetValue<string>(), row["value"]?.DeepClone(),
+        return Decode(reply["ok"]!);
+    }
+
+    static IReadOnlyList<Setting> Decode(JsonNode rows) =>
+        rows.AsArray().Select(row => new Setting(row!["id"]!.GetValue<string>(), row["kind"]!.GetValue<string>(),
+            row["section"]?.GetValue<string>(), row["title"]!.GetValue<string>(), row["help"]?.GetValue<string>(), row["value"]?.DeepClone(),
             (row["options"]?.AsArray() ?? []).Select(option => new Option(option!["id"]!.GetValue<string>(),
                 option["title"]!.GetValue<string>())).ToArray(),
-            row["effect"]!.GetValue<string>())).ToArray();
-    }
+            row["effect"]!.GetValue<string>(), row["minimum"]?.GetValue<double>() ?? 0,
+            row["maximum"]?.GetValue<double>() ?? 0, row["locked"]?.GetValue<string>(),
+            row["hidden"]?.GetValue<bool>() ?? false)).ToArray();
 
     // Composer
 
-    /// What the hover × does: never ends a session.
-    public enum Dismiss { Collapse, Hide }
-
-    /// `Dismiss` is null while the voice coach shows beside the setup.
     public sealed record ComposerView(string Caption, IReadOnlyList<string> Trailing, JsonObject Labels,
-        (string Title, string Detail)? VoiceTip, Dismiss? Dismiss, string CompactLabel, bool CompactLeading,
-        bool CompactActive, bool CompactWide, bool CompactStop, bool CompactResume)
+        (string Title, string Detail)? VoiceTip, bool Dismiss, bool CompactLeading,
+        bool CompactActive, bool CompactWide, bool CompactStop, string StopTip, bool StopReconnecting)
     {
         public string Label(string name) => Labels[name]?.GetValue<string>() ?? name;
     }
 
     public static ComposerView Composer(bool voiceCoach, bool voiceStarting, bool voiceOn, bool working,
-        bool suppressCommands, bool hasInput, string? activityLabel, string? previewLabel = null)
+        bool muted, bool hasInput, string? activityLabel, string? previewLabel = null, bool reconnecting = false,
+        string? stopShortcut = null)
     {
         var view = Call(new JsonObject
         {
             ["op"] = "composer", ["voiceCoach"] = voiceCoach, ["voiceStarting"] = voiceStarting, ["voiceOn"] = voiceOn,
-            ["working"] = working, ["suppressCommands"] = suppressCommands, ["hasInput"] = hasInput,
-            ["activityLabel"] = activityLabel, ["previewLabel"] = previewLabel
+            ["working"] = working, ["muted"] = muted, ["hasInput"] = hasInput,
+            ["activityLabel"] = activityLabel, ["previewLabel"] = previewLabel,
+            ["reconnecting"] = reconnecting, ["stopShortcut"] = stopShortcut
         })["ok"]!;
         var tip = view["voiceTip"];
         return new ComposerView(view["caption"]!.GetValue<string>(),
             view["trailing"]!.AsArray().Select(item => item!.GetValue<string>()).ToArray(),
             view["labels"]!.AsObject(),
             tip == null ? null : (tip["title"]!.GetValue<string>(), tip["detail"]!.GetValue<string>()),
-            view["dismiss"]?.GetValue<string>() switch
-            {
-                null => null,
-                "collapse" => Dismiss.Collapse,
-                "hide" => Dismiss.Hide,
-                var other => throw new InvalidDataException($"Unknown composer dismiss {other}")
-            },
-            view["compact"]!["label"]!.GetValue<string>(), view["compact"]!["leading"]!.GetValue<bool>(),
+            view["dismiss"]!.GetValue<bool>(),
+            view["compact"]!["leading"]!.GetValue<bool>(),
             view["compact"]!["active"]!.GetValue<bool>(),
             view["compact"]!["wide"]!.GetValue<bool>(), view["compact"]!["stop"]!.GetValue<bool>(),
-            view["compact"]!["resumeVoice"]!.GetValue<bool>());
+            view["stop"]!["tip"]!.GetValue<string>(), view["stop"]!["reconnecting"]!.GetValue<bool>());
     }
 
     // Composer menu
@@ -143,7 +146,7 @@ public static class UICore
     public sealed record Saved(bool CanResumeRemotely, bool HasTaskNotes, int HistoryItemCount, string? ExitKind = null);
     public sealed record TaskEntry(string Title, string State);
 
-    public sealed record MenuInput(bool Connected, bool RememberPrompts, bool ResumeNext,
+    public sealed record MenuInput(bool Connected, bool RememberPrompts, bool RememberTasks, bool ResumeNext,
         Saved? Saved,
         IReadOnlyList<(string Title, bool Open, bool Retained)> Canvases,
         IReadOnlyList<TaskEntry> PreviousTasks, IReadOnlyList<TaskEntry> Tasks,
@@ -158,6 +161,7 @@ public static class UICore
         var request = new JsonObject
         {
             ["op"] = "menu", ["connected"] = input.Connected, ["rememberPrompts"] = input.RememberPrompts,
+            ["rememberTasks"] = input.RememberTasks,
             ["resumeNext"] = input.ResumeNext,
             ["canvases"] = new JsonArray(input.Canvases.Select(canvas => (JsonNode?)new JsonObject
                 { ["title"] = canvas.Title, ["open"] = canvas.Open, ["retained"] = canvas.Retained }).ToArray()),
@@ -178,26 +182,19 @@ public static class UICore
         return (reply["canResume"]!.GetValue<bool>(), reply["items"]!.AsArray());
     }
 
-    // Setup
-
-    /// The setup of one app run (one core handle).
-    public sealed class Setup : IDisposable
+    sealed class Handle : SafeHandleZeroOrMinusOneIsInvalid
     {
-        public sealed record Action(string Id, string Title, bool Enabled);
-
-        /// `Keys` is the open shortcut the shortcut step shows.
-        public sealed record View(string Step, string Heading, string? Detail, string? Note, bool Back,
-            IReadOnlyList<Action> Actions, bool VoiceCoach, string? Keys);
-
-        sealed class Handle : SafeHandleZeroOrMinusOneIsInvalid
+        public Handle() : base(true) => SetHandle(skydive_ui_new());
+        protected override bool ReleaseHandle()
         {
-            public Handle() : base(true) => SetHandle(skydive_ui_new());
-            protected override bool ReleaseHandle()
-            {
-                skydive_ui_free(handle);
-                return true;
-            }
+            skydive_ui_free(handle);
+            return true;
         }
+    }
+
+    public sealed class Prompts : IDisposable
+    {
+        public sealed record View(IReadOnlyList<string> Items, IReadOnlyList<string> Recent);
 
         readonly Handle handle = new();
 
@@ -205,16 +202,70 @@ public static class UICore
 
         JsonObject Send(JsonObject request) => Invoke(handle.DangerousGetHandle(), request.ToJsonString());
 
-        public View Open(string platform, string? step, bool requiresAccount = true) =>
-            Decode(Send(new JsonObject { ["op"] = "open", ["platform"] = platform, ["step"] = step,
-                ["requiresAccount"] = requiresAccount }));
+        public View Open(IEnumerable<string> items) => Decode(Send(new JsonObject
+        {
+            ["op"] = "promptsOpen", ["items"] = new JsonArray(items.Select(item => (JsonNode?)item).ToArray())
+        }));
 
-        public View Facts(bool capture, bool control, bool checkingAccount, bool microphoneDenied) =>
+        public View Record(string text) => Decode(Send(new JsonObject { ["op"] = "promptsRecord", ["text"] = text }));
+
+        public (View View, bool ClearsText) Clear(string text)
+        {
+            var reply = Send(new JsonObject { ["op"] = "promptsClear", ["text"] = text });
+            return (Decode(reply), reply["ok"]!["clearsText"]!.GetValue<bool>());
+        }
+
+        public string? Recall(bool up, string text, bool firstLine, bool sending) => Send(new JsonObject
+        {
+            ["op"] = "promptsRecall", ["up"] = up, ["text"] = text, ["firstLine"] = firstLine, ["sending"] = sending
+        })["ok"]?.GetValue<string>();
+
+        static View Decode(JsonObject reply)
+        {
+            var view = reply["ok"] ?? throw new InvalidDataException("UI core: prompts");
+            string[] Texts(string name) => view[name]!.AsArray().Select(item => item!.GetValue<string>()).ToArray();
+            return new View(Texts("items"), Texts("recent"));
+        }
+    }
+
+    // Setup
+
+    /// The setup of one app run (one core handle).
+    public sealed class Setup : IDisposable
+    {
+        public sealed record Action(string Id, string Title, bool Enabled, bool Prominent, double? Width);
+
+        /// `Keys` is the open shortcut the shortcut step shows.
+        public sealed record View(string Step, string Heading, string? Detail, string? Note, bool Back,
+            IReadOnlyList<Action> Actions, bool VoiceCoach, string? Keys, double? Sky, bool Returning, string Saved, bool Composer,
+            Practice? Practice);
+
+        readonly Handle handle = new();
+
+        public void Dispose() => handle.Dispose();
+
+        JsonObject Send(JsonObject request) => Invoke(handle.DangerousGetHandle(), request.ToJsonString());
+
+        public View Open(string platform, string? step, bool requiresAccount = true, JsonNode? practice = null) =>
+            Decode(Send(new JsonObject { ["op"] = "open", ["platform"] = platform, ["step"] = step,
+                ["requiresAccount"] = requiresAccount, ["practice"] = practice?.DeepClone() }));
+
+        public View Facts(bool capture, bool control, bool checkingAccount, bool microphoneDenied, string? shortcut,
+            bool running = false, bool composerHidden = false, string? accountNotice = null) =>
             Decode(Send(new JsonObject
             {
                 ["op"] = "facts", ["capture"] = capture, ["control"] = control,
-                ["checkingAccount"] = checkingAccount, ["microphoneDenied"] = microphoneDenied
+                ["checkingAccount"] = checkingAccount, ["microphoneDenied"] = microphoneDenied,
+                ["shortcut"] = shortcut, ["running"] = running, ["composerHidden"] = composerHidden,
+                ["accountNotice"] = accountNotice
             }));
+
+        public View Practise(PracticeAction action)
+        {
+            var request = action.Request;
+            request["op"] = "practice";
+            return Decode(Send(request));
+        }
 
         /// Applies a setup event; returns the new view when the step changed.
         public View? Event(string name)
@@ -231,8 +282,11 @@ public static class UICore
             return new View(view["step"]!.GetValue<string>(), view["heading"]!.GetValue<string>(),
                 view["detail"]?.GetValue<string>(), view["note"]?.GetValue<string>(), view["back"]!.GetValue<bool>(),
                 view["actions"]!.AsArray().Select(action => new Action(action!["id"]!.GetValue<string>(),
-                    action["title"]!.GetValue<string>(), action["enabled"]!.GetValue<bool>())).ToArray(),
-                view["voiceCoach"]!.GetValue<bool>(), view["keys"]?.GetValue<string>());
+                    action["title"]!.GetValue<string>(), action["enabled"]!.GetValue<bool>(),
+                    action["prominent"]!.GetValue<bool>(), action["width"]?.GetValue<double>())).ToArray(),
+                view["voiceCoach"]!.GetValue<bool>(), view["keys"]?.GetValue<string>(), view["sky"]?.GetValue<double>(),
+                view["returning"]!.GetValue<bool>(), view["saved"]!.GetValue<string>(), view["composer"]!.GetValue<bool>(),
+                Practice.Decode(view["practice"]));
         }
     }
 }

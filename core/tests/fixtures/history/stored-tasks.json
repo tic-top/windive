@@ -1,0 +1,359 @@
+{
+ "name": "stored-tasks",
+ "source": "core/src/history/mod.rs show_stored, apply_task",
+ "steps": [
+  {
+   "op": "new",
+   "as": "h",
+   "account": "a",
+   "target": "t"
+  },
+  {
+   "op": "show_stored",
+   "on": "h",
+   "tasks": [
+    {
+     "id": 9,
+     "title": "Task 9",
+     "state": "active"
+    },
+    {
+     "id": 2,
+     "title": "Task 2",
+     "state": "done"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "s"
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 10,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 11,
+   "result": false
+  },
+  {
+   "op": "show_stored",
+   "on": "h",
+   "tasks": [
+    {
+     "id": 9,
+     "title": "Task 9",
+     "state": "active"
+    },
+    {
+     "id": 2,
+     "title": "Task 2",
+     "state": "done"
+    },
+    {
+     "id": 10,
+     "title": "Task 10",
+     "state": "active"
+    },
+    {
+     "id": 11,
+     "title": "Task 11",
+     "state": "active"
+    }
+   ]
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 10,
+   "result": false
+  },
+  {
+   "op": "show_stored",
+   "on": "h",
+   "tasks": [
+    {
+     "id": 9,
+     "title": "Task 9",
+     "state": "active"
+    },
+    {
+     "id": 2,
+     "title": "Task 2",
+     "state": "done"
+    },
+    {
+     "id": 10,
+     "title": "Task 10",
+     "state": "active"
+    },
+    {
+     "id": 11,
+     "title": "Task 11",
+     "state": "active"
+    }
+   ]
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": [
+    [
+     2,
+     "Task 2",
+     "done"
+    ],
+    [
+     9,
+     "Task 9",
+     "active"
+    ],
+    [
+     10,
+     "Task 10",
+     "done"
+    ],
+    [
+     11,
+     "Task 11",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 11,
+   "result": true
+  },
+  {
+   "op": "close",
+   "on": "h"
+  },
+  {
+   "op": "new",
+   "as": "h",
+   "account": "a",
+   "target": "t"
+  },
+  {
+   "op": "show_stored",
+   "on": "h",
+   "tasks": [
+    {
+     "id": 9,
+     "title": "Task 9",
+     "state": "active"
+    },
+    {
+     "id": 2,
+     "title": "Task 2",
+     "state": "done"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "s"
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 12,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 12,
+   "result": true
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 13,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 14,
+   "result": false
+  },
+  {
+   "op": "show_stored",
+   "on": "h",
+   "tasks": [
+    {
+     "id": 9,
+     "title": "Task 9",
+     "state": "active"
+    },
+    {
+     "id": 13,
+     "title": "Task 13",
+     "state": "done"
+    },
+    {
+     "id": 14,
+     "title": "Renamed",
+     "state": "active"
+    }
+   ]
+  },
+  {
+   "op": "check",
+   "on": "h",
+   "tasks": [
+    [
+     9,
+     "Task 9",
+     "active"
+    ],
+    [
+     13,
+     "Task 13",
+     "done"
+    ],
+    [
+     14,
+     "Renamed",
+     "active"
+    ]
+   ]
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 14,
+   "result": true
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 13,
+   "result": true
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 9,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 14,
+   "result": false
+  },
+  {
+   "op": "show_stored",
+   "on": "h",
+   "tasks": [
+    {
+     "id": 14,
+     "title": "Renamed",
+     "state": "active"
+    }
+   ]
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.dismiss",
+   "task_id": 14,
+   "result": true
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 30,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.activate",
+   "task_id": 31,
+   "result": false
+  },
+  {
+   "op": "new",
+   "as": "h",
+   "account": "a",
+   "target": "t"
+  },
+  {
+   "op": "show_stored",
+   "on": "h",
+   "tasks": [
+    {
+     "id": 30,
+     "title": "Task 30",
+     "state": "active"
+    },
+    {
+     "id": 31,
+     "title": "Task 31",
+     "state": "active"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "h",
+   "event": {
+    "type": "session.created",
+    "session": {
+     "id": "s"
+    }
+   },
+   "replies": []
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 30,
+   "result": false
+  },
+  {
+   "op": "apply_task",
+   "on": "h",
+   "type": "computer.task.finish",
+   "task_id": 31,
+   "result": true
+  }
+ ]
+}

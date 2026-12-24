@@ -68,12 +68,17 @@ sealed class RealtimeSessionInfo : IDisposable
     /// The `POST /realtime/sd` body (core `offer` op). `pattern`, the
     /// synthetic run, asks for the minimal offer, which cannot resume.
     public static JsonObject Offer(string sdp, bool pattern, JsonObject resume, string reasoning = "medium",
-        bool ink = true, string platform = "windows")
+        bool ink = true, string platform = "windows", JsonObject? screen = null,
+        string? customInstructions = null, string? saveFolder = null, IReadOnlyList<string>? tools = null,
+        bool reserving = false)
     {
         var request = new JsonObject
         {
             ["op"] = "offer", ["platform"] = platform, ["sdp"] = sdp, ["reasoning"] = reasoning,
-            ["ink"] = ink, ["minimal"] = pattern, ["resume"] = resume.DeepClone()
+            ["ink"] = ink, ["minimal"] = pattern, ["resume"] = resume.DeepClone(),
+            ["screen"] = screen, ["customInstructions"] = customInstructions, ["saveFolder"] = saveFolder,
+            ["tools"] = tools == null ? null : new JsonArray(tools.Select(tool => (JsonNode?)tool).ToArray()),
+            ["reserving"] = reserving
         };
         var response = Invoke(IntPtr.Zero, request.ToJsonString());
         if (response["ok"] is JsonObject body) return body.DeepClone().AsObject();
@@ -89,13 +94,19 @@ sealed class RealtimeSessionInfo : IDisposable
         return response["ok"]?.GetValue<string>();
     }
 
+    public static string? UserID(string token)
+    {
+        var response = Invoke(IntPtr.Zero, new JsonObject { ["op"] = "user", ["token"] = token }.ToJsonString());
+        return response["ok"]?.GetValue<string>();
+    }
+
     public static string? Login(string? method, string? token)
     {
         var request = new JsonObject { ["op"] = "login", ["authMethod"] = method, ["authToken"] = token };
         var reply = Invoke(IntPtr.Zero, request.ToJsonString());
         if (reply["error"] is JsonValue error)
-            throw new InvalidOperationException(UICore.Text("notice." + error.GetValue<string>()));
-        if (!reply.ContainsKey("ok")) throw new InvalidDataException(UICore.Text("notice.noLoginSession"));
+            throw new LoginFailure(LoginFailure.Authorization, UICore.Text("notice." + error.GetValue<string>()));
+        if (!reply.ContainsKey("ok")) throw new LoginFailure(LoginFailure.Credentials, UICore.Text("notice.noLoginSession"));
         return reply["ok"]?.GetValue<string>();
     }
 
@@ -127,4 +138,11 @@ sealed class RealtimeSessionInfo : IDisposable
     internal static void FreeHandle(IntPtr handle) => skydive_session_free(handle);
 
     public void Dispose() => handle.Dispose();
+}
+
+sealed class LoginFailure(string category, string message, Exception? inner = null) : InvalidOperationException(message, inner)
+{
+    internal const string Credentials = "credentials";
+    internal const string Authorization = "authorization";
+    internal string Category => category;
 }

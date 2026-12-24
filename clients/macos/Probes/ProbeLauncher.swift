@@ -64,6 +64,30 @@ enum ProbeLauncher {
             }
             return true
         }
+        if let flag = CommandLine.arguments.firstIndex(of: "--reservation-probe"), CommandLine.arguments.indices.contains(flag + 1) {
+            Task { @MainActor in
+                do {
+                    try await ReservationConnectionProbe.run(CommandLine.arguments[flag + 1])
+                    exit(EXIT_SUCCESS)
+                } catch {
+                    print("Reservation probe failed: \(error)")
+                    exit(EXIT_FAILURE)
+                }
+            }
+            return true
+        }
+        if CommandLine.arguments.contains("--reconnect-probe") {
+            Task { @MainActor in
+                do {
+                    try await ReconnectProbe.run()
+                    exit(EXIT_SUCCESS)
+                } catch {
+                    print("Reconnect probe failed: \(error)")
+                    exit(EXIT_FAILURE)
+                }
+            }
+            return true
+        }
         if CommandLine.arguments.contains("--history-probe") {
             do {
                 try RealtimeHistory.probe()
@@ -104,6 +128,18 @@ enum ProbeLauncher {
                 exit(EXIT_FAILURE)
             }
         }
+        if CommandLine.arguments.contains("--settings-probe") {
+            Task {
+                do {
+                    try await SettingsProbe.run()
+                    exit(EXIT_SUCCESS)
+                } catch {
+                    print("Settings probe failed: \(error.localizedDescription)")
+                    exit(EXIT_FAILURE)
+                }
+            }
+            return true
+        }
         if let flag = CommandLine.arguments.firstIndex(of: "--ui-snapshots") {
             let arguments = CommandLine.arguments
             guard flag + 1 < arguments.count else {
@@ -118,6 +154,18 @@ enum ProbeLauncher {
                 exit(EXIT_FAILURE)
             }
         }
+        if CommandLine.arguments.contains("--keyboard-probe") {
+            Task { @MainActor in
+                do {
+                    try await VirtualKeyboardProbe.run()
+                    exit(EXIT_SUCCESS)
+                } catch {
+                    print("Keyboard probe failed: \(error.localizedDescription)")
+                    exit(EXIT_FAILURE)
+                }
+            }
+            return true
+        }
         if CommandLine.arguments.contains("--permissions-probe") {
             Task {
                 do {
@@ -130,11 +178,11 @@ enum ProbeLauncher {
             }
             return true
         }
-        if CommandLine.arguments.contains("--mac-probe") {
+        if let flag = CommandLine.arguments.firstIndex(of: "--mac-probe") {
+            let part = CommandLine.arguments.dropFirst(flag + 1).first
             Task {
                 do {
-                    try await SetupPermissionProbe.run()
-                    try await RealtimeProbe.checkMac()
+                    try await MacProbe.run(part)
                     exit(EXIT_SUCCESS)
                 } catch {
                     print("Mac probe failed: \(error)")
@@ -167,6 +215,15 @@ enum ProbeLauncher {
             }
             return true
         }
+        if CommandLine.arguments.contains("--ink-benchmark") {
+            do {
+                try RealtimeAnnotations.benchmark()
+                exit(EXIT_SUCCESS)
+            } catch {
+                print("Ink benchmark failed: \(error.localizedDescription)")
+                exit(EXIT_FAILURE)
+            }
+        }
         if CommandLine.arguments.contains("--encoder-probe") {
             do {
                 try RealtimeProbe.checkEncoder()
@@ -196,7 +253,9 @@ enum ProbeLauncher {
                 defer { marker.close() }
                 let pointer = RealtimePointer()
                 defer { pointer.reset() }
-                let options = RealtimeCaptureOptions(compositeCursor: CommandLine.arguments.contains("--composite-cursor"))
+                let video = VideoOptions(matchesDisplay: UserDefaults.standard.bool(forKey: "skydive.displayFrameRate"))
+                let options = RealtimeCaptureOptions(compositeCursor: CommandLine.arguments.contains("--composite-cursor"),
+                                                     video: video)
                 let capture = RealtimeScreenCapture(peer: SkydiveRealtimePeer(), options: options)
                 do {
                     try await capture.start(cursorID: options.needsCursorWindow ? try pointer.prepareWindow() : nil)
@@ -205,12 +264,8 @@ enum ProbeLauncher {
                     let application = try SessionProbe.voiceControl()
                     capture.updateSubmission(application.updateControl(.focus))
                     try await Task.sleep(for: .milliseconds(250))
-                    _ = try application.dispatch("stop")
-                    capture.updateSubmission(application.updateControl(.blur))
-                    try await Task.sleep(for: .milliseconds(250))
                     guard capture.admittedFrames == before else { throw OpenSkydiveError.message("暂停期间仍有帧通过。") }
-                    _ = try application.dispatch("resume")
-                    capture.updateSubmission(application.control)
+                    capture.updateSubmission(application.updateControl(.blur))
                     guard capture.inputGeometry == nil else { throw OpenSkydiveError.message("恢复时仍可使用暂停前的画面。") }
                     _ = try await capture.waitForFrame(after: CMClockGetTime(CMClockGetHostTimeClock()))
                     try await Task.sleep(for: .seconds(4))
@@ -242,6 +297,21 @@ enum ProbeLauncher {
             }
             return true
         }
+        if CommandLine.arguments.contains("--realtime-probe") && CommandLine.arguments.contains("--reconnect-pattern") {
+            Task {
+                do {
+                    guard CommandLine.arguments.contains("--test-pattern") else {
+                        throw OpenSkydiveError.message("请使用 --test-pattern，每次只选择一种测试。")
+                    }
+                    try await LiveReconnectProbe.run()
+                    exit(EXIT_SUCCESS)
+                } catch {
+                    FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
+                    exit(EXIT_FAILURE)
+                }
+            }
+            return true
+        }
         if CommandLine.arguments.contains("--realtime-probe") {
             Task {
                 let peer = SkydiveRealtimePeer()
@@ -261,7 +331,7 @@ enum ProbeLauncher {
                     guard ink || ["--canvas-pattern", "--canvas-list-pattern", "--label-pattern", "--inspect-pattern"].contains(modes.first ?? "") else {
                         throw OpenSkydiveError.message("--without-ink 仅用于画布、标签或高清检查测试。")
                     }
-                    try await peer.connect(credentials: credentials, sendVideo: inputProbe, syntheticDevice: speech?.device, ink: ink) {
+                    try await peer.connect(credentials: credentials, sendVideo: inputProbe, syntheticDevice: speech?.device, ink: ink, guidance: [:]) {
                         print($0)
                         fflush(stdout)
                     }

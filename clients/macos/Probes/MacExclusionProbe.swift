@@ -66,7 +66,7 @@ final class MacExclusionProbe: NSObject, SCStreamOutput {
         config.sourceRect = Self.region
         config.width = Int(Self.region.width) * scale
         config.height = Int(Self.region.height) * scale
-        config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        config.pixelFormat = ModelPixels.format
         config.showsCursor = false
         config.capturesAudio = false
         return config

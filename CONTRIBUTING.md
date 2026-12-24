@@ -48,7 +48,7 @@ Only native window, system API, capture, encoding or hardware changes require Wi
 
 ## Design and review
 
-- Follow the documented behavior of the original macOS app, then the Swift client where evidence is missing. Record intentional differences in the relevant `core/*-DIVERGENCES.md` file.
+- Follow the Swift client where behavior is not documented, and keep platform differences in the native clients.
 - Put platform-independent logic in the [Rust core](core/README.md) once. Keep capture, encoding, transport and input in the native clients. Keep the Swift and C# adapters parallel; UI code uses `SessionController`.
 - For per-frame work, use allocation-free C calls. For events, use handles and one JSON request at a time. The caller supplies time; the core performs no I/O. Cover new interfaces in [the ABI check](core/tests/abi/abi_check.c).
 - Add [shared JSON fixtures](core/tests/fixtures/) for new core modules and replay them in Rust, Swift and C#. Handle every action explicitly and use the [shared keymap](core/KEYMAP.md).

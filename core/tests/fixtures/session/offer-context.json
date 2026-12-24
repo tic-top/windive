@@ -1,0 +1,1755 @@
+{
+ "name": "offer-context",
+ "source": "Client behavior specification",
+ "steps": [
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      1512,
+      982
+     ],
+     "native": [
+      3024,
+      1964
+     ]
+    }
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "context": "Screen 1024×664, inspect 1182×768.\nDefault text1 SIZE=13.5"
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      1512,
+      982
+     ],
+     "native": [
+      3024,
+      1964
+     ],
+     "displays": []
+    }
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "context": "Screen 1024×664, inspect 1182×768.\nDefault text1 SIZE=13.5"
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      1512,
+      982
+     ],
+     "native": [
+      3024,
+      1964
+     ],
+     "displays": [
+      {
+       "bounds": [
+        0,
+        0,
+        1512,
+        982
+       ],
+       "points": [
+        1512,
+        982
+       ],
+       "native": [
+        3024,
+        1964
+       ]
+      }
+     ]
+    }
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "context": "Screen 1024×664, inspect 1182×768.\nDefault text1 SIZE=13.5"
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      1512,
+      982
+     ],
+     "native": [
+      3024,
+      1964
+     ],
+     "displays": [
+      {
+       "bounds": [
+        -1920,
+        -98,
+        0,
+        982
+       ],
+       "points": [
+        1920,
+        1080
+       ],
+       "native": [
+        1920,
+        1080
+       ]
+      },
+      {
+       "bounds": [
+        0,
+        0,
+        1512,
+        982
+       ],
+       "points": [
+        1512,
+        982
+       ],
+       "native": [
+        3024,
+        1964
+       ]
+      }
+     ]
+    }
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "context": "Display IDs in thumbnail order (left,top,right,bottom in desktop points):\n1=(-1920,-98,0,982) SIZE=9.8\n2=(0,0,1512,982) SIZE=12.5"
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      1440,
+      900
+     ],
+     "native": [
+      2880,
+      1800
+     ]
+    }
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "context": "Screen 1024×640, inspect 1126×704.\nDefault text1 SIZE=14.2"
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      0,
+      0
+     ],
+     "native": [
+      0,
+      0
+     ]
+    }
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": {}
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": null
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "linux",
+    "minimal": true,
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      1512,
+      982
+     ],
+     "native": [
+      3024,
+      1964
+     ]
+    }
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "linux",
+       "reasoning_effort": "medium",
+       "command_extensions": [],
+       "keyboard": {
+        "keys": [],
+        "symbolic_hotkeys": []
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       }
+      }
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      1512,
+      982
+     ],
+     "native": [
+      3024,
+      1964
+     ]
+    },
+    "customInstructions": "  Use metric units.\n",
+    "saveFolder": "/Volumes/me/Documents/Skydive"
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "context": "Screen 1024×664, inspect 1182×768.\nDefault text1 SIZE=13.5\nDefault save folder: \"/Volumes/me/Documents/Skydive\"\n\nUser's custom instructions:\n  Use metric units.\n"
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      1512,
+      982
+     ],
+     "native": [
+      3024,
+      1964
+     ]
+    },
+    "customInstructions": " \n",
+    "saveFolder": "C:\\Work \"A\""
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "context": "Screen 1024×664, inspect 1182×768.\nDefault text1 SIZE=13.5\nDefault save folder: \"C:\\\\Work \\\"A\\\"\""
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      1512,
+      982
+     ],
+     "native": [
+      3024,
+      1964
+     ]
+    },
+    "customInstructions": "Reply in French.",
+    "saveFolder": ""
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "context": "Screen 1024×664, inspect 1182×768.\nDefault text1 SIZE=13.5\n\nUser's custom instructions:\nReply in French."
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": null,
+    "customInstructions": "Reply in French."
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "context": "\n\nUser's custom instructions:\nReply in French."
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "linux",
+    "minimal": true,
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      1512,
+      982
+     ],
+     "native": [
+      3024,
+      1964
+     ]
+    },
+    "customInstructions": "Reply in French.",
+    "saveFolder": "/Volumes/me"
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "linux",
+       "reasoning_effort": "medium",
+       "command_extensions": [],
+       "keyboard": {
+        "keys": [],
+        "symbolic_hotkeys": []
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       }
+      }
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      1512,
+      982
+     ],
+     "native": [
+      3024,
+      1964
+     ]
+    },
+    "tools": [
+     "pen",
+     "text1"
+    ]
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "context": "Screen 1024×664, inspect 1182×768.\nDefault text1 SIZE=13.5"
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      1512,
+      982
+     ],
+     "native": [
+      3024,
+      1964
+     ]
+    },
+    "tools": [
+     "pen",
+     "eraser"
+    ]
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "context": "Screen 1024×664, inspect 1182×768."
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      1512,
+      982
+     ],
+     "native": [
+      3024,
+      1964
+     ],
+     "displays": [
+      {
+       "bounds": [
+        -1920,
+        -98,
+        0,
+        982
+       ],
+       "points": [
+        1920,
+        1080
+       ],
+       "native": [
+        1920,
+        1080
+       ]
+      },
+      {
+       "bounds": [
+        0,
+        0,
+        1512,
+        982
+       ],
+       "points": [
+        1512,
+        982
+       ],
+       "native": [
+        3024,
+        1964
+       ]
+      }
+     ]
+    },
+    "tools": []
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "context": "Display IDs in thumbnail order (left,top,right,bottom in desktop points):\n1=(-1920,-98,0,982)\n2=(0,0,1512,982)"
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      640,
+      400
+     ],
+     "native": [
+      640,
+      400
+     ]
+    }
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "context": "Screen 640×400, inspect 512×320.\nDefault text1 SIZE=20"
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      1512,
+      982
+     ],
+     "native": [
+      3024,
+      1964
+     ],
+     "scale": "video:720"
+    }
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "context": "Screen 1108×720, inspect 1182×768.\nDefault text1 SIZE=14.7"
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  },
+  {
+   "handle": null,
+   "request": {
+    "op": "offer",
+    "platform": "macos",
+    "sdp": "v=0",
+    "screen": {
+     "points": [
+      1512,
+      982
+     ],
+     "native": [
+      3024,
+      1964
+     ],
+     "displays": [
+      {
+       "bounds": [
+        -1920,
+        -98,
+        0,
+        982
+       ],
+       "points": [
+        1920,
+        1080
+       ],
+       "native": [
+        1920,
+        1080
+       ]
+      },
+      {
+       "bounds": [
+        0,
+        0,
+        1512,
+        982
+       ],
+       "points": [
+        1512,
+        982
+       ],
+       "native": [
+        3024,
+        1964
+       ]
+      }
+     ],
+     "scale": "video:720"
+    }
+   },
+   "response": {
+    "ok": {
+     "session": {
+      "type": "skydive",
+      "computer": {
+       "platform": "macos",
+       "reasoning_effort": "medium",
+       "command_extensions": [
+        "confirm",
+        "hangup"
+       ],
+       "keyboard": {
+        "keys": [
+         "f1",
+         "f2",
+         "f3",
+         "f4",
+         "f5",
+         "f6",
+         "f7",
+         "f8",
+         "f9",
+         "f10",
+         "f11",
+         "f12",
+         "f13",
+         "f14",
+         "f15",
+         "f16",
+         "f17",
+         "f18",
+         "f19",
+         "f20",
+         "help"
+        ],
+        "symbolic_hotkeys": [
+         "space_left",
+         "space_right"
+        ]
+       },
+       "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+       },
+       "inspect": true,
+       "previews": [
+        "label_text"
+       ],
+       "drawing": {
+        "supported": [
+         "canvas",
+         "canvas.list",
+         "ink",
+         "annotations.clear"
+        ]
+       }
+      },
+      "frame_telemetry": true,
+      "context": "Display IDs in thumbnail order (left,top,right,bottom in desktop points):\n1=(-1920,-98,0,982) SIZE=12.5\n2=(0,0,1512,982) SIZE=13.6"
+     },
+     "transport": {
+      "type": "webrtc",
+      "dcid": 0,
+      "sdp": "v=0"
+     }
+    }
+   }
+  }
+ ]
+}

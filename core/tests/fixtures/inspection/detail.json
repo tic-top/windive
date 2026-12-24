@@ -128,7 +128,7 @@
   {"on": "a", "request": {"op": "target", "native": [640, 360]}, "expect": {"ok": {"size": [256, 144], "strip": 0, "pointer": null}}},
   {"on": "a", "request": {"op": "prepare", "frame": {"width": 160, "height": 90, "bounds": [-320, 16, 320, 180]}}, "expect": {"ok": true}},
   {"on": "a", "request": {"op": "submitted", "capture": 113, "now": 60}, "expect": {"ok": true, "state": {"waiting": true, "deadline": 63}}},
-  {"on": "a", "request": {"op": "interrupt"}, "expect": {"ok": null, "results": [{"id": "interrupt", "status": "skipped", "code": "user_input"}]}},
+  {"on": "a", "request": {"op": "interrupt"}, "expect": {"ok": null, "results": [{"id": "interrupt", "status": "interrupted", "code": "user_input"}]}},
   {"on": "a", "request": {"op": "interrupt"}, "expect": {"ok": null, "results": []}},
   {"on": "a", "request": {"op": "encoded", "capture": 113}, "expect": {"ok": null}},
   {"on": "a", "request": {"op": "recordVideo", "capture": 112}, "expect": {"ok": null}},

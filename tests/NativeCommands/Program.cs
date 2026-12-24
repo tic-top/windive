@@ -15,6 +15,7 @@ static async Task RunAllAsync() => await Task.WhenAll(Task.Run(TestSharedFixture
 static async Task RunTestsAsync()
 {
     await TestHeldInputAsync();
+    await TestYieldAsync();
     Check(NativeCommands.CaptureAgeMs(0, 1700000000000) is null);
     Check(NativeCommands.CaptureAgeMs(1700000000000, 1700000000000) is null);
     Check(NativeCommands.CaptureAgeMs(3908988799983, 1700000000000) == 17);
@@ -44,7 +45,7 @@ static async Task RunTestsAsync()
     Mapping("press", """{"key":"cmd+backspace"}""", """{"type":"keypress","chords":[["shift","home"],["delete"]]}""");
     Mapping("hotkey", """{"name":"space_left"}""", """{"type":"keypress","chords":[["win","ctrl","left"]]}""");
     Mapping("press", """{"character":"a"}""", """{"type":"keypress","chords":[["a"]]}""");
-    Mapping("press", """{"character":"é"}""", """{"type":"type","text":"é"}""");
+    Mapping("press", """{"character":"é"}""", """{"type":"type","text":"é","press":true}""");
     Throws<InvalidDataException>(() => Fixture.Translate(Command("press", """{"key":"\ufeffctrl + a ","name":"ignored"}""")));
     Mapping("sleep", """{"ms":6000}""", """{"type":"sleep","ms":5000}""");
     Mapping("sleep", """{"ms":0.5}""", """{"type":"sleep","ms":0.5}""");
@@ -77,7 +78,7 @@ static async Task RunTestsAsync()
         Stamped(8, 8000000000000L), Update(9, Command("click")), Stamped(10, "101")]);
     Check(fresh.Actions.Count == 3 && fresh.FrameWaits == 1);
     // Refused commands are reported when the batch arrives, before the accepted ones run.
-    Check(fresh.Receipts.Take(8).All(receipt => receipt.GetProperty("code").GetString() == "user_input") &&
+    Check(fresh.Receipts.Take(8).All(receipt => receipt.GetProperty("code").GetString() == "stale_context") &&
           fresh.ReceiptIds.Skip(8).SequenceEqual(["0", "1", "2"]));
     await fresh.Accept([Stamped(11, -1, "release"), Stamped(12, 101), Stamped(13, null, "stop")]);
     Check(fresh.Actions.Count == 6 && fresh.DoneCalls == 1);
@@ -114,7 +115,7 @@ static async Task RunTestsAsync()
     cancelled.Runner.Fail();
     Status(cancelled, "0", "succeeded");
     Check(cancelled.Receipts[0].GetProperty("timestamp").GetDouble() == 12.25);
-    Skipped(cancelled, "user_input", 1, 2);
+    Skipped(cancelled, "stale_context", 1, 2);
     Check(cancelled.ReceiptIds.SequenceEqual(new[] { "0", "2", "3" }));
     barrier.SetResult();
     await Task.WhenAll(pending, queued);
@@ -158,9 +159,33 @@ static async Task RunTestsAsync()
     foreach (var second in new[] { sequence[1], Update(10, Command("drag")) })
     {
         var dragging = new Fixture();
-        await Rejects<InvalidDataException>(() => dragging.Accept([sequence[2], second]));
-        Check(dragging.Actions.Count == 1);
-        Skipped(dragging, "unsupported", 1);
+        int releases = 0;
+        dragging.Runner.ReleaseInput = () => releases++;
+        dragging.Runner.NowNtp = () => 300;
+        await dragging.Accept([sequence[2], second, Ready("behind", Move()), Ready("up", Command("release"))]);
+        Check(dragging.Actions.Count == 2 && releases == 1 && !dragging.Runner.Stopped);
+        Check(dragging.Failures.SequenceEqual([UICore.Failure("unsupported", second.GetProperty("command").GetProperty("type").GetString())]));
+        Status(dragging, second.GetProperty("command_id").GetString()!, "failed", "execution_failed");
+        Status(dragging, "behind", "skipped", "stale_context");
+        Status(dragging, "up", "succeeded");
+        dragging.Runner.NowNtp = () => 500;
+        await dragging.Accept([Ready("again", Move(), 400)]);
+        Status(dragging, "again", "succeeded");
+    }
+    foreach (var error in new Exception[] { new InvalidDataException("Shortcut reserved for user control"),
+        new InvalidDataException("Windows has restricted the pointer to another area"), new IOException("SendInput failed or was blocked") })
+    {
+        int attempts = 0, releases = 0;
+        var refused = new Fixture(beforeComplete: () => ++attempts == 2 ? Task.FromException(error) : Task.CompletedTask);
+        refused.Runner.ReleaseInput = () => releases++;
+        refused.Runner.NowNtp = () => 300;
+        await refused.Accept([Ready("hold", Command("hold", """{"key":"shift"}""")), Ready("press", Command("press", """{"key":"tab"}""")),
+            Ready("click", Command("click")), Ready("finish", Command("task.finish"))]);
+        Check(refused.Actions.Count == 3 && releases >= 1 && refused.Runner.HeldModifiers.Length == 0);
+        Check(refused.Failures.SequenceEqual([error.Message]) && refused.DoneCalls == 1);
+        Status(refused, "press", "failed", "execution_failed");
+        Status(refused, "click", "skipped", "stale_context");
+        Status(refused, "finish", "succeeded");
     }
     var interrupted = new Fixture();
     await interrupted.Accept([sequence[2]]);
@@ -169,8 +194,10 @@ static async Task RunTestsAsync()
     Check(interrupted.Actions.Count == 1 && interrupted.Receipts.Count == 1);
 
     var invalid = new Fixture();
-    await Rejects<InvalidDataException>(() => invalid.Accept([Update(0, Command("unknown")), sequence[1]]));
-    Skipped(invalid, "unsupported", 0, 2);
+    await invalid.Accept([Update(0, Command("unknown")), sequence[1]]);
+    Check(!invalid.Runner.Stopped && invalid.Receipts.Count == 2);
+    Status(invalid, "0", "failed", "execution_failed");
+    Status(invalid, "1", "skipped", "stale_context");
     var missing = new Fixture();
     await Rejects<InvalidDataException>(() => missing.Accept([Json("""{"command_id":"0","op":"ready"}""")]));
     Check(missing.Receipts.Count == 0); // the core refuses the batch (incompleteCommand) without a receipt
@@ -190,21 +217,26 @@ static async Task RunTestsAsync()
     var frameClock = new FrameClock();
     var timedOut = new Fixture(() => stalledFrame.Task);
     timedOut.Runner.FrameClock = frameClock;
+    timedOut.Runner.NowNtp = () => 300;
     Task timeout;
     using (var updates = JsonDocument.Parse(timedOut.Next([sequence[0]]).GetRawText()))
         timeout = timedOut.Runner.AcceptAsync(updates.RootElement);
     var expire = await frameClock.Armed.Task;
     var waitingBehindTimeout = timedOut.Accept([sequence[1]]);
     expire();
-    await Rejects<TimeoutException>(() => timeout);
-    await Rejects<TimeoutException>(() => waitingBehindTimeout);
+    await Task.WhenAll(timeout, waitingBehindTimeout);
     stalledFrame.SetResult();
     Check(timedOut.Actions.Count == 1 && timedOut.FrameWaits == 1 && timedOut.DoneCalls == 0);
     Status(timedOut, "0", "succeeded");
-    Skipped(timedOut, "unsupported", 1);
+    Status(timedOut, "1", "skipped", "stale_context");
+    Check(!timedOut.Runner.Stopped && timedOut.Failures.SequenceEqual([UICore.Text("failure.missingFrame")]));
+    timedOut.Runner.NowNtp = () => 500;
+    await timedOut.Accept([Ready("after", Move(), 400)]);
+    Status(timedOut, "after", "succeeded");
     Console.WriteLine("PASS coordinates, action mapping, capture age, ordering, deduplication, frame barrier, interruption, receipts, limit, timeout");
     await TestBatchesAsync();
     await TestPreviewsAsync();
+    await TestTypingAsync();
     await TestFramesAsync();
     await TestReviewAsync();
     await TestResultsAsync();
@@ -272,8 +304,8 @@ static async Task TestBatchesAsync()
         await moves.Runner.AcceptAsync(split ? Batch(2, Cancel("target")) : Batch(1, [..initial, Cancel("target")]));
         await first;
         Check(moves.ActionTypes.SequenceEqual(new[] { "move" }) && !moves.ReceiptIds.Contains("target"));
-        Status(moves, "click", "skipped", "user_input");
-        Status(moves, "scroll", "skipped", "user_input");
+        Status(moves, "click", "skipped", "stale_context");
+        Status(moves, "scroll", "skipped", "stale_context");
         await moves.Runner.AcceptAsync(Batch(split ? 3UL : 2UL,
             Ready("relative", Command("move", """{"x":{"relative":1},"y":{"relative":1}}""")),
             Ready("drag", Command("drag")), Ready("new", Move(25)), Ready("ok", Command("click"))));
@@ -286,7 +318,7 @@ static async Task TestBatchesAsync()
         await keys.Accept(split ? [Cancel("up")] : [..chord, Cancel("up")]);
         await queued;
         Check(keys.ActionTypes.SequenceEqual(new[] { "keypress" }) && !keys.ReceiptIds.Contains("up"));
-        Status(keys, "key", "skipped", "user_input");
+        Status(keys, "key", "skipped", "stale_context");
         Status(keys, "tail", "succeeded");
     }
     var before = new Fixture();
@@ -312,8 +344,8 @@ static async Task TestBatchesAsync()
     finishHold.SetResult();
     await Task.WhenAll(hold, undo);
     Check(pressingKey.Actions.Count == 1 && pressingKey.Runner.HeldModifiers.Length == 0);
-    Status(pressingKey, "hold", "skipped", "user_input");
-    Status(pressingKey, "chord", "skipped", "user_input");
+    Status(pressingKey, "hold", "interrupted", "user_input");
+    Status(pressingKey, "chord", "skipped", "stale_context");
 
     var started = new TaskCompletionSource();
     var gate = new TaskCompletionSource();
@@ -328,8 +360,8 @@ static async Task TestBatchesAsync()
     // The withdrawn move reports user_input (macOS runCommands); the click behind it has lost its
     // pointer target, so it cannot run.
     Check(running.Actions.Count == 1);
-    Status(running, "move", "skipped", "user_input");
-    Status(running, "click", "skipped", "unsupported");
+    Status(running, "move", "interrupted", "user_input");
+    Status(running, "click", "failed", "execution_failed");
     foreach (bool completed in new[] { false, true })
     {
         var reached = new TaskCompletionSource();
@@ -350,7 +382,7 @@ static async Task TestBatchesAsync()
             Status(interrupted, "action", "succeeded");
             Check(interrupted.Receipts.Single().GetProperty("timestamp").GetDouble() == 7.5);
         }
-        else Status(interrupted, "action", "skipped", "user_input");
+        else Status(interrupted, "action", "interrupted", "user_input");
     }
     var safety = new Fixture();
     await safety.Runner.AcceptAsync(Safety("a"));
@@ -364,14 +396,34 @@ static async Task TestBatchesAsync()
     await safety.Accept([Ready("blocked", Move())]);
     await Rejects<InvalidDataException>(() => safety.Runner.AcceptAsync(Safety("deny", "blocked")));
     Check(safety.Runner.Stopped && safety.Actions.Count == 1);
+    var waiting = new TaskCompletionSource();
+    var waited = new TaskCompletionSource();
+    int waits = 0;
+    var withdrawn = new Fixture(beforeComplete: () =>
+    {
+        if (++waits > 1) return Task.CompletedTask;
+        waiting.SetResult();
+        return waited.Task;
+    });
+    var waitRun = withdrawn.Accept([Ready("wait", Command("sleep", """{"ms":2000}""")), Ready("move", Move()),
+        Ready("press", Command("press", """{"key":"a"}"""))]);
+    await waiting.Task;
+    var withdrawMove = withdrawn.Accept([Cancel("move")]);
+    Check(withdrawn.Runner.ActionToken.IsCancellationRequested);
+    waited.SetResult();
+    await Task.WhenAll(waitRun, withdrawMove);
+    Status(withdrawn, "wait", "interrupted", "user_input");
+    Status(withdrawn, "press", "succeeded");
+    Check(!withdrawn.Runner.Stopped && withdrawn.Receipts.Count == 2 && withdrawn.Failures.Count == 0);
     int refusals = 1;
     var pointerChanged = new Fixture(beforeComplete: () => refusals-- > 0
         ? throw new OperationCanceledException("Pointer control changed") : Task.CompletedTask);
     pointerChanged.Runner.NowNtp = () => 300;
     await pointerChanged.Accept([Ready("move", Move()), Ready("click", Command("click"))]);
     Check(!pointerChanged.Runner.Stopped);
-    Status(pointerChanged, "move", "skipped", "unsupported");
-    Status(pointerChanged, "click", "skipped", "unsupported");
+    Check(pointerChanged.Failures.SequenceEqual([(string?)null]));
+    Status(pointerChanged, "move", "failed", "execution_failed");
+    Status(pointerChanged, "click", "skipped", "stale_context");
     pointerChanged.Runner.NowNtp = () => 500;
     await pointerChanged.Accept([Ready("after", Move(), 400)]);
     Status(pointerChanged, "after", "succeeded");
@@ -382,32 +434,146 @@ static async Task TestPreviewsAsync()
 {
     var fixture = new Fixture();
     IReadOnlyList<CommandCore.Preview> state = [];
+    var drafts = new List<string?>();
     fixture.Runner.PreviewChanged = snapshot => state = snapshot;
-    var text = Json("""{"op":"begin","command_id":"t","command_type":"computer.text","field":"text","append":"hi"}""");
+    fixture.Runner.DraftChanged = draft => drafts.Add(draft?.ToJsonString());
+    var text = Json("""{"op":"begin","command_id":"t","command_type":"computer.label","preview":{"at":[1,1]},"field":"text","append":"hi"}""");
     var delta = Json("""{"op":"delta","command_id":"t","field":"text","append":"世界"}""");
-    var ink = Json("""{"op":"begin","command_id":"i","command_type":"computer.ink","preview":{"tool":"pen3","size":5,"color":"RED","points":["1,2"]}}""");
+    var ink = Json("""{"op":"begin","command_id":"i","command_type":"computer.ink","input_video_capture_ntp_ms":100,"preview":{"tool":"pen3","size":5,"color":"RED","points":["1,2"]}}""");
     var label = Json("""{"op":"begin","command_id":"l","command_type":"computer.label","preview":{"at":[5,6],"style":{"text_style":"Title1"}}}""");
     await fixture.Accept([text, ink, label]);
     var initial = state;
     await fixture.Accept([delta, Json("""{"op":"delta","command_id":"i","field":"points","append":["2.5,3"]}""")]);
     Check(state.Count == 3 && state[0].Text == "hi世界" && initial[0].Text == "hi");
-    Check(state[1].Points[1] == new PointF(2.5f, 3) && initial[1].Points.Count == 1 && state[1].Color == "red");
+    Check(state[1].Tool == "pen3" && drafts[^1]!.Contains("\"color\":\"RED\""));
+    Check(drafts.Count == 2 && drafts[1]!.Contains("\"points\":[\"1,2\",\"2.5,3\"]"));
     Check(state[2].At == new Point(5, 6) && state[2].Size == 20);
     Check(fixture.Actions.Count == 0 && fixture.Receipts.Count == 0);
-    await fixture.Accept([Cancel("l"), Json("""{"op":"delta","command_id":"i","field":"points","append":["-2,3"]}""")]);
-    Check(state.Count == 1);
+    await fixture.Accept([Cancel("l"), Json("""{"op":"delta","command_id":"i","field":"points","append":["x,3"]}""")]);
+    Check(state.Count == 1 && drafts[^1] == null);
     await fixture.Accept([Ready("t", Command("text", """{"text":"final"}""")), delta]);
     Check(state.Count == 0 && fixture.Actions.Single().GetProperty("text").GetString() == "final");
     await fixture.Accept([ink]);
     fixture.Runner.Takeover();
     await fixture.Accept([ink, Ready("i", Command("click"), 500)]);
     Check(state.Count == 0 && fixture.Receipts.Count == 1);
+    var continued = new Fixture();
+    drafts.Clear();
+    continued.Runner.DraftChanged = draft => drafts.Add(draft?.ToJsonString());
+    await continued.Accept([ink]);
+    await continued.Accept([Ready("i", Command("ink", """{"tool":"pen3","points":["1,2"]}"""))]);
+    Check(drafts.Count == 3 && drafts[0]!.Contains("\"points\"") && drafts[1] == """{"fields":null,"id":"i"}""" && drafts[2] == null);
+    var guarded = new Fixture();
+    drafts.Clear();
+    guarded.Runner.DraftChanged = draft => drafts.Add(draft?.ToJsonString());
+    await guarded.Accept([ink]);
+    await guarded.Runner.AcceptAsync(Safety("draft"));
+    await guarded.Accept([Json("""{"op":"delta","command_id":"i","field":"points","append":["2.5,3"]}""")]);
+    await guarded.Runner.AcceptAsync(Safety("draft", "allowed"));
+    Check(drafts.Count == 2 && drafts[1]!.Contains("\"points\":[\"1,2\",\"2.5,3\"]"));
+    await guarded.Accept([Ready("i", Command("ink", """{"tool":"pen3","points":["1,2","2.5,3"]}"""))]);
+    Check(drafts.Count == 4 && drafts[2] == """{"fields":null,"id":"i"}""" && drafts[3] == null);
     var limited = new Fixture();
     limited.Runner.PreviewChanged = snapshot => state = snapshot;
     await limited.Accept([text, JsonSerializer.SerializeToElement(new { op = "delta", command_id = "t", field = "text",
         append = new string('é', 32768) })]);
     Check(state.Count == 0);
-    Console.WriteLine("PASS text and ink snapshots, label styles, UTF-8 bounds, preview withdrawal");
+    Console.WriteLine("PASS text and ink snapshots, label styles, UTF-8 bounds, preview withdrawal, a draft through a safety check");
+}
+
+static async Task TestTypingAsync()
+{
+    static JsonElement Begin(string id) => JsonSerializer.SerializeToElement(
+        new { op = "begin", command_id = id, command_type = "computer.text", input_video_capture_ntp_ms = 100 });
+    static JsonElement Delta(string id, string text) => JsonSerializer.SerializeToElement(
+        new { op = "delta", command_id = id, field = "text", append = text });
+    static JsonElement Text(string text) => JsonSerializer.SerializeToElement(new { type = "computer.text", text });
+    static string Typed(Fixture fixture) => string.Concat(fixture.Actions
+        .Where(action => action.GetProperty("type").GetString() == "type").Select(action => action.GetProperty("text").GetString()));
+
+    var fixture = new Fixture();
+    await fixture.Accept([Begin("t"), Delta("t", "Every eve")]);
+    Check(Typed(fixture) == "Every ev" && fixture.Receipts.Count == 0 && fixture.FrameWaits == 0);
+    await fixture.Accept([Delta("t", "ning"), Delta("t", " Mara")]);
+    Check(Typed(fixture) == "Every evening Mar" && fixture.Receipts.Count == 0 && fixture.FrameWaits == 0);
+    await fixture.Accept([Ready("t", Text("Every evening Mara")), Ready("enter", Command("press", """{"key":"enter"}""")), Begin("u")]);
+    Check(Typed(fixture) == "Every evening Mara" && fixture.ReceiptIds.SequenceEqual(["t", "enter"]) && fixture.FrameWaits == 0);
+    await fixture.Accept([Delta("u", "Fog"), Ready("u", Text("Fog"))]);
+    Check(Typed(fixture) == "Every evening MaraFog" && fixture.ReceiptIds.SequenceEqual(["t", "enter", "u"]) && fixture.FrameWaits == 1);
+
+    var taken = new Fixture();
+    await taken.Accept([Begin("t"), Delta("t", "Every eve")]);
+    taken.Runner.Takeover();
+    await taken.Accept([Delta("t", "ning")]);
+    await taken.Accept([Ready("t", Text("Every evening"))]);
+    Check(Typed(taken) == "Every ev");
+    Status(taken, "t", "interrupted", "user_input");
+
+    int pieces = 0;
+    var typed = new List<string>();
+    var receipts = new List<JsonElement>();
+    using (var application = Fixture.Start())
+    {
+        var runner = new NativeCommands(application,
+            message => receipts.Add(JsonSerializer.SerializeToElement(message).GetProperty("results")[0]),
+            (command, stamp, token) =>
+            {
+                if (++pieces == 2) return Task.FromResult(new NativeCommands.Result("skipped", "stale_context"));
+                typed.Add(command.GetProperty("text").GetString()!);
+                return Task.FromResult(new NativeCommands.Result());
+            }, () => Task.CompletedTask, () => { });
+        foreach (var (updates, index) in new[]
+        {
+            new[] { Begin("t"), Delta("t", "Hello world") }, [Delta("t", " and more")], [Delta("t", " text")],
+            [Ready("t", Text("Hello world and more text"))]
+        }.Select((updates, index) => (updates, index)))
+            await runner.AcceptAsync(Batch((ulong)index + 1, updates));
+    }
+    Check(typed.SequenceEqual(["Hello worl"]) && receipts.Count == 1);
+    Check(receipts[0].GetProperty("status").GetString() == "skipped" && receipts[0].GetProperty("code").GetString() == "stale_context");
+
+    foreach (bool early in new[] { true, false })
+    {
+        var running = new TaskCompletionSource();
+        var results = new List<JsonElement>();
+        using var application = Fixture.Start();
+        var runner = new NativeCommands(application,
+            message => results.Add(JsonSerializer.SerializeToElement(message).GetProperty("results")[0]),
+            async (command, stamp, token) =>
+            {
+                await running.Task;
+                throw new IOException("sample");
+            }, () => Task.CompletedTask, () => { });
+        var first = runner.AcceptAsync(Batch(1, [Begin("t"), Delta("t", "Hello world")]));
+        if (!early) { running.SetResult(); await first; }
+        var second = runner.AcceptAsync(Batch(2, [Ready("t", Text("Hello world!"))]));
+        if (early) running.SetResult();
+        await Task.WhenAll(first, second);
+        Check(results.Count == 1 && results[0].GetProperty("command_id").GetString() == "t" &&
+              results[0].GetProperty("status").GetString() == "failed" && results[0].GetProperty("code").GetString() == "execution_failed");
+    }
+
+    var windows = new List<KeyboardProtection.TextWindow?>();
+    using (var application = Fixture.Start())
+    {
+        NativeCommands? runner = null;
+        runner = new NativeCommands(application, _ => { }, (command, stamp, token) =>
+        {
+            windows.Add(runner!.ActiveText);
+            return Task.FromResult(new NativeCommands.Result());
+        }, () => Task.CompletedTask, () => { });
+        await runner.AcceptAsync(Batch(1, [Begin("t"), Delta("t", "first sec")]));
+        await runner.AcceptAsync(Batch(2, [Ready("m", Command("move", """{"x":{"absolute":1},"y":{"absolute":1}}""")), Cancel("m")]));
+        await runner.AcceptAsync(Batch(3, [Delta("t", "ond piece"), Ready("t", Text("first second piece"))]));
+        await runner.AcceptAsync(Batch(4, [Ready("u", Text("other")), Ready("click", Command("press", """{"key":"enter"}"""))]));
+    }
+    Check(windows.Count >= 4 && windows[0] != null && windows[^3] == windows[0] && windows[^2] != windows[0] && windows[^1] == null);
+
+    var cancelled = new Fixture();
+    await cancelled.Accept([Begin("t"), Delta("t", "Every eve")]);
+    await cancelled.Accept([Cancel("t"), Ready("next", Text("after"))]);
+    Check(Typed(cancelled) == "Every evafter" && cancelled.ReceiptIds.SequenceEqual(["next"]));
+    Console.WriteLine("PASS text typed while it streams, one receipt, takeover and withdrawal mid-text");
 }
 
 static async Task TestHeldInputAsync()
@@ -430,7 +596,7 @@ static async Task TestHeldInputAsync()
         Check(runner.RecordFrame(now, new Size(640, 480), runner.FrameGeneration));
         await fixture.Accept([Ready("held", Move(), now)]);
         Check(fixture.Actions.Count == 0, $"{activity} held across fresh frame executed {fixture.Actions.Count} commands");
-        Status(fixture, "held", "skipped", "user_input");
+        Status(fixture, "held", "skipped", "stale_context");
         var release = application.UpdateControl(new(1, 0, up, 1, ++now));
         if (release.Takeover != 0) runner.Takeover();
         await fixture.Accept([Ready("before-release", Move(), 110)]);
@@ -440,6 +606,71 @@ static async Task TestHeldInputAsync()
         Status(fixture, "released", "succeeded");
         Check(fixture.Actions.Count == 1);
     }
+}
+
+static async Task TestYieldAsync()
+{
+    using var application = Fixture.Start();
+    var running = new TaskCompletionSource();
+    var fixture = new Fixture(application: application, beforeComplete: () => running.Task);
+    var runner = fixture.Runner;
+    long now = 100;
+    runner.NowNtp = () => now;
+    ApplicationCore.Takeover Moved() =>
+        application.UpdateControl(new(0, 0, ApplicationCore.ControlKind.Move, 0, now)).Takeover;
+
+    var typing = fixture.Accept([Ready("typed", Command("text", """{"text":"sample"}"""), 90), Ready("behind", Command("click"), 90)]);
+    for (int turn = 0; turn < 1000 && fixture.Actions.Count == 0; turn++) await Task.Yield();
+    Check(Moved() == ApplicationCore.Takeover.Pointer && runner.Permitted);
+    Check(runner.Yield(ApplicationCore.Takeover.Pointer) == false && !runner.ActionToken.IsCancellationRequested);
+    Status(fixture, "behind", "skipped", "stale_context");
+    running.SetResult();
+    await typing;
+    Status(fixture, "typed", "succeeded");
+    await fixture.Accept([Ready("older", Command("press", """{"key":"tab"}"""), 90)]);
+    Status(fixture, "older", "skipped", "stale_context");
+
+    running = new TaskCompletionSource();
+    now = 110;
+    var clicking = fixture.Accept([Ready("moved", Move(), 101), Ready("clicked", Command("click"), 101)]);
+    for (int turn = 0; turn < 1000 && fixture.Actions.Count == 1; turn++) await Task.Yield();
+    Check(Moved() == ApplicationCore.Takeover.Everything && !runner.Permitted);
+    runner.Takeover();
+    running.SetResult();
+    await clicking;
+    Status(fixture, "moved", "interrupted", "user_input");
+    Status(fixture, "clicked", "skipped", "stale_context");
+
+    var receipts = new List<string[]>();
+    foreach (bool yields in new[] { false, true })
+    {
+        using var reviewed = Fixture.Start();
+        var typed = new TaskCompletionSource();
+        var review = new Fixture(application: reviewed, beforeComplete: () => typed.Task);
+        int cancelled = 0;
+        review.Runner.ReviewCancelled = () => cancelled++;
+        review.Runner.NowNtp = () => 100;
+        Check(review.Runner.RecordFrame(90, new Size(640, 480), review.Runner.FrameGeneration));
+        var pending = review.Accept([Ready("typed", Command("text", """{"text":"sample"}"""), 90)]);
+        for (int turn = 0; turn < 1000 && review.Actions.Count == 0; turn++) await Task.Yield();
+        Check(review.Actions.Count == 1);
+        _ = review.Accept([Ready("confirm", Command("confirm", """{"at":[20,10],"ms":1000,"action":"Confirm"}"""), 90),
+            Ready("click", Command("click"), 90)]);
+        Check(review.Receipts.Count == 0);
+        bool? released = null;
+        if (yields) released = review.Runner.Yield(ApplicationCore.Takeover.Pointer);
+        else review.Runner.Takeover();
+        typed.SetResult();
+        await pending;
+        Check(review.Runner.Stopped && cancelled == 1 && review.Actions.Count == 1);
+        Status(review, "typed", "interrupted", "review_cancelled");
+        Status(review, "confirm", "interrupted", "review_cancelled");
+        Status(review, "click", "skipped", "review_cancelled");
+        Check(released == null);
+        receipts.Add([.. review.Receipts.Select(receipt => $"{receipt.GetProperty("command_id")} {receipt.GetProperty("status")} {receipt.GetProperty("code")}")]);
+    }
+    Check(receipts[0].SequenceEqual(receipts[1]));
+    Console.WriteLine("PASS pointer movement leaves typing alone, drops pointer commands, stops a running move and ends a queued confirmation");
 }
 
 static async Task TestFramesAsync()
@@ -464,7 +695,7 @@ static async Task TestFramesAsync()
     Check(!runner.RecordFrame(250, size, generation) && !runner.RecordFrame(200, size, runner.FrameGeneration));
     Check(runner.RecordFrame(250, size, runner.FrameGeneration));
     await fixture.Accept([Ready("old", Move()), Ready("resumed", Move(), 250)]);
-    Status(fixture, "old", "skipped", "user_input");
+    Status(fixture, "old", "skipped", "stale_context");
     Status(fixture, "resumed", "succeeded");
     var queued = fixture.Accept([Ready("beforeSwitch", Move(), 250)]);
     runner.ResetFrames();
@@ -483,11 +714,11 @@ static async Task TestFramesAsync()
     await retired;
     Status(fixture, "retired", "skipped", "stale_context");
     await fixture.Accept([Ready("unowned", Move(), 1325)]);
-    Status(fixture, "unowned", "skipped", "user_input");
+    Status(fixture, "unowned", "skipped", "stale_context");
     valid = true;
     await fixture.Accept([Ready("move", Move(), 1325), Ready("click", Command("click"), 1325)]);
     await fixture.Accept([Ready("stale", Move(), 1325)]);
-    Status(fixture, "stale", "skipped", "user_input");
+    Status(fixture, "stale", "skipped", "stale_context");
     Check(fixture.FrameWaits == 1);
 
     var executing = new TaskCompletionSource();
@@ -505,8 +736,23 @@ static async Task TestFramesAsync()
     gate.SetResult();
     await Task.WhenAll(batch, next);
     Check(running.Actions.Count == 2 && running.Receipts.Count == 4);
-    Status(running, "active", "skipped", "user_input");
+    Status(running, "active", "interrupted", "user_input");
     Status(running, "fresh", "succeeded");
+    foreach (bool expiredMove in new[] { false, true })
+    {
+        var recorded = new List<JsonElement>();
+        int releases = 0;
+        var expiring = new NativeCommands(Fixture.Start(), value => recorded.Add(JsonSerializer.SerializeToElement(value).GetProperty("results")[0]),
+            (command, stamp, token) => Task.FromResult(command.GetProperty("type").GetString() == (expiredMove ? "computer.move" : "computer.click") && stamp == 100
+                ? new NativeCommands.Result("skipped", "stale_context") : new NativeCommands.Result()),
+            () => Task.CompletedTask, () => { }) { ReleaseInput = () => releases++ };
+        expiring.NowNtp = () => 300;
+        await expiring.AcceptAsync(Batch(1, Ready("move", Move()), Ready("expired", Command(expiredMove ? "inspect" : "click"))));
+        await expiring.AcceptAsync(Batch(2, Ready("click", Command("click"), 200)));
+        Check(!expiring.Stopped && releases == (expiredMove ? 2 : 0));
+        Check(recorded[expiredMove ? 0 : 1].GetProperty("code").GetString() == "stale_context");
+        Check(recorded[^1].GetProperty("status").GetString() == (expiredMove ? "failed" : "succeeded"));
+    }
     var precise = Strict();
     await precise.Accept([Json("""{"op":"ready","command_id":"rounded","input_video_capture_ntp_ms":100.0000000000000001,"command":{"type":"computer.click"}}""")]);
     Check(precise.Actions.Count == 1); // parses as 100.0, an integral number (macOS NSNumber rule)
@@ -520,7 +766,7 @@ static async Task TestFramesAsync()
         }, () => Task.CompletedTask, () => { });
     await refused.AcceptAsync(Batch(1, Ready("move", Move()), Ready("unsafe", Command("click"))));
     Check(attempts == 1 && outcomes.Count == 2);
-    EqualJson(outcomes[1].GetProperty("results")[0], """{"command_id":"unsafe","status":"skipped","code":"unsupported"}""");
+    EqualJson(outcomes[1].GetProperty("results")[0], """{"command_id":"unsafe","status":"failed","code":"execution_failed"}""");
     Console.WriteLine("PASS strict frame identity, expiry, action fence, pause/resume, display reset, in-flight takeover");
 }
 
@@ -583,23 +829,22 @@ static async Task TestReviewAsync()
             // runCommands; macOS baseline leaves the boundary unknown).
             Status(fixture, "dismiss", "skipped", "review_cancelled");
             Status(fixture, "review", "succeeded");
-            Status(fixture, "click", "succeeded");
-            Check(!runner.Stopped && closed == 0);
+            Status(fixture, "click", "skipped", "review_cancelled");
+            Check(runner.Stopped && closed == 1 && fixture.Actions.Count == 0);
             continue;
         }
         if (mode == "double")
         {
-            // Two confirmations in a row are reviewed one after the other (macOS has no limit).
             Status(fixture, "review", "succeeded");
-            Status(fixture, "review-2", "succeeded");
-            Status(fixture, "click", "succeeded");
-            Check(!runner.Stopped && closed == 0 && requested == 2);
+            Status(fixture, "review-2", "interrupted", "review_cancelled");
+            Status(fixture, "click", "skipped", "review_cancelled");
+            Check(runner.Stopped && closed == 1 && requested == 1 && fixture.Actions.Count == 0);
             continue;
         }
         Check(runner.Stopped && closed == 1 && fixture.Actions.Count == 0, $"{mode} stopped={runner.Stopped} closed={closed} {string.Join(" ", fixture.Receipts)} {string.Join(" ", fixture.ActionTypes)}");
         if (refusedByCore) Check(mode is "same-batch" or "queued" or "missing-frame" or "pre-cancel" && requested == 0, $"{mode} refused");
         else if (mode is "wrong-target" or "unbound")
-            Status(fixture, "click", "interrupted", "review_cancelled");
+            Status(fixture, "click", "skipped", "review_cancelled");
         else
         {
             Status(fixture, "review", "interrupted", "review_cancelled");
@@ -641,15 +886,76 @@ static async Task TestReviewAsync()
         if (mode == "malformed") Status(fixture, "dismiss", "skipped", "unsupported");
         if (mode == "dismiss") Status(fixture, "dismiss", "succeeded");
     }
+    var approval = Ready("review", Command("confirm", """{"at":[800,500],"ms":1000,"action":"确认"}"""));
     var approved = Strict();
     approved.Runner.ConfirmAsync = (body, token) => Task.FromResult(true);
     approved.Runner.IsAtTarget = target => target == new Point(800, 500);
     approved.Runner.ResolveFrameSize = stamp => new Size(1280, 960);
-    await approved.Accept([Ready("review", Command("confirm", """{"at":[800,500],"ms":1000,"action":"确认"}""")),
-        Ready("move", Command("move", """{"x":{"absolute":800},"y":{"absolute":500}}""")), click]);
-    Check(approved.ActionTypes.SequenceEqual(new[] { "move", "click" }) && !approved.Runner.Stopped);
+    await approved.Accept([approval, Ready("move", Command("move", """{"x":{"absolute":800},"y":{"absolute":500}}""")), click]);
+    Check(approved.Actions.Count == 0 && approved.Runner.Stopped);
     Status(approved, "review", "succeeded");
-    Status(approved, "click", "succeeded");
+    Status(approved, "move", "skipped", "review_cancelled");
+    Status(approved, "click", "skipped", "review_cancelled");
+    foreach (var mode in new[] { "fresh", "same-frame", "during-review", "stop", "release", "pointer-moved", "redirected" })
+    {
+        var later = Strict();
+        long now = 200;
+        int refreshed = 0;
+        bool atTarget = true;
+        later.Runner.NowNtp = () => now;
+        later.Runner.ConfirmAsync = (body, token) => Task.FromResult(true);
+        later.Runner.IsAtTarget = target => atTarget && target == new Point(800, 500);
+        later.Runner.ResolveFrameSize = stamp => new Size(1280, 960);
+        later.Runner.ActionFailed = (notice, needsNewFrame) => refreshed += notice == null && needsNewFrame ? 1 : 0;
+        now = 190;
+        Check(later.Runner.RecordFrame(190, new Size(640, 480), later.Runner.FrameGeneration));
+        now = 200;
+        await later.Accept([approval]);
+        Status(later, "review", "succeeded");
+        Check(!later.Runner.Stopped && refreshed == 1 && later.Actions.Count == 0, mode);
+        now = 300;
+        atTarget = mode != "pointer-moved";
+        Check(later.Runner.RecordFrame(250, new Size(640, 480), later.Runner.FrameGeneration));
+        await later.Accept(mode switch
+        {
+            "fresh" or "pointer-moved" => [Ready("next", Command("click"), 250)],
+            "redirected" => [Ready("next", Move(21), 250)],
+            "same-frame" => [Ready("next", Command("click"), 100)],
+            "during-review" => [Ready("next", Command("click"), 190)],
+            "stop" => [Ready("next", Command("stop"), 100)],
+            _ => [Ready("next", Command("release"), 100)]
+        });
+        if (mode == "fresh")
+        {
+            Check(later.ActionTypes.SequenceEqual(new[] { "click" }) && !later.Runner.Stopped, mode);
+            Status(later, "next", "succeeded");
+        }
+        else if (mode is "stop" or "release")
+        {
+            Check(later.Actions.Count == 0 && later.Runner.Stopped, mode);
+            if (mode == "stop") Status(later, "next", "skipped", "review_cancelled");
+            else Status(later, "next", "interrupted", "review_cancelled");
+        }
+        else
+        {
+            Check(later.Actions.Count == 0 && later.Runner.Stopped, mode);
+            if (mode is "same-frame" or "during-review") Status(later, "next", "skipped", "review_cancelled");
+            if (mode is "pointer-moved" or "redirected") Status(later, "next", "interrupted", "review_cancelled");
+        }
+    }
+    var broken = new Fixture(beforeComplete: () => throw new InvalidDataException("Pointer refused"));
+    int endings = 0;
+    broken.Runner.StrictFrames = true;
+    broken.Runner.NowNtp = () => 200;
+    broken.Runner.ReviewCancelled = () => endings++;
+    broken.Runner.ConfirmAsync = (body, token) => Task.FromResult(true);
+    broken.Runner.IsAtTarget = target => target == new Point(20, 10);
+    Check(broken.Runner.RecordFrame(100, new Size(640, 480), broken.Runner.FrameGeneration));
+    await broken.Accept([confirm, click, Ready("tail", Move())]);
+    Check(broken.Runner.Stopped && endings == 1 && broken.Failures.Count == 0);
+    Status(broken, "review", "succeeded");
+    Status(broken, "click", "skipped", "review_cancelled");
+    Status(broken, "tail", "skipped", "review_cancelled");
     var redirected = Strict();
     redirected.Runner.ConfirmAsync = (body, token) => Task.FromResult(true);
     await redirected.Accept([confirm, Ready("other", Move(21)), click]);
@@ -670,7 +976,6 @@ static async Task TestResultsAsync()
             return Task.FromResult(command.GetProperty("type").GetString() switch
             {
                 "computer.canvas.list" => new NativeCommands.Result(Output: new { canvases = Array.Empty<string>() }),
-                "computer.canvas" => new NativeCommands.Result("failed", "too_many_canvases"),
                 "computer.inspect" => new NativeCommands.Result("skipped", "no_more_detail"),
                 _ => new NativeCommands.Result()
             });
@@ -678,19 +983,34 @@ static async Task TestResultsAsync()
     runner.StrictFrames = true;
     runner.NowNtp = () => 200;
     Check(runner.RecordFrame(100, new Size(640, 480), runner.FrameGeneration));
-    foreach (var type in new[] { "canvas.list", "canvas", "inspect", "task.activate", "label", "ink", "task.finish" })
+    foreach (var type in new[] { "canvas.list", "inspect", "task.activate", "label", "ink", "task.finish" })
         await runner.AcceptAsync(Batch((ulong)messages.Count, Ready(type, Command(type))));
-    Check(waits == 0 && messages.Count == 7 && runner.FrameGeneration == 0);
+    Check(waits == 0 && messages.Count == 6 && runner.FrameGeneration == 0);
     var results = messages.Select(message => message.GetProperty("results")[0]).ToArray();
     EqualJson(results[0].GetProperty("output"), """{"canvases":[]}""");
-    EqualJson(results[1], """{"command_id":"canvas","status":"failed","code":"too_many_canvases"}""");
-    EqualJson(results[2], """{"command_id":"inspect","status":"skipped","code":"no_more_detail"}""");
-    await runner.AcceptAsync(Batch(7, Ready("one", Command("hold", """{"key":"CTRL"}""")),
+    EqualJson(results[1], """{"command_id":"inspect","status":"skipped","code":"no_more_detail"}""");
+    await runner.AcceptAsync(Batch(6, Ready("one", Command("hold", """{"key":"CTRL"}""")),
         Ready("two", Command("hold", """{"key":"alt"}""")), Ready("up", Command("release"))));
-    EqualJson(messages[7].GetProperty("held_modifiers"), """["ctrl"]""");
-    EqualJson(messages[8].GetProperty("held_modifiers"), """["ctrl","option"]""");
-    EqualJson(messages[9].GetProperty("held_modifiers"), "[]");
+    EqualJson(messages[6].GetProperty("held_modifiers"), """["ctrl"]""");
+    EqualJson(messages[7].GetProperty("held_modifiers"), """["ctrl","option"]""");
+    EqualJson(messages[8].GetProperty("held_modifiers"), "[]");
     Check(waits == 0);
+    var crowded = new List<JsonElement>();
+    var notices = new List<(string? Notice, bool NeedsNewFrame)>();
+    int canvasReleases = 0;
+    var canvases = new NativeCommands(Fixture.Start(), message => crowded.Add(JsonSerializer.SerializeToElement(message).GetProperty("results")[0]),
+        (command, stamp, token) => Task.FromResult(command.GetProperty("type").GetString() == "computer.canvas"
+            ? new NativeCommands.Result("failed", "too_many_canvases") : new NativeCommands.Result()),
+        () => Task.CompletedTask, () => { })
+        { ActionFailed = (notice, needsNewFrame) => notices.Add((notice, needsNewFrame)), ReleaseInput = () => canvasReleases++ };
+    canvases.NowNtp = () => 200;
+    await canvases.AcceptAsync(Batch(1, Ready("hold", Command("hold", """{"key":"shift"}""")), Ready("canvas", Command("canvas")),
+        Ready("ink", Command("ink")), Ready("click", Command("click"))));
+    EqualJson(crowded[1], """{"command_id":"canvas","status":"failed","code":"too_many_canvases"}""");
+    Check(crowded.Count == 4 && crowded[2].GetProperty("status").GetString() == "succeeded" &&
+        crowded[3].GetProperty("status").GetString() == "succeeded");
+    Check(!canvases.Stopped && canvasReleases == 0 && canvases.HeldModifiers.SequenceEqual(["shift"]) && canvases.FrameGeneration == 0);
+    Check(notices.SequenceEqual([(UICore.Text("failure.canvasLimit"), false)]));
     bool Accepted(string id, object? submission = null) => application.Dispatch("server", new()
     {
         ["event"] = JsonSerializer.SerializeToNode(new { type = "input.accepted", client_event_id = id,
@@ -898,6 +1218,7 @@ sealed class Fixture
     public NativeCommands Runner { get; }
     public int FrameWaits { get; private set; }
     public int DoneCalls { get; private set; }
+    public List<string?> Failures { get; } = new();
 
     public Fixture(Func<Task>? nextFrame = null, Func<JsonElement, bool>? complete = null, Func<Task>? beforeComplete = null,
         ApplicationCore? application = null)
@@ -924,7 +1245,7 @@ sealed class Fixture
             if (beforeComplete is not null) await beforeComplete();
             return complete?.Invoke(action) ?? (action.GetProperty("type").GetString() == "finish");
         }, () => { CheckUi(); FrameWaits++; return nextFrame?.Invoke() ?? Task.CompletedTask; },
-        () => { CheckUi(); DoneCalls++; });
+        () => { CheckUi(); DoneCalls++; }) { ActionFailed = (notice, _) => Failures.Add(notice) };
     }
 
     ulong batch = 1000;

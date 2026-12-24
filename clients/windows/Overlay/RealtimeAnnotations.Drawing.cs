@@ -7,11 +7,11 @@ sealed partial class RealtimeAnnotations
 {
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
-    static extern IntPtr skydive_annotations_new();
+    internal static extern IntPtr skydive_annotations_new();
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
-    static extern void skydive_annotations_free(IntPtr handle);
+    internal static extern void skydive_annotations_free(IntPtr handle);
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
@@ -77,34 +77,33 @@ sealed partial class RealtimeAnnotations
         : RectangleF.Empty;
 
     /// A neutral mark (core/src/annotations/api.rs) as a GDI+ annotation.
-    static AnnotationMark Build(JsonObject neutral, InkSnapshot? copy)
+    static AnnotationMark Build(JsonObject neutral, InkSnapshot[] copies)
     {
         var rect = CoreRect(neutral["rect"]);
         var motion = neutral["motion"] as JsonObject;
-        double end = motion?["end"]?.GetValue<double>() ?? 0;
         var shape = neutral["shape"]?.GetValue<string>();
         var mark = shape switch
         {
-            "label" => new AnnotationMark(AnnotationKind.Label, [CorePoint(neutral["at"])], end),
-            "rect" => new AnnotationMark(AnnotationKind.Box, [], end) { Bounds = rect },
-            "roundedRect" => new AnnotationMark(AnnotationKind.Platter, [], end)
+            "label" => new AnnotationMark(AnnotationKind.Label, [CorePoint(neutral["at"])]),
+            "rect" => new AnnotationMark(AnnotationKind.Box, []) { Bounds = rect },
+            "roundedRect" => new AnnotationMark(AnnotationKind.Platter, [])
             {
                 Bounds = rect, Corner = new SizeF(CorePoint(neutral["corner"]))
             },
-            "ellipse" => new AnnotationMark(AnnotationKind.Circle, [], end) { Bounds = rect },
-            "arc" => new AnnotationMark(AnnotationKind.Arc, [], end)
+            "ellipse" => new AnnotationMark(AnnotationKind.Circle, []) { Bounds = rect },
+            "arc" => new AnnotationMark(AnnotationKind.Arc, [])
             {
                 Bounds = rect, StartAngle = neutral["startDegrees"]!.GetValue<int>(),
                 Sweep = neutral["sweepDegrees"]!.GetValue<int>() is var sweep && sweep == 0 ? 360 : sweep
             },
             "lines" => new AnnotationMark(AnnotationKind.Path,
-                neutral["points"]!.AsArray().Select(CorePoint).ToArray(), end),
+                neutral["points"]!.AsArray().Select(CorePoint).ToArray()),
             "polygon" => new AnnotationMark(AnnotationKind.Cut,
-                neutral["points"]!.AsArray().Select(CorePoint).ToArray(), end),
-            "image" => new AnnotationMark(AnnotationKind.Paste, [], end)
+                neutral["points"]!.AsArray().Select(CorePoint).ToArray()),
+            "image" => new AnnotationMark(AnnotationKind.Paste, [])
             {
                 Bounds = rect,
-                Snapshot = copy?.Key == neutral["copy"]?.GetValue<long>() ? copy : null
+                Snapshot = copies.FirstOrDefault(copy => copy.Key == neutral["copy"]?.GetValue<long>())
             },
             _ => throw Invalid()
         };
@@ -114,20 +113,75 @@ sealed partial class RealtimeAnnotations
             Stroke = CoreColor(neutral["stroke"]), Fill = CoreColor(neutral["fill"]),
             Width = (float)(neutral["width"]?.GetValue<double>() ?? 0),
             Ink = neutral["ink"]?.GetValue<bool>() == true, Erase = neutral["erases"]?.GetValue<bool>() == true,
-            Start = motion?["start"]?.GetValue<double>() ?? 0, Speed = motion?["speed"]?.GetValue<double>() ?? 0,
+            Drawn = motion?["drawn"]?.GetValue<double>(),
         };
         if (neutral["label"] is JsonObject label)
         {
             var color = CoreColor(label["color"]) ?? Color.Black;
-            bool light = color.R * 299 + color.G * 587 + color.B * 114 > 127500;
-            var background = CoreColor(label["background"]) ?? Color.FromArgb(235, light ? Color.Black : Color.White);
             mark = mark with
             {
-                Text = label["text"]!.GetValue<string>(), Stroke = color,
+                Text = (label["plain"] ?? label["text"])!.GetValue<string>(), Stroke = color,
+                FontName = label["font"]?.GetValue<string>(), Weight = label["weight"]?.GetValue<string>() ?? "regular",
                 Width = (float)label["size"]!.GetValue<double>(),
-                Fill = label["hideBackground"]?.GetValue<bool>() == true ? null : background
+                Fill = CoreColor(label["background"]),
+                WrapWidth = (float)(label["width"]?.GetValue<double>() ?? 0),
+                LineHeight = (float)(label["lineHeight"]?.GetValue<double>() ?? 0),
+                After = neutral["after"]?.GetValue<long>()
             };
         }
         return mark;
+    }
+}
+
+sealed partial class InkCore : IDisposable
+{
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
+    static extern uint skydive_ink_frame(IntPtr handle, ulong surface, double now, [Out] InkProgress[] output, uint capacity,
+        [MarshalAs(UnmanagedType.U1)] out bool playing);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    static extern bool skydive_ink_plan(IntPtr handle, ulong surface, [MarshalAs(UnmanagedType.U1)] bool fresh, out InkPlan plan);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
+    static extern uint skydive_ink_path(IntPtr handle, ulong surface, ulong key, [Out] double[] points, uint capacity);
+
+    readonly InkProgress[] progress = new InkProgress[64];
+    double[] points = [];
+
+    public IntPtr Handle { get; private set; } = RealtimeAnnotations.skydive_annotations_new();
+
+    public ReadOnlySpan<InkProgress> Frame(ulong surface, double now, out bool playing) =>
+        progress.AsSpan(0, (int)skydive_ink_frame(Handle, surface, now, progress, (uint)progress.Length, out playing));
+
+    public InkPlan Plan(ulong surface, bool fresh)
+    {
+        skydive_ink_plan(Handle, surface, fresh, out var plan);
+        return plan;
+    }
+
+    public InkBrush? Brush(ulong surface, AnnotationMark mark) => mark.Ink ? InkBrush.Of(Handle, surface, mark.Key) : null;
+
+    public PointF[] Path(ulong surface, AnnotationMark mark)
+    {
+        uint count = 0;
+        do
+        {
+            if (2 * count == points.Length) points = new double[Math.Max(256, 4 * count)];
+            count = skydive_ink_path(Handle, surface, (ulong)mark.Key, points, (uint)points.Length / 2);
+        } while (2 * count == points.Length);
+        var visible = new PointF[count];
+        for (int index = 0; index < visible.Length; index++)
+            visible[index] = new((float)points[2 * index], (float)points[2 * index + 1]);
+        return visible;
+    }
+
+    public void Dispose()
+    {
+        if (Handle != IntPtr.Zero) RealtimeAnnotations.skydive_annotations_free(Handle);
+        Handle = IntPtr.Zero;
     }
 }

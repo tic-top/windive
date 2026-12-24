@@ -22,7 +22,9 @@ Choose the newest [release](https://github.com/tic-top/windive/releases) that in
 | Platform | Requirements | Install | Show the task bar |
 | --- | --- | --- | --- |
 | Windows x64 | Windows 10 build 19041 or later. Windows N editions need the Media Feature Pack. | Run `Windive-win-Setup.exe` as your normal user. | `Ctrl` + `Alt` + `Space` |
-| macOS | macOS 14 or later, Apple silicon or Intel. | Open `Windive-macos-universal.dmg` and drag `OpenSkydive.app` into Applications. | `Control` + `Space` |
+| macOS | macOS 14 or later, Apple silicon or Intel. | Open `Windive-macos-universal.dmg` and drag `OpenSkydive.app` into Applications. | `Option` + `Space` |
+
+Upgrades keep your existing Mac shortcut. If the default conflicts with another app, check Settings for the active shortcut.
 
 **Windows video:** Current source builds measure the hardware H.264 encoders on each GPU and use the Windows software encoder only when none of them works. A dedicated GPU is not required. Software encoding uses more CPU. Older installers may lack this fallback.
 

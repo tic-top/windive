@@ -189,7 +189,7 @@ impl Inspection {
     /// The user took over: a picture awaiting acknowledgement is skipped.
     pub fn interrupt(&mut self) {
         if self.waiting() {
-            self.finish("skipped", Some("user_input"));
+            self.finish("interrupted", Some("user_input"));
         }
         self.reset();
     }

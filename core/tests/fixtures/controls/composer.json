@@ -26,7 +26,28 @@
     {"do": "press", "to": "send"},
     {"do": "release", "to": "send", "actions": ["submit"]},
     {"do": "move", "to": "outside"},
-    {"do": "return", "text_after": "hi", "actions": ["submit"]}
+    {"do": "return", "text_after": "hi", "actions": ["submit"]},
+    {"do": "newline", "text_after": "hi\n", "windows": {"text_after": "hi\r\n", "lines": 2, "centers": {"send": [170.5, null], "speak": [196.5, null]}}},
+    {"do": "submitAndReopen", "actions": ["submitAndReopen"]},
+    {"do": "escape", "actions": ["escape"]},
+    {"do": "tab", "text_after": "hi\n", "windows": {"text_after": "hi\r\n"}}
+  ]},
+  {"scene": "prompt history", "state": {"prompts": ["first", "second"]}, "steps": [
+    {"do": "type", "text": "draft", "text_after": "draft"},
+    {"do": "down", "text_after": "draft"},
+    {"do": "up", "text_after": "second"},
+    {"do": "up", "text_after": "first"},
+    {"do": "up", "text_after": "first"},
+    {"do": "down", "text_after": "second"},
+    {"do": "down", "text_after": "draft"},
+    {"do": "down", "text_after": "draft"},
+    {"do": "up", "text_after": "second"},
+    {"do": "type", "text": "!", "text_after": "second!"},
+    {"do": "down", "text_after": "second!"},
+    {"do": "newline", "text_after": "second!\n", "windows": {"text_after": "second!\r\n"}},
+    {"do": "up", "text_after": "second!\n", "windows": {"text_after": "second!\r\n"}},
+    {"do": "up", "text_after": "second"},
+    {"do": "down", "text_after": "second!\n", "windows": {"text_after": "second!\r\n"}}
   ]},
   {"scene": "working", "state": {"working": true}, "steps": [
     {"do": "rest", "controls": ["stop"], "dismiss": false, "centers": {"stop": [102, 0]}},
@@ -45,20 +66,22 @@
     {"do": "move", "to": "outside", "highlight": 0}
   ]},
   {"scene": "voice", "state": {"voiceOn": true}, "steps": [
-    {"do": "rest", "controls": ["waveform"], "centers": {"waveform": [74, 0]}},
+    {"do": "rest", "controls": ["waveform", "stop"], "centers": {"waveform": [74, 0], "stop": [102, 0]}},
     {"do": "move", "to": "waveform", "highlight": 0.12},
     {"do": "press", "to": "waveform", "highlight": 0.36},
-    {"do": "release", "to": "waveform", "highlight": 0.12, "actions": ["endVoice"]},
+    {"do": "release", "to": "waveform", "highlight": 0.12, "actions": ["toggleMute"]},
+    {"do": "press", "to": "stop"},
+    {"do": "release", "to": "stop", "actions": ["stop"]},
     {"do": "move", "to": "outside", "highlight": 0}
   ]},
-  {"scene": "paused voice", "state": {"voiceOn": true, "suppressCommands": true}, "steps": [
-    {"do": "rest", "controls": ["waveform", "resumeVoice"], "centers": {"waveform": [74, 0], "resumeVoice": [102, 0]}},
-    {"do": "move", "to": "resumeVoice", "highlight": 0.12},
-    {"do": "press", "to": "resumeVoice", "highlight": 0.36},
-    {"do": "release", "to": "resumeVoice", "highlight": 0.12, "actions": ["resumeVoice"]},
+  {"scene": "muted voice", "state": {"voiceOn": true, "muted": true}, "steps": [
+    {"do": "rest", "controls": ["unmute", "stop"], "centers": {"unmute": [76, 0], "stop": [102, 0]}},
+    {"do": "move", "to": "unmute", "highlight": 0.12},
+    {"do": "press", "to": "unmute", "highlight": 0.36},
+    {"do": "release", "to": "unmute", "highlight": 0.12, "actions": ["toggleMute"]},
     {"do": "move", "to": "outside", "highlight": 0}
   ]},
-  {"scene": "compact working", "state": {"compact": true, "working": true}, "steps": [
+  {"scene": "compact working", "state": {"compact": true, "working": true, "voiceOn": true}, "steps": [
     {"do": "rest", "controls": ["orb", "label", "stop"], "centers": {"stop": [27, 37.5]}},
     {"do": "press", "to": "orb"},
     {"do": "drag", "to": "outside"},
@@ -75,12 +98,5 @@
     {"do": "release", "to": "outside"},
     {"do": "press", "to": "stop"},
     {"do": "release", "to": "stop", "actions": ["stop"]}
-  ]},
-  {"scene": "compact paused voice", "state": {"compact": true, "voiceOn": true, "suppressCommands": true}, "steps": [
-    {"do": "rest", "controls": ["orb", "label", "resumeVoice"], "centers": {"resumeVoice": [23, 37.5]}},
-    {"do": "move", "to": "resumeVoice", "highlight": 0.12},
-    {"do": "press", "to": "resumeVoice", "highlight": 0.36},
-    {"do": "release", "to": "resumeVoice", "highlight": 0.12, "actions": ["resumeVoice"]},
-    {"do": "move", "to": "outside", "highlight": 0}
   ]}
 ]

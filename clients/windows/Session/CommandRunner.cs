@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CommandAction = ApplicationCore.Action;
 
 sealed class CommandRunner : IDisposable
@@ -19,6 +20,8 @@ sealed class CommandRunner : IDisposable
     long lastPointerAction;
     Point? approvedPixel, approvedPosition;
     internal bool Reviewing { get; private set; }
+    internal bool Occupied => Reviewing || held.Active;
+    internal bool PointerBorrowed => cursor?.Borrowed == true;
     internal Point? ExpectedPosition => cursor?.ExpectedPosition;
 
     internal CommandRunner(SessionController session, ISessionHost host)
@@ -49,8 +52,11 @@ sealed class CommandRunner : IDisposable
         });
     }
 
-    RealtimePointer Pointer => cursor ??= new RealtimePointer(session.Bounds, session.DesktopBounds, held, !session.Settings.CompositeCursor)
+    RealtimePointer Pointer => cursor ??= new RealtimePointer(session.Bounds, session.DesktopBounds, held, !session.Settings.CompositeCursor,
+        CursorTreatments.Named(session.Settings.LocalCursor))
     {
+        CursorSpeed = Motion.Preset(session.Settings.MouseSpeed),
+        TextEventMs = () => session.Settings.TextEventMs,
         Permitted = () => session.Live && session.Commands?.Permitted == true,
         UserInput = kind => session.PhysicalActivity(new(0, 0, kind, 0)),
         Wheel = new() { Traced = RealtimeTrace.Shared is { } trace ? record => trace.Note("wheel", record) : null }
@@ -74,6 +80,8 @@ sealed class CommandRunner : IDisposable
         return true;
     }
 
+    internal void FollowPointer() => cursor?.FollowPosition();
+
     internal void ReleaseInput()
     {
         idleReturn?.Stop();
@@ -83,6 +91,16 @@ sealed class CommandRunner : IDisposable
         approvedPixel = approvedPosition = null;
         try { previous?.TakeOver(); }
         finally { held.Dispose(); }
+    }
+
+    internal void YieldInput(bool releaseKeys)
+    {
+        if (releaseKeys || !held.Active && session.Commands is not { Executing: true }) ReleaseInput();
+        else
+        {
+            idleReturn?.Stop();
+            cursor?.Yield(releaseKeys: false);
+        }
     }
 
     internal void ResetDisplay() => displayPointer.Reset();
@@ -97,12 +115,21 @@ sealed class CommandRunner : IDisposable
             session.Commands?.Marks(session.Frame, session.Bounds.Size) ?? []);
     }
 
+    internal void Sketch(JsonObject? draft)
+    {
+        if (session.Pattern) return;
+        bool idle = session.Stopping || session.Commands?.Paused == true;
+        if (!session.HasFrame && draft != null)
+            draft = new() { ["id"] = draft["id"]?.DeepClone(), ["fields"] = null };
+        session.Annotations.Sketch(idle ? null : draft, session.Frame, session.Bounds.Size);
+    }
+
     internal async Task<bool> Review(JsonElement command, CancellationToken token)
     {
         if (session.Pattern || Reviewing || held.Active || !session.Commands!.Permitted || !session.DisplayCurrent() ||
             !session.Inspection!.TryGetFrameSize(session.Commands!.ActionStamp, out var size)) return false;
         ReleaseInput();
-        session.Annotations.Clear();
+        session.Annotations.Pause();
         var pair = command.GetProperty("at");
         var pixel = new Point((int)pair[0].GetDouble(), (int)pair[1].GetDouble());
         var move = JsonSerializer.SerializeToElement(new { type = "computer.move",
@@ -160,7 +187,8 @@ sealed class CommandRunner : IDisposable
             if (session.Inspection == null || !session.Inspection.TryGetFrameSize(stamp, out size)) return new("skipped", "stale_context");
             if (execution.Action == CommandAction.Inspect)
             {
-                if (held.Active || command.EnumerateObject().Count() != 1) return new("skipped", "unsupported");
+                if (held.Active || command.EnumerateObject().Count() != 1)
+                    throw new InvalidDataException(UICore.Failure("unsupported", kind));
                 var detail = await session.Inspection.InspectAsync(stamp, token);
                 return new(detail.Status, detail.Code);
             }
@@ -169,7 +197,7 @@ sealed class CommandRunner : IDisposable
             if (session.Inspection.Layout is { } video &&
                 await RouteDisplay(size == session.Frame ? command : session.Inspection.Remap(command, stamp), video, token) is { } routed)
                 return routed with { Routed = true };
-            if (session.Annotations.TryPerform(command, size, session.Bounds.Size, out var output, out var code))
+            if (session.Annotations.TryPerform(command, size, session.Bounds.Size, out var output, out var code, session.Commands.ActiveId))
                 return new(code == null ? "succeeded" : "failed", code, output);
         }
         if (kind is "computer.sleep" or "computer.wait")
@@ -177,6 +205,13 @@ sealed class CommandRunner : IDisposable
             double delay = NativeCommands.DelayMs(command, Stopwatch.GetElapsedTime(session.Origin).TotalSeconds);
             await Task.Delay((int)Math.Ceiling(delay), token);
             return new();
+        }
+        if (!session.Pattern && kind == "computer.click" && cursor is { RequiresAbsoluteMove: false } aimed)
+        {
+            bool plain = !command.TryGetProperty("button", out var button) || button.ValueKind == JsonValueKind.Null ||
+                button.ValueKind == JsonValueKind.String && button.GetString() == "left";
+            double? age = stamp > 0 ? (RealtimeInspection.CaptureTime(Stopwatch.GetTimestamp()).Milliseconds - stamp) / 1000.0 : null;
+            if (session.Annotations.Dismiss(aimed.ModelPosition, plain, age)) return new();
         }
         // Like macOS: annotations use the detail geometry, input the command remapped to ordinary video pixels.
         var action = session.Pattern ? NativeCommands.Translate(command, pointer, session.Frame, session.Frame)
@@ -204,7 +239,7 @@ sealed class CommandRunner : IDisposable
             // last one (move, click, drag, scroll, release), not while a button is held.
             bool pointerAction = execution.ReturnPointer || execution.Action == CommandAction.Release;
             if (pointerAction) idleReturn?.Stop();
-            await Pointer.ApplyAsync(action, token);
+            await Pointer.ApplyAsync(action, token, session.Commands!.ActiveText);
             if (pointerAction && !held.Dragging && session.Live && session.PointerReturnMs > 0)
             {
                 lastPointerAction = Stopwatch.GetTimestamp();
@@ -232,7 +267,7 @@ sealed class CommandRunner : IDisposable
         catch (InvalidDataException)
         {
             displayPointer.Reset();
-            return new("skipped", "unsupported");
+            throw;
         }
         switch (route.destination)
         {
@@ -246,7 +281,7 @@ sealed class CommandRunner : IDisposable
                 return new();
             default:
                 displayPointer.Reset();
-                return new("skipped", "unsupported");
+                throw new InvalidDataException(UICore.Failure("unsupported", command.GetProperty("type").GetString()));
         }
     }
 

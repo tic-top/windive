@@ -51,7 +51,7 @@ sealed partial class Realtime
     /// The confirmation panel (macOS `ReviewPanel` in RealtimeConfirmation.swift), not yet placed or shown.
     static (Form Panel, Label Label, Button Approve, Button Deny) ReviewPanel(Font font)
     {
-        var panel = new Form { Text = UICore.Text("app.name"), TopMost = true, ShowInTaskbar = false,
+        var panel = new TopmostForm { Text = UICore.Text("app.name"), ShowInTaskbar = false,
             StartPosition = FormStartPosition.Manual, ClientSize = new Size(365, 150), Font = font,
             FormBorderStyle = FormBorderStyle.FixedToolWindow, MinimizeBox = false, MaximizeBox = false };
         var label = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false };
@@ -87,7 +87,7 @@ sealed partial class Realtime
     }
 }
 
-sealed class CommandPreviews : Form
+sealed class CommandPreviews : TopmostForm
 {
     IReadOnlyList<CommandCore.Mark> items = [];
     Point? target;
@@ -98,7 +98,6 @@ sealed class CommandPreviews : Form
         AutoScaleMode = AutoScaleMode.None;
         StartPosition = FormStartPosition.Manual;
         Bounds = display;
-        TopMost = true;
         ShowInTaskbar = false;
         DoubleBuffered = true;
         BackColor = TransparencyKey = Color.Magenta;
@@ -147,22 +146,16 @@ sealed class CommandPreviews : Form
         }
         foreach (var item in items)
         {
-            if (item.Points.Count == 0) continue;
+            if (item.Points.Count == 0 || item.Text is not { } text) continue;
             var color = Color.FromName(item.Color ?? "RoyalBlue");
             if (!color.IsKnownColor || color.A == 0 || color.ToArgb() == BackColor.ToArgb()) color = Color.RoyalBlue;
-            using var pen = new Pen(color, Math.Clamp(item.Size, 1, 40));
+            using var brush = new SolidBrush(color);
             var points = item.Points.ToArray();
-            if (item.Text is not { } text)
-            {
-                if (points.Length > 1) graphics.DrawLines(pen, points);
-                else graphics.FillEllipse(pen.Brush, points[0].X - item.Size / 2, points[0].Y - item.Size / 2, item.Size, item.Size);
-                continue;
-            }
             using var font = new Font("Segoe UI", Math.Clamp(item.Size, 10, 32), GraphicsUnit.Pixel);
             var area = graphics.MeasureString(text, font, Math.Min(Width, 550));
             var at = new PointF(Math.Min(points[0].X, Math.Max(0, Width - area.Width)), Math.Min(points[0].Y, Math.Max(0, Height - area.Height)));
             graphics.FillRectangle(Brushes.White, new RectangleF(at, area));
-            graphics.DrawString(text, font, pen.Brush, new RectangleF(at, area));
+            graphics.DrawString(text, font, brush, new RectangleF(at, area));
         }
     }
 }

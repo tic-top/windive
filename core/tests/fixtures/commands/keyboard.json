@@ -1,0 +1,357 @@
+{
+ "name": "Typing pieces and protected keyboard focus",
+ "source": "clients/macos/Input/Desktop.swift typeText and clients/macos/Input/KeyboardProtection.swift validate at fff0aa7; RealtimeInputProbe.checkKeyboardProtection",
+ "steps": [
+  {
+   "request": {
+    "op": "keyboardPermitted",
+    "focus": "ordinary"
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "request": {
+    "op": "keyboardPermitted",
+    "focus": "password"
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "request": {
+    "op": "keyboardPermitted",
+    "focus": "unavailable"
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "request": {
+    "op": "keyboardPermitted",
+    "focus": "other"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "textContinues",
+    "window": "same"
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "request": {
+    "op": "textContinues",
+    "window": "changed"
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "request": {
+    "op": "textContinues",
+    "window": "unknown"
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "request": {
+    "op": "textContinues",
+    "window": "other"
+   },
+   "expect": {
+    "error": "unsupported"
+   }
+  },
+  {
+   "request": {
+    "op": "textPieces",
+    "text": ""
+   },
+   "expect": {
+    "ok": []
+   }
+  },
+  {
+   "request": {
+    "op": "textPieces",
+    "text": "sample"
+   },
+   "expect": {
+    "ok": [
+     [
+      "s",
+      "a",
+      "m",
+      "p",
+      "l",
+      "e"
+     ]
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "textPieces",
+    "text": "aaaaaaaaaaaaaaaa"
+   },
+   "expect": {
+    "ok": [
+     [
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a"
+     ]
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "textPieces",
+    "text": "aaaaaaaaaaaaaaaaa"
+   },
+   "expect": {
+    "ok": [
+     [
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a"
+     ],
+     [
+      "a"
+     ]
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "textPieces",
+    "text": "aaaaaaaaaaaaaaa😀b"
+   },
+   "expect": {
+    "ok": [
+     [
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a"
+     ],
+     [
+      "😀",
+      "b"
+     ]
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "textPieces",
+    "text": "aaaaaaaaaaaaaa😀b"
+   },
+   "expect": {
+    "ok": [
+     [
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "😀"
+     ],
+     [
+      "b"
+     ]
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "textPieces",
+    "text": "你好你好你好你好你好你好你好你好你好"
+   },
+   "expect": {
+    "ok": [
+     [
+      "你",
+      "好",
+      "你",
+      "好",
+      "你",
+      "好",
+      "你",
+      "好",
+      "你",
+      "好",
+      "你",
+      "好",
+      "你",
+      "好",
+      "你",
+      "好"
+     ],
+     [
+      "你",
+      "好"
+     ]
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "textPieces",
+    "text": "aaaaaaaaaaaaaaaé"
+   },
+   "expect": {
+    "ok": [
+     [
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a",
+      "a"
+     ],
+     [
+      "é"
+     ]
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "textPieces",
+    "text": "line\nnext\tcolumn end"
+   },
+   "expect": {
+    "ok": [
+     [
+      "l",
+      "i",
+      "n",
+      "e",
+      "\n",
+      "n",
+      "e",
+      "x",
+      "t",
+      "\t",
+      "c",
+      "o",
+      "l",
+      "u",
+      "m",
+      "n"
+     ],
+     [
+      " ",
+      "e",
+      "n",
+      "d"
+     ]
+    ]
+   }
+  },
+  {
+   "request": {
+    "op": "textPieces",
+    "text": {
+     "$text": [
+      "a",
+      4096
+     ]
+    }
+   },
+   "expect": {
+    "ok": {
+     "$repeat": [
+      [
+       "a",
+       "a",
+       "a",
+       "a",
+       "a",
+       "a",
+       "a",
+       "a",
+       "a",
+       "a",
+       "a",
+       "a",
+       "a",
+       "a",
+       "a",
+       "a"
+      ],
+      256
+     ]
+    }
+   }
+  }
+ ]
+}

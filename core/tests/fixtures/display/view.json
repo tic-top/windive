@@ -1,4 +1,4 @@
-{"name": "view", "source": "Synthetic desktop client fixtures",
+{"name": "view", "source": "Client behavior specification",
  "steps": [
   {"request": {"op": "view", "displays": [[-1440, -150, 1440, 900], [0, 0, 900, 1600]], "active": 1, "pointer": [-0.2, 0]}, "expect": {"ok": {"view": 2, "cursor": 1, "x": -1, "y": 0}}},
   {"request": {"op": "viewPayload", "view": 2, "cursor": 1, "x": -1, "y": 0}, "expect": {"ok": [2, 1, 255, 255, 255, 255, 0, 0, 0, 0]}},

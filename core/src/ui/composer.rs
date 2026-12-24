@@ -16,15 +16,14 @@ pub struct State {
     pub voice_starting: bool,
     pub voice_on: bool,
     pub working: bool,
-    pub suppress_commands: bool,
+    pub muted: bool,
     pub has_input: bool,
     pub activity_label: Option<String>,
     pub preview_label: Option<String>,
+    pub reconnecting: bool,
+    pub stop_shortcut: Option<String>,
 }
 
-/// The expanded composer's trailing controls, in order
-/// (Composer.swift:170-185), its caption, what its hover × does (`dismiss`:
-/// `collapse`, `hide` or null) and the compact pill (Composer.swift:206-243).
 pub fn view(state: &State) -> Value {
     let caption = if state.voice_on {
         "composer.caption.voice"
@@ -41,37 +40,16 @@ pub fn view(state: &State) -> Value {
             trailing.push("send");
         }
         if state.voice_on {
-            trailing.push("waveform");
-            trailing.push(if state.suppress_commands {
-                "resumeVoice"
-            } else if state.working {
-                "stop"
-            } else {
-                "spacer"
-            });
+            trailing.push(if state.muted { "unmute" } else { "waveform" });
+            trailing.push("stop");
         } else {
             trailing.push(if state.working { "stop" } else { "speak" });
         }
     }
-    let label = if state.voice_starting {
-        text("composer.state.starting", &[])
-    } else if state.suppress_commands {
-        text("composer.state.paused", &[])
-    } else if state.working {
-        state
-            .preview_label
-            .clone()
-            .or_else(|| state.activity_label.clone())
-            .unwrap_or_else(|| text("composer.state.working", &[]))
-    } else {
-        text("composer.state.listening", &[])
-    };
+    let stop = text("composer.stopTip", &[]);
+    let stop = state.stop_shortcut.as_ref().map_or_else(|| stop.clone(), |shortcut| format!("{stop} {shortcut}"));
     let titled = (state.activity_label.is_some() || state.preview_label.is_some()) && state.working;
     let compact_stop = state.working || state.voice_starting;
-    // The hover × (the original's `composer-dismiss`): a session collapses to the pill, an idle
-    // composer hides; neither ends a session. The voice coach beside the setup has none.
-    let collapse = state.voice_on || state.working || state.voice_starting;
-    let dismiss = (!state.voice_coach).then_some(if collapse { "collapse" } else { "hide" });
     json!({
         "caption": text(caption, &[]),
         "trailing": trailing,
@@ -80,29 +58,27 @@ pub fn view(state: &State) -> Value {
             "send": text("composer.send", &[]),
             "speak": text("composer.speak", &[]),
             "cancelVoice": text("composer.cancelVoice", &[]),
-            "resumeVoice": text("composer.resumeVoice", &[]),
-            "waveform": text("composer.disconnectVoice", &[]),
-            "stop": text(if state.voice_on { "composer.stop.voice" } else { "composer.stop" }, &[]),
-            "stopHelp": text("composer.stop", &[]),
+            "waveform": text("composer.mute", &[]),
+            "unmute": text("composer.unmute", &[]),
+            "stop": text("composer.stop", &[]),
             "orb": text(if state.voice_on { "composer.orb.voice" } else { "composer.orb" }, &[]),
             "dismissNotice": text("composer.dismissNotice", &[]),
-            "dismiss": text(if collapse { "composer.dismiss.collapse" } else { "composer.dismiss" }, &[]),
-            "allowCapture": text("composer.allowCapture", &[]),
-            "allowControl": text("composer.allowControl", &[]),
+            "dismiss": text("composer.dismiss", &[]),
+        },
+        "stop": {
+            "tip": stop,
+            "reconnecting": state.reconnecting && state.has_input && !state.voice_starting,
         },
         "voiceTip": state.voice_coach.then(|| json!({
             "title": text("composer.voiceTip", &[]),
             "detail": text("composer.voiceTip.detail", &[]),
         })),
-        "dismiss": dismiss,
+        "dismiss": !state.voice_coach,
         "compact": {
-            "label": label,
             "leading": state.working,
-            "active": state.working && !state.suppress_commands && !state.voice_starting,
-            // Stop and Resume together leave an 88 pt pill no room for "Paused".
-            "wide": titled || (compact_stop && state.suppress_commands),
+            "active": state.working && !state.voice_starting,
+            "wide": titled,
             "stop": compact_stop,
-            "resumeVoice": state.suppress_commands,
         },
     })
 }
@@ -131,6 +107,7 @@ pub struct Task {
 pub struct MenuState {
     pub connected: bool,
     pub remember_prompts: bool,
+    pub remember_tasks: bool,
     pub saved: Option<Saved>,
     pub resume_next: bool,
     pub canvases: Vec<Canvas>,
@@ -195,7 +172,8 @@ pub fn menu(state: &MenuState) -> Value {
             .collect()
     };
     if !state.previous_tasks.is_empty() {
-        items.push(json!({"kind": "list", "id": "previousTasks", "title": text("menu.previousTasks", &[]),
+        let title = if state.remember_tasks { "menu.previousTasks.stored" } else { "menu.previousTasks" };
+        items.push(json!({"kind": "list", "id": "previousTasks", "title": text(title, &[]),
                           "entries": tasks(&state.previous_tasks)}));
     }
     if !state.tasks.is_empty() {
@@ -215,7 +193,7 @@ pub fn menu(state: &MenuState) -> Value {
     {
         items.push(json!({"kind": "text", "title": text("menu.noRecentTasks", &[])}));
     }
-    if state.remember_prompts {
+    if state.remember_prompts || state.remember_tasks {
         items.push(json!({"kind": "button", "id": "clearPrompts", "title": text("menu.clearPrompts", &[])}));
     }
     items.push(json!({"kind": "button", "id": "settings", "title": text("menu.settings", &[])}));
@@ -230,21 +208,16 @@ mod tests {
     fn idle_working_and_voice() {
         let idle = view(&State::default());
         assert_eq!(idle["trailing"], json!(["speak"]));
-        assert_eq!(idle["compact"]["label"], "Listening");
         let working =
             view(&State { working: true, has_input: true, activity_label: Some("Typing".into()), ..State::default() });
         assert_eq!(working["trailing"], json!(["send", "stop"]));
-        assert_eq!(working["compact"]["label"], "Typing");
         assert_eq!(working["compact"]["wide"], true);
         assert_eq!((&working["compact"]["active"], &idle["compact"]["active"]), (&json!(true), &json!(false)));
-        let paused = view(&State { voice_on: true, suppress_commands: true, ..State::default() });
-        assert_eq!(paused["trailing"], json!(["waveform", "resumeVoice"]));
-        assert_eq!(paused["labels"]["stop"], "Stop the current action and stay connected");
-        assert_eq!(idle["dismiss"], "hide");
-        assert_eq!(working["dismiss"], "collapse");
-        assert_eq!(view(&State { voice_coach: true, ..State::default() })["dismiss"], Value::Null);
-        let stopped = view(&State { voice_on: true, working: true, suppress_commands: true, ..State::default() });
-        assert_eq!(stopped["compact"]["wide"], true);
-        assert_eq!(stopped["compact"]["active"], false);
+        let listening = view(&State { voice_on: true, ..State::default() });
+        assert_eq!(listening["trailing"], json!(["waveform", "stop"]));
+        let muted = view(&State { voice_on: true, muted: true, ..State::default() });
+        assert_eq!(muted["trailing"], json!(["unmute", "stop"]));
+        assert_eq!((&idle["dismiss"], &working["dismiss"]), (&json!(true), &json!(true)));
+        assert_eq!(view(&State { voice_coach: true, ..State::default() })["dismiss"], false);
     }
 }

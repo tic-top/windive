@@ -1,6 +1,6 @@
 use crate::packetizer::MAX_FRAME_BYTES;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::io::{self, ErrorKind, Read, Write};
 
 const CONTROL: u8 = 0;
@@ -26,11 +26,26 @@ pub enum Command {
     Data {
         text: String,
     },
+    History {
+        text: String,
+    },
     Outbound {
         id: String,
         request: Value,
     },
     Close,
+    VideoRate {
+        maximum: u64,
+    },
+    Record {
+        path: String,
+        microphone: bool,
+        rotation_seconds: Option<f64>,
+        opening: Map<String, Value>,
+    },
+    Finish {
+        seconds: f64,
+    },
     #[serde(skip)]
     Audio {
         opus: Vec<u8>,
@@ -192,6 +207,13 @@ mod tests {
         assert_eq!(stream.len(), video.len() + 13);
         write(&mut stream, PCM, &u32::MAX.to_le_bytes(), &[42; 3840]).unwrap();
         write(&mut stream, OPUS, &12u32.to_le_bytes(), &video).unwrap();
+        write(
+            &mut stream,
+            CONTROL,
+            &[],
+            br#"{"type":"videoRate","maximum":8000000}"#,
+        )
+        .unwrap();
         write(&mut stream, CONTROL, &[], br#"{"type":"close"}"#).unwrap();
         let mut input = BufReader::with_capacity(1, stream.as_slice());
         assert!(
@@ -203,6 +225,10 @@ mod tests {
         assert!(
             matches!(read(&mut input).unwrap(), Some(Command::Audio {timestamp: 12, opus}) if opus == video)
         );
+        assert!(matches!(
+            read(&mut input).unwrap(),
+            Some(Command::VideoRate { maximum: 8_000_000 })
+        ));
         assert!(matches!(read(&mut input).unwrap(), Some(Command::Close)));
         assert!(read(&mut input).unwrap().is_none());
     }

@@ -10,7 +10,6 @@ struct RealtimePreview {
     let size: CGFloat
     let at: CGPoint?
     let text: String
-    let points: [CGPoint]
     var isInk: Bool { tool != nil }
 
     private static func point(_ value: Any?) -> CGPoint? {
@@ -26,7 +25,6 @@ struct RealtimePreview {
         self.size = CGFloat(size)
         at = Self.point(core["at"])
         text = core["text"] as? String ?? ""
-        points = (core["points"] as? [Any] ?? []).compactMap(Self.point)
     }
 
     struct Mark {
@@ -60,6 +58,7 @@ final class RealtimePreviewOverlay {
             hasShadow = false
             ignoresMouseEvents = true
             hidesOnDeactivate = false
+            canHide = false
             isRestorable = false
             isReleasedWhenClosed = false
             level = .floating
@@ -80,41 +79,26 @@ final class RealtimePreviewOverlay {
         override func draw(_ dirtyRect: NSRect) {
             guard let context = NSGraphicsContext.current?.cgContext else { return }
             context.clear(dirtyRect)
-            context.setLineCap(.round)
-            context.setLineJoin(.round)
             for mark in marks {
-                guard let origin = mark.points.first else { continue }
+                guard let origin = mark.points.first, let text = mark.text else { continue }
                 let color = Self.colors[mark.color ?? ""] ?? .systemBlue
-                if let text = mark.text {
-                    let paragraph = NSMutableParagraphStyle()
-                    paragraph.lineBreakMode = .byTruncatingTail
-                    let attributes: [NSAttributedString.Key: Any] = [
-                        .font: NSFont.systemFont(ofSize: mark.size, weight: .medium),
-                        .foregroundColor: NSColor.white, .paragraphStyle: paragraph
-                    ]
-                    let label = "Preview · \(text)" as NSString
-                    let width = min(ceil(label.size(withAttributes: attributes).width) + 24, 520, bounds.width)
-                    guard width > 24, bounds.height >= 32 else { continue }
-                    let rect = CGRect(x: min(origin.x, bounds.width - width), y: min(origin.y, bounds.height - 32),
-                                      width: width, height: 32)
-                    NSColor.black.withAlphaComponent(0.83).setFill()
-                    NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
-                    color.setFill()
-                    NSBezierPath(roundedRect: CGRect(x: rect.minX + 5, y: rect.minY + 6, width: 3, height: 20),
-                                 xRadius: 1.5, yRadius: 1.5).fill()
-                    label.draw(in: rect.insetBy(dx: 12, dy: floor((32 - mark.size * 1.3) / 2)), withAttributes: attributes)
-                } else {
-                    let tint = color.withAlphaComponent(0.6).cgColor
-                    context.setLineWidth(mark.size)
-                    if mark.points.count == 1 {
-                        context.setFillColor(tint)
-                        context.fillEllipse(in: CGRect(origin: origin, size: .zero).insetBy(dx: -mark.size / 2, dy: -mark.size / 2))
-                    } else {
-                        context.setStrokeColor(tint)
-                        context.addLines(between: mark.points)
-                        context.strokePath()
-                    }
-                }
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.lineBreakMode = .byTruncatingTail
+                let attributes: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: mark.size, weight: .medium),
+                    .foregroundColor: NSColor.white, .paragraphStyle: paragraph
+                ]
+                let label = "Preview · \(text)" as NSString
+                let width = min(ceil(label.size(withAttributes: attributes).width) + 24, 520, bounds.width)
+                guard width > 24, bounds.height >= 32 else { continue }
+                let rect = CGRect(x: min(origin.x, bounds.width - width), y: min(origin.y, bounds.height - 32),
+                                  width: width, height: 32)
+                NSColor.black.withAlphaComponent(0.83).setFill()
+                NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
+                color.setFill()
+                NSBezierPath(roundedRect: CGRect(x: rect.minX + 5, y: rect.minY + 6, width: 3, height: 20),
+                             xRadius: 1.5, yRadius: 1.5).fill()
+                label.draw(in: rect.insetBy(dx: 12, dy: floor((32 - mark.size * 1.3) / 2)), withAttributes: attributes)
             }
         }
     }
@@ -156,7 +140,7 @@ extension RealtimePreview {
                                    displayBounds: CGRect(x: -640, y: 24, width: 640, height: 480))
         let queue = CommandCore()
         _ = try queue.apply([
-            ["op": "begin", "command_id": "pen", "command_type": "computer.ink",
+            ["op": "begin", "command_id": "pen", "command_type": "computer.ink", "input_video_capture_ntp_ms": 100,
              "preview": ["tool": "pen2", "color": "blue", "points": ["0,0"], "size": 2]],
             ["op": "delta", "command_id": "pen", "field": "points", "append": ["10.5,11", "319,239"]],
             ["op": "begin", "command_id": "label", "command_type": "computer.label", "preview": ["at": [10, 20]],
@@ -165,12 +149,15 @@ extension RealtimePreview {
         try check(queue.previewCount == 2 && queue.previewLabel == "Preparing text")
         let drafts = queue.previews
         try check(drafts.map(\.id) == ["pen", "label"] && drafts[0].isInk && drafts[1].at == CGPoint(x: 10, y: 20))
-        try check(drafts[0].points == [CGPoint(x: 0, y: 0), CGPoint(x: 10.5, y: 11), CGPoint(x: 319, y: 239)])
+        let draft = queue.draft
+        try check(draft?["id"] as? String == "pen")
+        try check((draft?["fields"] as? [String: Any])?["points"] as? [String] == ["0,0", "10.5,11", "319,239"])
         let marks = queue.marks(in: frame)
-        try check(marks.count == 2 && marks[0].points == [CGPoint(x: 1, y: 1), CGPoint(x: 22, y: 23), CGPoint(x: 639, y: 479)])
-        try check(marks[0].size == 4 && marks[0].color == "blue" && marks[1].text == "a b" && marks[1].size == 15)
+        try check(marks.count == 1 && marks[0].text == "a b" && marks[0].size == 15)
+        queue.suspendPreviews()
+        try check(queue.draft?["id"] as? String == "pen" && queue.previews.map(\.id) == ["pen"])
         queue.clearPreviews()
-        try check(queue.previewCount == 0 && queue.previews.isEmpty && queue.marks(in: frame).isEmpty)
+        try check(queue.draft == nil && queue.previewCount == 0 && queue.previews.isEmpty && queue.marks(in: frame).isEmpty)
         guard let tail = RealtimeCommand(["op": "ready", "command_id": "tail", "command": ["type": "computer.click"]]) else {
             throw OpenSkydiveError.message("Invalid pointer fixture")
         }

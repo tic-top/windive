@@ -1,0 +1,66 @@
+{
+  "strokes": [
+    {"name": "one key or button", "kind": 1, "keys": 1, "steps": [
+      {"key": 0, "down": true, "waitNs": 32000000},
+      {"key": 0, "down": false, "waitNs": 0}
+    ]},
+    {"name": "two keys", "kind": 1, "keys": 2, "steps": [
+      {"key": 0, "down": true, "waitNs": 0},
+      {"key": 1, "down": true, "waitNs": 32000000},
+      {"key": 1, "down": false, "waitNs": 0},
+      {"key": 0, "down": false, "waitNs": 0}
+    ]},
+    {"name": "four keys", "kind": 1, "keys": 4, "steps": [
+      {"key": 0, "down": true, "waitNs": 0},
+      {"key": 1, "down": true, "waitNs": 0},
+      {"key": 2, "down": true, "waitNs": 0},
+      {"key": 3, "down": true, "waitNs": 32000000},
+      {"key": 3, "down": false, "waitNs": 0},
+      {"key": 2, "down": false, "waitNs": 0},
+      {"key": 1, "down": false, "waitNs": 0},
+      {"key": 0, "down": false, "waitNs": 0}
+    ]},
+    {"name": "text character", "kind": 2, "keys": 1, "steps": [
+      {"key": 0, "down": true, "waitNs": 250000},
+      {"key": 0, "down": false, "waitNs": 250000}
+    ]},
+    {"name": "shifted text character", "kind": 2, "keys": 2, "steps": [
+      {"key": 0, "down": true, "waitNs": 250000},
+      {"key": 1, "down": true, "waitNs": 250000},
+      {"key": 1, "down": false, "waitNs": 250000},
+      {"key": 0, "down": false, "waitNs": 250000}
+    ]},
+    {"name": "text character with two modifiers", "kind": 2, "keys": 3, "steps": [
+      {"key": 0, "down": true, "waitNs": 250000},
+      {"key": 1, "down": true, "waitNs": 250000},
+      {"key": 2, "down": true, "waitNs": 250000},
+      {"key": 2, "down": false, "waitNs": 250000},
+      {"key": 1, "down": false, "waitNs": 250000},
+      {"key": 0, "down": false, "waitNs": 250000}
+    ]},
+    {"name": "text character with a longer delay", "kind": 2, "keys": 1, "textMs": 1.5, "steps": [
+      {"key": 0, "down": true, "waitNs": 1500000},
+      {"key": 0, "down": false, "waitNs": 1500000}
+    ]},
+    {"name": "text character without a delay", "kind": 2, "keys": 1, "textMs": 0, "steps": [
+      {"key": 0, "down": true, "waitNs": 0},
+      {"key": 0, "down": false, "waitNs": 0}
+    ]},
+    {"name": "part of a nanosecond rounds up", "kind": 2, "keys": 1, "textMs": 0.0000015, "steps": [
+      {"key": 0, "down": true, "waitNs": 2},
+      {"key": 0, "down": false, "waitNs": 2}
+    ]},
+    {"name": "a negative delay falls back to the default", "kind": 2, "keys": 1, "textMs": -1, "steps": [
+      {"key": 0, "down": true, "waitNs": 250000},
+      {"key": 0, "down": false, "waitNs": 250000}
+    ]},
+    {"name": "a press ignores the text delay", "kind": 1, "keys": 1, "textMs": 40, "steps": [
+      {"key": 0, "down": true, "waitNs": 32000000},
+      {"key": 0, "down": false, "waitNs": 0}
+    ]},
+    {"name": "no keys", "kind": 1, "keys": 0, "steps": []},
+    {"name": "too many keys", "kind": 1, "keys": 9, "steps": []},
+    {"name": "unknown kind", "kind": 3, "keys": 1, "steps": []},
+    {"name": "zero kind", "kind": 0, "keys": 1, "steps": []}
+  ]
+}

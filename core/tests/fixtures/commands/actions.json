@@ -1267,7 +1267,8 @@
     "ok": {
      "kind": "key",
      "key": {
-      "symbolic": "spotlight"
+      "symbolic": "spotlight",
+      "id": 64
      }
     }
    }
@@ -1296,7 +1297,8 @@
     "ok": {
      "kind": "key",
      "key": {
-      "symbolic": "space_left"
+      "symbolic": "space_left",
+      "id": 79
      }
     }
    }
@@ -1325,7 +1327,8 @@
     "ok": {
      "kind": "key",
      "key": {
-      "symbolic": "space_right"
+      "symbolic": "space_right",
+      "id": 81
      }
     }
    }

@@ -3,14 +3,6 @@ using System.Runtime.InteropServices;
 static class ComposerMotion
 {
     [StructLayout(LayoutKind.Sequential)]
-    internal struct SubmitMotion
-    {
-        public double PressScale, PillScale, PillShift;
-        byte settled;
-        public readonly bool Settled => settled != 0;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     internal struct Spring
     {
         public double Response, DampingFraction, BlendDuration;
@@ -41,9 +33,13 @@ static class ComposerMotion
     [StructLayout(LayoutKind.Sequential)]
     internal record struct Shimmer(double Start, double End, double Opacity);
 
-    internal static readonly double SubmitDuration = skydive_composer_submit_duration();
-
-    internal static SubmitMotion Submit(double elapsed) => skydive_composer_submit(elapsed);
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct CloseHint
+    {
+        public double Scale;
+        byte settled;
+        public readonly bool Settled => settled != 0;
+    }
 
     internal static Spring FoldSpring(double to) => skydive_composer_fold_spring(to);
 
@@ -51,9 +47,6 @@ static class ComposerMotion
 
     internal static double FoldWidth(double progress, double fieldWidth, double diameter) =>
         skydive_composer_fold_width(progress, fieldWidth, diameter);
-
-    internal static double FoldDrop(double progress, double diameter, double orb) =>
-        skydive_composer_fold_drop(progress, diameter, orb);
 
     internal static Highlight HighlightTarget(bool enabled, bool hovered, bool pressed, bool reduceMotion) =>
         skydive_composer_highlight_target(enabled, hovered, pressed, reduceMotion);
@@ -66,17 +59,7 @@ static class ComposerMotion
 
     internal static Shimmer ShimmerAt(double time) => skydive_composer_shimmer(time);
 
-    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
-    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
-    static extern double skydive_composer_fold_drop(double progress, double diameter, double orb);
-
-    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
-    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
-    static extern double skydive_composer_submit_duration();
-
-    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
-    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
-    static extern SubmitMotion skydive_composer_submit(double elapsed);
+    internal static CloseHint CloseHintAt(double elapsed) => skydive_composer_close_hint(elapsed);
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
@@ -107,4 +90,8 @@ static class ComposerMotion
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
     static extern Shimmer skydive_composer_shimmer(double time);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
+    static extern CloseHint skydive_composer_close_hint(double elapsed);
 }

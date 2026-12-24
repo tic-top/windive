@@ -9,6 +9,12 @@ import SwiftUI
 enum UISnapshots {
     static let typed = "Open the calendar and add lunch on Friday"
 
+    private static func settingsForm(_ state: ViewState) -> SettingsForm {
+        SettingsForm(state: state, settings: state.settings,
+                     shortcuts: ShortcutRegistration(store: state.settings, others: { [:] }, register: { _, _ in 0 }, unregister: { _ in }),
+                     account: SkydiveAccount(read: {}, signIn: {}), requiresAccount: false)
+    }
+
     static func run(into directory: URL) throws {
         SkydiveArtwork.original = false
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -31,11 +37,14 @@ enum UISnapshots {
         let steps: [(String, SetupState.Step, Bool)] = [
             ("setup-welcome", .welcome, false), ("setup-permissions", .permissions, false),
             ("setup-shortcut", .shortcut, false), ("setup-microphone", .microphone, false),
-            ("setup-microphone-denied", .microphone, true), ("setup-ready", .ready, false)
+            ("setup-microphone-denied", .microphone, true), ("setup-practice-calendar", .scheduleMeeting, false),
+            ("setup-practice-podcast", .podcastTrim, false), ("setup-practice-expense", .expenseForm, false),
+            ("setup-practice-duplicates", .removeDuplicates, false), ("setup-ready", .ready, false)
         ]
         for (name, step, denied) in steps {
-            let setup = SetupState(store: nil, step: step)
+            let setup = SetupState(store: nil, step: step, practice: ["screens": ["schedule_meeting", "podcast_trim", "expense_form", "remove_duplicates"]])
             guard setup.step == step else { throw OpenSkydiveError.message("Setup did not open on \(step)") }
+            setup.shortcut = "⌥Space"
             if denied { setup.microphone(allowed: false) }
             let side = SkydiveSetup.size
             try save(name, host(SkydiveSetup(setup: setup, controller: controller, close: {}), size: NSSize(width: side, height: side)))
@@ -51,11 +60,11 @@ enum UISnapshots {
         }
         let panel = composerPanel(hovering: false), hovered = composerPanel(hovering: true)
         func composer(_ name: String, compact: Bool = false, working: Bool = false, voiceOn: Bool = false,
-                      voiceStarting: Bool = false, suppressCommands: Bool = false, in view: NSView? = nil) throws {
+                      voiceStarting: Bool = false, muted: Bool = false, in view: NSView? = nil) throws {
             let view = view ?? panel
-            state.updateStatus(working: working, voiceOn: voiceOn, voiceStarting: voiceStarting, suppressCommands: suppressCommands)
-            if state.compact != compact { state.present(compact: compact) }
-            let size = NSSize(width: 509, height: compact ? 154 : 116)
+            state.updateStatus(working: working, voiceOn: voiceOn, voiceStarting: voiceStarting, muted: muted, session: "snapshot")
+            state.present(compact ? .showVoice : .orbPress, focus: compact ? .release : .claim)
+            let size = NSSize(width: 509, height: state.panelHeight)
             view.window?.setContentSize(size)
             view.frame = NSRect(origin: .zero, size: size)
             try save(name, view)
@@ -67,12 +76,11 @@ enum UISnapshots {
         state.task = ""
         try composer("composer-working", working: true)
         try composer("composer-hover-working", working: true, in: hovered)
-        try composer("composer-compact", compact: true, working: true)
-        try composer("composer-paused", compact: true, working: true, voiceOn: true, suppressCommands: true)
+        try composer("composer-compact", compact: true, working: true, voiceOn: true)
         try composer("composer-starting", voiceStarting: true)
         try composer("composer-voice", voiceOn: true)
         try composer("composer-voice-working", working: true, voiceOn: true)
-        try composer("composer-voice-stopped", working: true, voiceOn: true, suppressCommands: true)
+        try composer("composer-voice-muted", working: true, voiceOn: true, muted: true)
         state.notice = UICore.text("notice.expired")
         try composer("composer-notice")
         state.notice = nil
@@ -80,7 +88,7 @@ enum UISnapshots {
         try composer("composer-coach")
         state.voiceCoach = false
 
-        let settings = NSWindow(contentViewController: NSHostingController(rootView: SettingsForm(state: state)))
+        let settings = NSWindow(contentViewController: NSHostingController(rootView: settingsForm(state)))
         settings.title = UICore.text("settings.title")
         settings.styleMask = [.titled, .closable]
         try save("settings", frame(of: settings))
@@ -96,7 +104,7 @@ enum UISnapshots {
         try composer("composer-idle-dark")
         try save("setup-welcome-dark", host(SkydiveSetup(setup: SetupState(store: nil, step: .welcome), controller: controller, close: {}),
                                              size: NSSize(width: SkydiveSetup.size, height: SkydiveSetup.size)))
-        let dark = NSWindow(contentViewController: NSHostingController(rootView: SettingsForm(state: state)))
+        let dark = NSWindow(contentViewController: NSHostingController(rootView: settingsForm(state)))
         dark.title = UICore.text("settings.title")
         dark.styleMask = [.titled, .closable]
         try save("settings-dark", frame(of: dark))

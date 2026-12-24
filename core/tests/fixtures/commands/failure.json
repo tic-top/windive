@@ -1,0 +1,1860 @@
+{
+ "name": "failure",
+ "source": "Client behavior specification",
+ "steps": [
+  {
+   "on": "execution",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "drag",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.drag"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "click",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "up",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.release"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "tail",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.press",
+       "key": "a"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "end",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.task.finish"
+      }
+     }
+    ],
+    "nowNtp": 110,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "execution",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "drag"
+    }
+   }
+  },
+  {
+   "on": "execution",
+   "request": {
+    "op": "fail",
+    "command": {
+     "id": "drag",
+     "type": "computer.drag",
+     "fields": {
+      "type": "computer.drag"
+     },
+     "captureNTP": 100,
+     "invalidCapture": false
+    },
+    "reason": "execution",
+    "reviewed": false,
+    "nowNtp": 200
+   },
+   "expect": {
+    "ok": {
+     "status": "failed",
+     "code": "execution_failed",
+     "needsNewFrame": true,
+     "releaseInput": true,
+     "endsSession": false,
+     "notice": null,
+     "skipped": [
+      {
+       "command": {
+        "id": "click"
+       },
+       "status": "skipped",
+       "code": "stale_context"
+      },
+      {
+       "command": {
+        "id": "tail"
+       },
+       "status": "skipped",
+       "code": "stale_context"
+      }
+     ]
+    },
+    "state": {
+     "empty": false,
+     "active": "drag",
+     "reviewInterrupted": false
+    }
+   }
+  },
+  {
+   "on": "execution",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "state": {
+     "active": null
+    }
+   }
+  },
+  {
+   "on": "execution",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "up"
+    }
+   }
+  },
+  {
+   "on": "execution",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {}
+  },
+  {
+   "on": "execution",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "end"
+    }
+   }
+  },
+  {
+   "on": "execution",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "state": {
+     "empty": true,
+     "active": null
+    }
+   }
+  },
+  {
+   "on": "execution",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "old",
+      "input_video_capture_ntp_ms": 200,
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 20
+       },
+       "y": {
+        "absolute": 10
+       }
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "new",
+      "input_video_capture_ntp_ms": 201,
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 20
+       },
+       "y": {
+        "absolute": 10
+       }
+      }
+     }
+    ],
+    "nowNtp": 300,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "old"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "execution",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "new"
+    }
+   }
+  },
+  {
+   "on": "canvas",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "hold",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.hold",
+       "key": "shift"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "canvas",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.canvas",
+       "canvas_id": "extra",
+       "title": "Extra",
+       "origin": [
+        0,
+        0
+       ],
+       "size": [
+        100,
+        100
+       ]
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "list",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.canvas.list"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "click",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "up",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.release"
+      }
+     }
+    ],
+    "nowNtp": 110,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "canvas",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "hold"
+    }
+   }
+  },
+  {
+   "on": "canvas",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {}
+  },
+  {
+   "on": "canvas",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "canvas"
+    }
+   }
+  },
+  {
+   "on": "canvas",
+   "request": {
+    "op": "fail",
+    "command": {
+     "id": "canvas",
+     "type": "computer.canvas",
+     "fields": {
+      "type": "computer.canvas",
+      "canvas_id": "extra",
+      "title": "Extra",
+      "origin": [
+       0,
+       0
+      ],
+      "size": [
+       100,
+       100
+      ]
+     },
+     "captureNTP": 100,
+     "invalidCapture": false
+    },
+    "reason": "canvasLimit",
+    "reviewed": false,
+    "nowNtp": 200
+   },
+   "expect": {
+    "ok": {
+     "status": "failed",
+     "code": "too_many_canvases",
+     "needsNewFrame": false,
+     "releaseInput": false,
+     "endsSession": false,
+     "skipped": [],
+     "notice": "failure.canvasLimit"
+    },
+    "state": {
+     "empty": false,
+     "active": "canvas",
+     "reviewInterrupted": false
+    }
+   }
+  },
+  {
+   "on": "canvas",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {}
+  },
+  {
+   "on": "canvas",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "list"
+    }
+   }
+  },
+  {
+   "on": "canvas",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {}
+  },
+  {
+   "on": "canvas",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "click"
+    }
+   }
+  },
+  {
+   "on": "canvas",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {}
+  },
+  {
+   "on": "canvas",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "up"
+    }
+   }
+  },
+  {
+   "on": "canvas",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "canvas",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "next",
+      "input_video_capture_ntp_ms": 150,
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 20
+       },
+       "y": {
+        "absolute": 10
+       }
+      }
+     }
+    ],
+    "nowNtp": 300,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "canvas",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "next"
+    }
+   }
+  },
+  {
+   "on": "missing",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "drag",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.drag"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "click",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "up",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.release"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "tail",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.press",
+       "key": "a"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "end",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.task.finish"
+      }
+     }
+    ],
+    "nowNtp": 110,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "missing",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "drag"
+    }
+   }
+  },
+  {
+   "on": "missing",
+   "request": {
+    "op": "fail",
+    "command": {
+     "id": "drag",
+     "type": "computer.drag",
+     "fields": {
+      "type": "computer.drag"
+     },
+     "captureNTP": 100,
+     "invalidCapture": false
+    },
+    "reason": "missingFrame",
+    "reviewed": false,
+    "nowNtp": 200
+   },
+   "expect": {
+    "ok": {
+     "status": "succeeded",
+     "code": null,
+     "needsNewFrame": true,
+     "releaseInput": true,
+     "endsSession": false,
+     "notice": "failure.missingFrame",
+     "skipped": [
+      {
+       "command": {
+        "id": "click"
+       },
+       "status": "skipped",
+       "code": "stale_context"
+      },
+      {
+       "command": {
+        "id": "tail"
+       },
+       "status": "skipped",
+       "code": "stale_context"
+      }
+     ]
+    },
+    "state": {
+     "empty": false,
+     "active": "drag",
+     "reviewInterrupted": false
+    }
+   }
+  },
+  {
+   "on": "missing",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "state": {
+     "active": null
+    }
+   }
+  },
+  {
+   "on": "missing",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "up"
+    }
+   }
+  },
+  {
+   "on": "missing",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {}
+  },
+  {
+   "on": "missing",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "end"
+    }
+   }
+  },
+  {
+   "on": "missing",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "state": {
+     "empty": true,
+     "active": null
+    }
+   }
+  },
+  {
+   "on": "missing",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "old",
+      "input_video_capture_ntp_ms": 200,
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 20
+       },
+       "y": {
+        "absolute": 10
+       }
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "new",
+      "input_video_capture_ntp_ms": 201,
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 20
+       },
+       "y": {
+        "absolute": 10
+       }
+      }
+     }
+    ],
+    "nowNtp": 300,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "skipped": [
+      {
+       "id": "old"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "missing",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "new"
+    }
+   }
+  },
+  {
+   "on": "stale",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "move",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 20
+       },
+       "y": {
+        "absolute": 10
+       }
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "click",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.click"
+      }
+     }
+    ],
+    "nowNtp": 110,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "stale",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "move"
+    }
+   }
+  },
+  {
+   "on": "stale",
+   "request": {
+    "op": "fail",
+    "command": {
+     "id": "move",
+     "type": "computer.move",
+     "fields": {
+      "type": "computer.move"
+     },
+     "captureNTP": 100,
+     "invalidCapture": false
+    },
+    "reason": "staleFrame",
+    "reviewed": false,
+    "nowNtp": 200
+   },
+   "expect": {
+    "ok": {
+     "status": "skipped",
+     "code": "stale_context",
+     "needsNewFrame": false,
+     "releaseInput": true,
+     "endsSession": false,
+     "notice": null,
+     "skipped": []
+    },
+    "state": {
+     "empty": false
+    }
+   }
+  },
+  {
+   "on": "stale",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {}
+  },
+  {
+   "on": "stale",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "click"
+    }
+   }
+  },
+  {
+   "on": "bound",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "click",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "tail",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.press",
+       "key": "a"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "end",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.stop"
+      }
+     }
+    ],
+    "nowNtp": 110,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "bound",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "click"
+    }
+   }
+  },
+  {
+   "on": "bound",
+   "request": {
+    "op": "fail",
+    "command": {
+     "id": "click",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 100,
+     "invalidCapture": false
+    },
+    "reason": "execution",
+    "reviewed": true,
+    "nowNtp": 200
+   },
+   "expect": {
+    "ok": {
+     "status": "interrupted",
+     "code": "review_cancelled",
+     "needsNewFrame": true,
+     "releaseInput": true,
+     "endsSession": true,
+     "notice": "notice.confirmationInvalid",
+     "skipped": [
+      {
+       "command": {
+        "id": "tail"
+       },
+       "status": "skipped",
+       "code": "review_cancelled"
+      },
+      {
+       "command": {
+        "id": "end"
+       },
+       "status": "skipped",
+       "code": "review_cancelled"
+      }
+     ]
+    },
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "boundStale",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "click",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "tail",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.press",
+       "key": "a"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "end",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.stop"
+      }
+     }
+    ],
+    "nowNtp": 110,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "boundStale",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "click"
+    }
+   }
+  },
+  {
+   "on": "boundStale",
+   "request": {
+    "op": "fail",
+    "command": {
+     "id": "click",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 100,
+     "invalidCapture": false
+    },
+    "reason": "staleFrame",
+    "reviewed": true,
+    "nowNtp": 200
+   },
+   "expect": {
+    "ok": {
+     "status": "interrupted",
+     "code": "review_cancelled",
+     "needsNewFrame": true,
+     "releaseInput": true,
+     "endsSession": true,
+     "notice": "notice.confirmationInvalid",
+     "skipped": [
+      {
+       "command": {
+        "id": "tail"
+       },
+       "status": "skipped",
+       "code": "review_cancelled"
+      },
+      {
+       "command": {
+        "id": "end"
+       },
+       "status": "skipped",
+       "code": "review_cancelled"
+      }
+     ]
+    },
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "boundMissing",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "click",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "tail",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.press",
+       "key": "a"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "end",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.stop"
+      }
+     }
+    ],
+    "nowNtp": 110,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "boundMissing",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "click"
+    }
+   }
+  },
+  {
+   "on": "boundMissing",
+   "request": {
+    "op": "fail",
+    "command": {
+     "id": "click",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 100,
+     "invalidCapture": false
+    },
+    "reason": "missingFrame",
+    "reviewed": true,
+    "nowNtp": 200
+   },
+   "expect": {
+    "ok": {
+     "status": "succeeded",
+     "code": null,
+     "needsNewFrame": true,
+     "releaseInput": true,
+     "endsSession": true,
+     "notice": "notice.confirmationInvalid",
+     "skipped": [
+      {
+       "command": {
+        "id": "tail"
+       },
+       "status": "skipped",
+       "code": "review_cancelled"
+      },
+      {
+       "command": {
+        "id": "end"
+       },
+       "status": "skipped",
+       "code": "review_cancelled"
+      }
+     ]
+    },
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "review",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "ask",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.confirm",
+       "at": [
+        20,
+        10
+       ],
+       "ms": 5000,
+       "action": "Click"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "click",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.click"
+      }
+     }
+    ],
+    "nowNtp": 110,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "review",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "ask"
+    }
+   }
+  },
+  {
+   "on": "review",
+   "request": {
+    "op": "fail",
+    "command": {
+     "id": "ask",
+     "type": "computer.confirm",
+     "fields": {
+      "type": "computer.confirm",
+      "at": [
+       20,
+       10
+      ],
+      "ms": 5000,
+      "action": "Click"
+     },
+     "captureNTP": 100,
+     "invalidCapture": false
+    },
+    "reason": "execution",
+    "reviewed": false,
+    "nowNtp": 200
+   },
+   "expect": {
+    "ok": {
+     "status": "interrupted",
+     "code": "review_cancelled",
+     "needsNewFrame": true,
+     "releaseInput": true,
+     "endsSession": true,
+     "notice": "notice.confirmationInvalid",
+     "skipped": [
+      {
+       "command": {
+        "id": "click"
+       },
+       "status": "skipped",
+       "code": "review_cancelled"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "on": "pending",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "click",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "ask",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.confirm",
+       "at": [
+        20,
+        10
+       ],
+       "ms": 5000,
+       "action": "Click"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "end",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.stop"
+      }
+     }
+    ],
+    "nowNtp": 110,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "pending",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "click"
+    }
+   }
+  },
+  {
+   "on": "pending",
+   "request": {
+    "op": "fail",
+    "command": {
+     "id": "click",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 100,
+     "invalidCapture": false
+    },
+    "reason": "execution",
+    "reviewed": false,
+    "nowNtp": 200
+   },
+   "expect": {
+    "ok": {
+     "status": "failed",
+     "code": "execution_failed",
+     "needsNewFrame": true,
+     "releaseInput": true,
+     "endsSession": true,
+     "notice": "notice.confirmationInvalid",
+     "skipped": [
+      {
+       "command": {
+        "id": "ask"
+       },
+       "status": "interrupted",
+       "code": "review_cancelled"
+      },
+      {
+       "command": {
+        "id": "end"
+       },
+       "status": "skipped",
+       "code": "review_cancelled"
+      }
+     ]
+    },
+    "state": {
+     "empty": true,
+     "reviewInterrupted": true
+    }
+   }
+  },
+  {
+   "on": "staleClick",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "move",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 20
+       },
+       "y": {
+        "absolute": 10
+       }
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "inspect",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.inspect"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "click",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.click"
+      }
+     }
+    ],
+    "nowNtp": 110,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "staleClick",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "move"
+    }
+   }
+  },
+  {
+   "on": "staleClick",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {}
+  },
+  {
+   "on": "staleClick",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "inspect"
+    }
+   }
+  },
+  {
+   "on": "staleClick",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {}
+  },
+  {
+   "on": "staleClick",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "click"
+    }
+   }
+  },
+  {
+   "on": "staleClick",
+   "request": {
+    "op": "fail",
+    "command": {
+     "id": "click",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 100,
+     "invalidCapture": false
+    },
+    "reason": "staleFrame",
+    "reviewed": false,
+    "nowNtp": 200
+   },
+   "expect": {
+    "ok": {
+     "status": "skipped",
+     "code": "stale_context",
+     "needsNewFrame": false,
+     "releaseInput": false,
+     "endsSession": false,
+     "skipped": [],
+     "notice": null
+    },
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "staleClick",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {}
+  },
+  {
+   "on": "staleClick",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "again",
+      "input_video_capture_ntp_ms": 200,
+      "command": {
+       "type": "computer.click"
+      }
+     }
+    ],
+    "nowNtp": 210,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "staleClick",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "again"
+    }
+   }
+  },
+  {
+   "on": "staleClick",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {}
+  },
+  {
+   "on": "kept",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "click",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "tail",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.press",
+       "key": "a"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "deny",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.confirm.cancel"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "stop",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.stop"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "hangup",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.hangup"
+      }
+     }
+    ],
+    "nowNtp": 110,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "kept",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "click"
+    }
+   }
+  },
+  {
+   "on": "kept",
+   "request": {
+    "op": "fail",
+    "command": {
+     "id": "click",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 100,
+     "invalidCapture": false
+    },
+    "reason": "execution",
+    "reviewed": false,
+    "nowNtp": 200
+   },
+   "expect": {
+    "ok": {
+     "status": "failed",
+     "code": "execution_failed",
+     "needsNewFrame": true,
+     "releaseInput": true,
+     "endsSession": false,
+     "notice": null,
+     "skipped": [
+      {
+       "command": {
+        "id": "tail"
+       },
+       "status": "skipped",
+       "code": "stale_context"
+      }
+     ]
+    },
+    "state": {
+     "empty": false,
+     "hasStop": true
+    }
+   }
+  },
+  {
+   "on": "kept",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {}
+  },
+  {
+   "on": "kept",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "deny"
+    }
+   }
+  },
+  {
+   "on": "kept",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {}
+  },
+  {
+   "on": "kept",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "stop"
+    }
+   }
+  },
+  {
+   "on": "kept",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {}
+  },
+  {
+   "on": "kept",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "hangup"
+    }
+   }
+  },
+  {
+   "on": "kept",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "withdrawn",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "ready",
+      "command_id": "wait",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.wait",
+       "timestamp": 104
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "move",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.move",
+       "x": {
+        "absolute": 20
+       },
+       "y": {
+        "absolute": 10
+       }
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "click",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.click"
+      }
+     },
+     {
+      "op": "ready",
+      "command_id": "press",
+      "input_video_capture_ntp_ms": 100,
+      "command": {
+       "type": "computer.press",
+       "key": "a"
+      }
+     }
+    ],
+    "nowNtp": 110,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "skipped": []
+    }
+   }
+  },
+  {
+   "on": "withdrawn",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "wait"
+    }
+   }
+  },
+  {
+   "on": "withdrawn",
+   "request": {
+    "op": "apply",
+    "updates": [
+     {
+      "op": "cancelled",
+      "command_id": "move"
+     }
+    ],
+    "nowNtp": 120,
+    "gate": {
+     "input": true,
+     "frame": true,
+     "stale": []
+    }
+   },
+   "expect": {
+    "ok": {
+     "cancelActive": false,
+     "invalidatePointer": true
+    },
+    "state": {
+     "active": "wait",
+     "empty": false
+    }
+   }
+  },
+  {
+   "on": "withdrawn",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {}
+  },
+  {
+   "on": "withdrawn",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "click"
+    }
+   }
+  },
+  {
+   "on": "withdrawn",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {}
+  },
+  {
+   "on": "withdrawn",
+   "request": {
+    "op": "startNext"
+   },
+   "expect": {
+    "ok": {
+     "id": "press"
+    }
+   }
+  },
+  {
+   "on": "withdrawn",
+   "request": {
+    "op": "endActive"
+   },
+   "expect": {
+    "state": {
+     "empty": true
+    }
+   }
+  },
+  {
+   "on": "pending",
+   "request": {
+    "op": "fail",
+    "command": {
+     "id": "click",
+     "type": "computer.click",
+     "fields": {
+      "type": "computer.click"
+     },
+     "captureNTP": 100,
+     "invalidCapture": false
+    },
+    "reason": "other",
+    "reviewed": false,
+    "nowNtp": 200
+   },
+   "expect": {
+    "error": "badRequest"
+   }
+  }
+ ]
+}

@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 use serde_json::{Map, Value, json};
 
+use crate::commands::denial::without_reason;
 use crate::ui::copy;
 
 pub const ENDPOINT: &str = "https://openskydive-diagnostics.openskydive.workers.dev/v1/reports";
@@ -70,6 +71,7 @@ const EXPECTED: &[&str] = &[
     "notice.confirmationTimedOut",
     "notice.notApproved",
     "notice.screenChangedBeforeConfirmation",
+    "notice.displaySwitchFailed",
     "setup.microphone.denied",
     "windows.microphone.denied",
     "windows.signal",
@@ -216,7 +218,6 @@ fn stop_data(data: &Value) -> Map<String, Value> {
             ("success", flag),
             ("interrupted", flag),
             ("voice", flag),
-            ("reconnectVoice", flag),
             ("errorType", type_name),
             ("serverCode", server_word),
             ("serverType", server_word),
@@ -238,6 +239,7 @@ fn sanitize(line: &Value) -> Option<(String, Value)> {
             data,
             &[("synthetic", flag), ("voice", flag), ("failureOnly", flag), ("version", count), ("osBuild", count)],
         ),
+        "serverError" => pick(data, &[("serverCode", server_word), ("serverType", server_word)]),
         "gate" => pick(data, &[("voicePaused", flag), ("composerFocused", flag)]),
         "pointerInterruption" => Map::from_iter([("count".to_owned(), Value::from(1))]),
         "action" => {
@@ -505,7 +507,11 @@ impl Diagnostics {
         let device = device(&object(request, "device")?, &private);
         let app = app(&object(request, "app")?, &private);
         let server = self.stop.as_ref().is_some_and(|(_, stop)| stop["data"]["source"] == "ServerFailure");
-        let error = self.message.as_deref().filter(|_| !server).map(|message| scrub(message, &private, MESSAGE_CHARS));
+        let error = self
+            .message
+            .as_deref()
+            .filter(|_| !server)
+            .map(|message| scrub(without_reason(message).unwrap_or(message), &private, MESSAGE_CHARS));
         let records: Vec<(bool, usize, Value)> =
             self.records().into_iter().map(|(always, record)| (always, record.to_string().len(), record)).collect();
         let droppable = records.iter().filter(|(always, _, _)| !always).count();

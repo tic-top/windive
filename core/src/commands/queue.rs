@@ -6,9 +6,14 @@
 
 use std::collections::{HashMap, HashSet};
 
+use serde_json::{Value, json};
+
 use super::Failure;
+use super::api::{allowed_without_input, frame_policy};
 use super::command::{Command, valid_id};
 use super::preview::Preview;
+use super::scope::{Activity, Scope};
+use super::typing::Typing;
 use super::value::{Object, string, unsigned};
 use crate::session;
 
@@ -19,10 +24,11 @@ pub const PENDING_LIMIT: usize = 256;
 /// Drafts shown at once.
 pub const PREVIEW_LIMIT: usize = 64;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Seen {
     Cancelled,
     Confirmation,
+    Interrupted(Option<(String, String)>),
     Other,
 }
 
@@ -41,6 +47,8 @@ pub struct Change {
 #[derive(Default)]
 pub struct Queue {
     previews: Vec<Preview>,
+    drafted: Option<String>,
+    typing: Option<Typing>,
     seen: HashMap<String, Seen>,
     review_interrupted: bool,
     last_batch: Option<u64>,
@@ -48,7 +56,16 @@ pub struct Queue {
     active: Option<String>,
     active_cancelled: bool,
     needs_new_target: bool,
-    held: HashSet<String>,
+    held: HashMap<String, Scope>,
+}
+
+fn allowed_while_typing(kind: &str) -> bool {
+    matches!(kind, "computer.stop" | "computer.hangup" | "computer.confirm.cancel")
+}
+
+fn interruption(code: &str) -> (String, String) {
+    let status = if code == "user_input" { "interrupted" } else { "skipped" };
+    (status.to_owned(), code.to_owned())
 }
 
 fn is_hold(command: &Command) -> bool {
@@ -70,8 +87,26 @@ impl Queue {
         }
     }
 
+    pub fn draft(&self) -> Option<Value> {
+        let waiting = |id: &String| self.active.as_ref() == Some(id) || self.pending.iter().any(|c| c.id == *id);
+        if let Some(id) = self.drafted.as_ref().filter(|id| waiting(id)) {
+            return Some(json!({"id": id, "fields": null}));
+        }
+        let preview = self.previews.iter().find(|preview| preview.is_ink())?;
+        let free = self.active.is_none() && self.pending.is_empty();
+        Some(json!({"id": preview.id, "fields": preview.draft().filter(|_| free)}))
+    }
+
     pub fn clear_previews(&mut self) {
         self.previews.clear();
+    }
+
+    pub fn suspend_previews(&mut self) {
+        self.previews.retain(Preview::is_ink);
+    }
+
+    pub fn keep_previews(&mut self, permitted: impl Fn(Scope) -> bool) {
+        self.previews.retain(|preview| permitted(preview.scope()));
     }
 
     pub fn review_interrupted(&self) -> bool {
@@ -84,6 +119,10 @@ impl Queue {
 
     pub fn is_empty(&self) -> bool {
         self.pending.is_empty()
+    }
+
+    pub fn is_settled(&self) -> bool {
+        self.pending.is_empty() && self.typing.is_none()
     }
 
     pub fn has_stop(&self) -> bool {
@@ -151,16 +190,43 @@ impl Queue {
                 return Err(Failure::CommandLimit);
             }
             if operation == "begin" {
+                if self.is_typing(id) {
+                    continue;
+                }
+                if self.typing.is_none()
+                    && !self.seen.contains_key(id)
+                    && !self.previews.iter().any(|p| p.id == id)
+                    && !withdrawals.contains(id)
+                    && let Some(command) = Command::opening_text(update)
+                    && allowing(&command)
+                {
+                    self.typing = Some(Typing::new(command));
+                    self.type_more(update)?;
+                    continue;
+                }
                 if !self.seen.contains_key(id)
                     && self.previews.len() < PREVIEW_LIMIT
                     && !self.previews.iter().any(|p| p.id == id)
                     && let Some(preview) = Preview::begin(id, update)
                 {
+                    if preview.is_ink() {
+                        let opening = Command::opening_ink(update).filter(|command| command.capture_ntp.is_some());
+                        if !opening.is_some_and(|command| allowing(&command)) {
+                            continue;
+                        }
+                        if self.previews.iter().any(Preview::is_ink) {
+                            return Err(Failure::OverlappingInk);
+                        }
+                    }
                     self.previews.push(preview);
                 }
                 continue;
             }
             if operation == "delta" {
+                if self.is_typing(id) {
+                    self.type_more(update)?;
+                    continue;
+                }
                 if let Some(index) = self.previews.iter().position(|p| p.id == id)
                     && !self.previews[index].append(update)
                 {
@@ -168,16 +234,23 @@ impl Queue {
                 }
                 continue;
             }
-            self.previews.retain(|p| p.id != id);
+            if let Some(index) = self.previews.iter().position(|p| p.id == id)
+                && self.previews.remove(index).is_ink()
+            {
+                self.drafted = Some(id.to_owned());
+            }
             if operation == "cancelled" {
+                if self.is_typing(id) {
+                    self.typing = None;
+                }
                 self.seen.entry(id.to_owned()).or_insert(Seen::Cancelled);
-                if let Some(index) = self.pending.iter().position(|c| c.id == id) {
+                while let Some(index) = self.pending.iter().position(|c| c.id == id) {
                     let removed = self.pending.remove(index);
                     if self.discard(&removed, index, &mut skipped)? {
                         invalidate = true;
                     }
                 }
-                if self.held.contains(id) {
+                if self.held.contains_key(id) {
                     invalidate = true;
                 }
                 if self.active.as_deref() == Some(id) && !self.active_cancelled {
@@ -187,10 +260,27 @@ impl Queue {
                 continue;
             }
             let command = Command::from_update(update);
+            if let Some(typing) = self.typing.take_if(|typing| typing.id() == id) {
+                let command = command.ok_or(Failure::IncompleteCommand)?;
+                self.seen.insert(id.to_owned(), Seen::Other);
+                match typing.finish(&command) {
+                    Some(rest) => self.type_text(rest)?,
+                    None => skipped.push(command.stopped("failed", "invalid_command")),
+                }
+                continue;
+            }
             let confirmation = command.as_ref().is_some_and(|c| c.is("computer.confirm"));
-            if let Some(&previous) = self.seen.get(id) {
+            if let Some(previous) = self.seen.get(id).cloned() {
                 if confirmation && previous != Seen::Confirmation {
                     return Err(self.stop_for_review());
+                }
+                if let Seen::Interrupted(result) = &previous
+                    && let Some(command) = command
+                {
+                    self.seen.insert(id.to_owned(), Seen::Other);
+                    let (skip_status, skip_code) = result.clone().unzip();
+                    skipped.push(Command { skip_status, skip_code, ..command });
+                    continue;
                 }
                 if previous == Seen::Cancelled
                     && let Some(command) = command
@@ -203,6 +293,9 @@ impl Queue {
                 continue;
             }
             let command = command.ok_or(Failure::IncompleteCommand)?;
+            if self.typing.is_some() && !allowed_while_typing(&command.kind) && (confirmation || !withdrawals.contains(id)) {
+                return Err(if confirmation { self.stop_for_review() } else { Failure::IncompleteCommand });
+            }
             self.seen.insert(id.to_owned(), if confirmation { Seen::Confirmation } else { Seen::Other });
             let withdrawn = withdrawals.contains(id);
             if confirmation && command.invalid_capture {
@@ -238,6 +331,31 @@ impl Queue {
             invalidate_pointer: invalidate || cancelled,
             skipped,
         })
+    }
+
+    fn is_typing(&self, id: &str) -> bool {
+        self.typing.as_ref().is_some_and(|typing| typing.id() == id)
+    }
+
+    fn type_more(&mut self, update: &Object) -> Result<(), Failure> {
+        let Some(typing) = &mut self.typing else { return Ok(()) };
+        match typing.append(update)? {
+            Some(piece) => self.type_text(piece),
+            None => Ok(()),
+        }
+    }
+
+    fn type_text(&mut self, piece: Command) -> Result<(), Failure> {
+        if let Some(last) = self.pending.last_mut().filter(|last| last.partial && last.id == piece.id) {
+            let parts = [&*last, &piece].map(|part| string(part.fields.get("text")).unwrap_or_default());
+            *last = piece.typing(&parts.concat(), piece.partial);
+            return Ok(());
+        }
+        if self.pending.len() >= PENDING_LIMIT {
+            return Err(Failure::TooManyPending);
+        }
+        self.pending.push(piece);
+        Ok(())
     }
 
     /// Removes what depended on a dropped command. True when held input or
@@ -305,6 +423,7 @@ impl Queue {
     /// A confirmation became invalid: nothing else in this session may run.
     fn stop_for_review(&mut self) -> Failure {
         self.review_interrupted = true;
+        self.typing = None;
         self.pending.clear();
         self.clear_previews();
         Failure::ReviewStopped
@@ -321,12 +440,21 @@ impl Queue {
         }
         let command = self.pending.remove(0);
         if is_hold(&command) {
-            self.held.insert(command.id.clone());
+            self.held.insert(command.id.clone(), Scope::of(&command.kind));
         } else if command.is("computer.release") {
             self.held.clear();
         }
         self.active = Some(command.id.clone());
         Some(command)
+    }
+
+    pub fn interrupt_typing(&mut self, id: &str, status: &str, code: &str) -> Vec<Command> {
+        if self.typing.take_if(|typing| typing.id() == id).is_some()
+            || self.seen.get(id) == Some(&Seen::Interrupted(None))
+        {
+            self.seen.insert(id.to_owned(), Seen::Interrupted(Some((status.to_owned(), code.to_owned()))));
+        }
+        self.pending.extract_if(.., |command| command.id == id).filter(|command| !command.partial).collect()
     }
 
     pub fn end_active(&mut self) {
@@ -337,6 +465,38 @@ impl Queue {
     /// Empties the queue and returns what was pending. Drafts on screen are
     /// withdrawn, so their late `ready` is ignored.
     pub fn drain(&mut self) -> Vec<Command> {
+        self.drain_with(None)
+    }
+
+    pub fn yield_to(&mut self, activity: Activity, code: &str) -> Vec<Command> {
+        let mut broken = false;
+        let (dropped, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending).into_iter().partition(|command| {
+            let scope = Scope::of(&command.kind);
+            let conflict = activity.conflicts(scope) && !allowed_without_input(&command.kind);
+            broken |= conflict;
+            conflict || broken && scope != Scope::Drawing && !allowed_without_input(&command.kind)
+        });
+        self.pending = kept;
+        self.review_interrupted |= dropped.iter().any(|command| command.is("computer.confirm"));
+        let yields = |scope: Scope| activity.conflicts(scope) || broken && scope.is_input();
+        let seen = &mut self.seen;
+        self.previews.retain(|preview| {
+            let keep = !yields(preview.scope());
+            if !keep && seen.len() < COMMAND_LIMIT {
+                seen.insert(preview.id.clone(), Seen::Cancelled);
+            }
+            keep
+        });
+        if yields(Scope::Keyboard)
+            && let Some(typing) = self.typing.take()
+        {
+            self.seen.insert(typing.id().to_owned(), Seen::Interrupted(Some(interruption(code))));
+        }
+        self.held.retain(|_, scope| *scope == Scope::Keyboard && !activity.releases_keys());
+        self.unfinished(dropped, Some(code))
+    }
+
+    pub fn drain_with(&mut self, code: Option<&str>) -> Vec<Command> {
         if self.pending.iter().any(|c| c.is("computer.confirm")) {
             self.review_interrupted = true;
         }
@@ -345,9 +505,36 @@ impl Queue {
                 self.seen.insert(preview.id.clone(), Seen::Cancelled);
             }
         }
+        if let Some(typing) = self.typing.take() {
+            self.seen.insert(typing.id().to_owned(), Seen::Interrupted(code.map(interruption)));
+        }
         self.held.clear();
         self.previews.clear();
-        std::mem::take(&mut self.pending)
+        let dropped = std::mem::take(&mut self.pending);
+        self.unfinished(dropped, code)
+    }
+
+    fn unfinished(&self, dropped: Vec<Command>, code: Option<&str>) -> Vec<Command> {
+        let whole = dropped.into_iter().filter(|command| !command.partial);
+        whole
+            .map(|command| match code {
+                Some("user_input") if self.active.as_ref() == Some(&command.id) => {
+                    let (status, code) = interruption("user_input");
+                    command.stopped(&status, &code)
+                }
+                _ => command,
+            })
+            .collect()
+    }
+
+    pub(super) fn drain_needing_frame(&mut self) -> Vec<Command> {
+        let pending = self.drain_with(Some("stale_context"));
+        if self.review_interrupted {
+            return pending;
+        }
+        let (dropped, kept) = pending.into_iter().partition(|command| frame_policy(&command.kind).needs_frame);
+        self.pending = kept;
+        dropped
     }
 }
 

@@ -10,7 +10,7 @@ import SkydiveCore
 final class RealtimeHistory {
     enum Failure: Error, Equatable {
         case sessionMismatch, invalidArchive, invalidRequest, invalidUpdate, invalidAttachment
-        case unavailable, unsupportedStream, probeFailed
+        case unavailable, probeFailed
 
         init(core name: String) {
             switch name {
@@ -19,7 +19,6 @@ final class RealtimeHistory {
             case "invalidUpdate": self = .invalidUpdate
             case "invalidAttachment": self = .invalidAttachment
             case "unavailable": self = .unavailable
-            case "unsupportedStream": self = .unsupportedStream
             default: self = .invalidRequest
             }
         }
@@ -39,13 +38,11 @@ final class RealtimeHistory {
     struct Drafts {
         struct Ticket: Sendable {
             let text: String
-            fileprivate let selection: UUID?
             fileprivate let connection: UUID
         }
 
         private(set) var generation = UUID()
         private var connection = UUID()
-        private var selection: UUID?
         private var account: [UInt8]?
         var hasAccount: Bool { account != nil }
 
@@ -57,40 +54,19 @@ final class RealtimeHistory {
             return true
         }
 
-        mutating func select(_ text: String) -> String {
-            guard hasAccount, !text.isEmpty else { return "" }
-            selection = generation
-            return text
-        }
-
-        mutating func edited(_ text: String) {
-            if text.isEmpty { selection = nil }
-        }
-
         func capture(_ text: String) -> Ticket {
-            Ticket(text: text, selection: selection, connection: connection)
+            Ticket(text: text, connection: connection)
         }
 
         func isValid(_ ticket: Ticket) -> Bool {
-            guard ticket.connection == connection, !ticket.text.isEmpty else { return false }
-            guard let origin = ticket.selection else { return true }
-            return hasAccount && origin == generation
+            ticket.connection == connection && !ticket.text.isEmpty
         }
 
-        mutating func restore(_ ticket: Ticket) -> String {
-            guard isValid(ticket) else { return "" }
-            selection = ticket.selection
-            return ticket.text
-        }
+        mutating func clear() { generation = UUID() }
 
-        mutating func clear() -> Bool {
-            generation = UUID()
-            return selection != nil
-        }
-
-        mutating func disconnect() -> Bool {
+        mutating func disconnect() {
             connection = UUID()
-            return clear()
+            clear()
         }
     }
 
@@ -111,7 +87,7 @@ final class RealtimeHistory {
         }
     }
 
-    private static func parseTasks(_ value: Any?) -> [TaskSummary] {
+    static func parseTasks(_ value: Any?) -> [TaskSummary] {
         (value as? [[String: Any]] ?? []).compactMap { task in
             guard let id = task["id"] as? Int, let title = task["title"] as? String,
                   let state = task["state"] as? String else { return nil }
@@ -130,12 +106,17 @@ final class RealtimeHistory {
 
     private let application: ApplicationCore?
     private var generation: UInt64
+    private var scope: (accountID: String?, target: String)?
+    private(set) var resumable: Continuation?
     nonisolated(unsafe) private let handle: OpaquePointer?
     private(set) var taskSummaries = [TaskSummary]()
     private(set) var previousTaskSummaries = [TaskSummary]()
     private(set) var localSnapshot: LocalSnapshot?
     private(set) var lastIssue: Failure?
     private(set) var receivedAttachmentIDs = [String]()
+    private var ledger: TaskLedger?
+    private var shownRevision: Int?
+    private(set) var storeDeclined = false
 
     private init(_ open: [String: Any], application: ApplicationCore?) throws {
         self.application = application
@@ -155,12 +136,31 @@ final class RealtimeHistory {
     convenience init(accountID: String?, target: String, retainHistoryItems: Bool = false, application: ApplicationCore? = nil) {
         try! self.init(["mode": "owner", "account": accountID ?? NSNull(), "target": target,
                         "retain": retainHistoryItems], application: application)
+        scope = (accountID, target)
     }
 
     convenience init(expectedSessionID: String, continuation: Continuation, accountID: String?, target: String,
                      application: ApplicationCore? = nil) throws {
         try self.init(["mode": "resume", "sessionId": expectedSessionID, "continuation": continuation.blob,
                        "account": accountID ?? NSNull(), "target": target], application: application)
+        scope = (accountID, target)
+        resumable = continuation
+    }
+
+    func select(_ continuation: Continuation?) { resumable = continuation }
+
+    func reconnect(_ generation: UInt64) {
+        self.generation = generation
+        if let scope { _ = makeContinuation(accountID: scope.accountID, target: scope.target) }
+    }
+
+    func resumed(sessionID: String, accountID: String?, target: String, retainHistoryItems: Bool) throws -> RealtimeHistory {
+        guard let resumable else {
+            return RealtimeHistory(accountID: accountID, target: target, retainHistoryItems: retainHistoryItems,
+                                   application: application)
+        }
+        return try RealtimeHistory(expectedSessionID: sessionID, continuation: resumable, accountID: accountID,
+                                   target: target, application: application)
     }
 
     deinit {
@@ -172,7 +172,48 @@ final class RealtimeHistory {
     }
 
     func receive(_ event: [String: Any]) throws -> [[String: Any]] {
-        try call(["op": "receive", "event": event]) as? [[String: Any]] ?? []
+        let replies = try call(["op": "receive", "event": event]) as? [[String: Any]] ?? []
+        guard let ledger else { return replies }
+        do {
+            let stored = try ledger.receive(event)
+            if ledger.revision != shownRevision { try show(ledger) }
+            return stored
+        } catch TaskLedger.Failure.declined {
+            ledger.end()
+            storeDeclined = !ledger.isForgotten
+            try leaveStore(event, forget: false)
+            return []
+        } catch {
+            lastIssue = .unavailable
+            return []
+        }
+    }
+
+    func nextPages() throws -> (replies: [[String: Any]], more: Bool) {
+        if let ledger { return try ledger.nextPages() }
+        let slice = try call(["op": "stream"]) as? [String: Any]
+        return (slice?["replies"] as? [[String: Any]] ?? [], slice?["more"] as? Bool == true)
+    }
+
+    func store(in ledger: TaskLedger) throws {
+        self.ledger = ledger
+        try show(ledger)
+    }
+
+    func forgetStore() {
+        guard let ledger else { return }
+        try? show(ledger)
+        if localSnapshot != nil { try? leaveStore(nil, forget: true) }
+    }
+
+    private func leaveStore(_ created: [String: Any]?, forget: Bool) throws {
+        ledger = nil
+        try call(["op": "leaveStore", "event": created ?? NSNull(), "forget": forget])
+    }
+
+    private func show(_ ledger: TaskLedger) throws {
+        shownRevision = ledger.revision
+        try call(["op": "showStored", "tasks": ledger.tasks])
     }
 
     func applyTask(_ command: RealtimeCommand) throws -> Bool {
@@ -191,31 +232,24 @@ final class RealtimeHistory {
         var request: [String: Any] = ["op": "makeContinuation", "account": accountID ?? NSNull(), "target": target]
         if let exitKind { request["exitKind"] = exitKind }
         guard let made = (try? call(request)) as? [String: Any], let blob = made["continuation"] as? String else { return nil }
-        return Self.continuation(from: made, blob: blob)
+        let continuation = Self.continuation(from: made, blob: blob)
+        resumable = continuation
+        return continuation
     }
 
     func takeReceivedAttachment(id: String) -> Data? {
         ((try? call(["op": "takeAttachment", "id": id])) as? String).flatMap { Data(base64Encoded: $0) }
     }
 
-    static func ledgerMutation(_ continuation: Continuation) -> [String: Any] {
-        ["type": "saveHistory", "continuation": continuation.blob]
+    func close() {
+        resumable = nil
+        _ = try? call(["op": "close"])
     }
-
-    static func ledgerContinuation(_ snapshot: [String: Any]) -> Continuation? {
-        guard snapshot["status"] as? String == "ok", let result = snapshot["result"] as? [String: Any],
-              let blob = result["continuation"] as? String else { return nil }
-        return continuation(from: result, blob: blob)
-    }
-
-    nonisolated static func ledgerCall(_ request: [String: Any]) throws -> [String: Any] {
-        guard let result = try ok(call(nil, request, now: 0)) as? [String: Any] else { throw Failure.invalidRequest }
-        return result
-    }
-
-    func close() { _ = try? call(["op": "close"]) }
     func clearSelectedText() { _ = try? call(["op": "clearSelectedText"]) }
-    func invalidateContinuation() { _ = try? call(["op": "invalidateContinuation"]) }
+    func invalidateContinuation() {
+        resumable = nil
+        _ = try? call(["op": "invalidateContinuation"])
+    }
 
     /// Same rule as the core's account and endpoint tokens: non-empty, no
     /// whitespace or control characters.

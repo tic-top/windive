@@ -5,21 +5,31 @@
 
 use serde_json::{Value, json};
 
+use super::scope::Scope;
 use super::value::{Object, integer, is_control, number, string, without_nulls};
+use crate::annotations::tuning::TOOLS;
 
-const PENS: [&str; 8] = ["pen", "pen2", "pen3", "pen4", "pen5", "pen6", "pen7", "text1"];
+const TEXT: &str = "text1";
+const GESTURES: [&str; 3] = ["stroke", "hold", "move"];
 const BYTE_LIMIT: usize = 65_536;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Preview {
     pub id: String,
-    pub tool: Option<String>,
+    ink: Option<Ink>,
     pub color: Option<String>,
     pub size: f64,
     pub at: Option<(f64, f64)>,
     pub text: String,
-    pub points: Vec<(f64, f64)>,
+    kind: Option<String>,
     bytes: usize,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Ink {
+    fields: Object,
+    points: Vec<Value>,
+    writes: bool,
 }
 
 /// Where a preview is drawn: frame size in pixels and the display it covers.
@@ -43,16 +53,19 @@ fn color_name(value: Option<&Value>) -> Option<String> {
     string(value).filter(|name| name.len() <= 16).map(str::to_lowercase)
 }
 
-fn axis(part: &str) -> Option<f64> {
-    if !part.bytes().all(|byte| byte.is_ascii_digit() || byte == b'.') {
-        return None;
-    }
-    part.parse::<f64>().ok().filter(|value| value.is_finite() && *value >= 0.0)
+fn axis(part: &str) -> bool {
+    let digits = part.strip_prefix(['+', '-']).unwrap_or(part);
+    digits.bytes().all(|byte| byte.is_ascii_digit() || byte == b'.')
+        && digits.parse::<f64>().is_ok_and(f64::is_finite)
 }
 
 impl Preview {
     pub fn is_ink(&self) -> bool {
-        self.tool.is_some()
+        self.ink.is_some()
+    }
+
+    pub fn scope(&self) -> Scope {
+        self.kind.as_deref().map_or(Scope::Keyboard, Scope::of)
     }
 
     pub fn begin(id: &str, begin: &Object) -> Option<Preview> {
@@ -64,35 +77,34 @@ impl Preview {
         let preview = fields.get("preview").and_then(Value::as_object).map(without_nulls);
         let mut draft = Preview {
             id: id.to_owned(),
-            tool: None,
+            ink: None,
             color: None,
             size: 15.0,
             at: None,
             text: String::new(),
-            points: Vec::new(),
+            kind: kind.map(str::to_owned),
             bytes: 0,
         };
         if kind == Some("computer.ink") {
-            let preview = preview?;
-            let tool = string(preview.get("tool")).filter(|tool| PENS.contains(tool))?;
-            if string(preview.get("gesture").or(Some(&json!("stroke")))) != Some("stroke")
-                || preview.contains_key("canvas_id")
-            {
+            let mut preview = preview?;
+            let tool = string(preview.get("tool")).filter(|tool| TOOLS.contains(tool))?;
+            let gesture = string(preview.get("gesture").or(Some(&json!("stroke")))).unwrap_or_default().to_owned();
+            if !GESTURES.contains(&gesture.as_str()) || preview.contains_key("canvas_id") {
                 return None;
             }
-            let seed = preview.get("points")?.as_array()?;
-            draft.tool = Some(tool.to_owned());
-            draft.color = color_name(preview.get("color"));
-            draft.size = match preview.get("size") {
-                Some(raw) => number(Some(raw)).filter(|size| *size > 0.0)?,
-                None if tool == "text1" => 17.0,
-                None => 3.0,
-            };
-            if !draft.append_points(seed) {
+            if preview.get("size").is_some_and(|size| number(Some(size)).is_none_or(|size| size <= 0.0)) {
                 return None;
             }
-            if let Some(initial) = preview.get("text")
-                && (tool != "text1" || !draft.append_text(string(Some(initial))?))
+            let writes = tool == TEXT;
+            let seed = preview.remove("points")?;
+            let text = preview.remove("text");
+            preview.remove("drawing_id");
+            draft.ink = Some(Ink { fields: preview, points: Vec::new(), writes });
+            if !draft.append_points(seed.as_array()?) {
+                return None;
+            }
+            if let Some(initial) = text
+                && (!writes || !draft.append_text(string(Some(&initial))?))
             {
                 return None;
             }
@@ -129,7 +141,7 @@ impl Preview {
     /// Applies a `delta`; false when the draft became invalid and must go.
     pub fn append(&mut self, update: &Object) -> bool {
         match string(update.get("field")) {
-            Some("text") if !self.is_ink() || self.tool.as_deref() == Some("text1") => {
+            Some("text") if self.ink.as_ref().is_none_or(|ink| ink.writes) => {
                 string(update.get("append")).is_some_and(|value| self.append_text(value))
             }
             Some("points") if self.is_ink() => match update.get("append").and_then(Value::as_array) {
@@ -150,33 +162,41 @@ impl Preview {
     }
 
     fn append_points(&mut self, values: &[Value]) -> bool {
-        let Some(values) = values.iter().map(Value::as_str).collect::<Option<Vec<_>>>() else { return false };
-        let capacity: usize = if self.tool.as_deref() == Some("text1") { 1 } else { 2048 };
-        if values.len() > capacity.saturating_sub(self.points.len()) {
+        let Some(ink) = &mut self.ink else { return false };
+        let capacity: usize = if ink.writes { 1 } else { 2048 };
+        if values.len() > capacity.saturating_sub(ink.points.len()) {
             return false;
         }
         for value in values {
-            if value.len() > 48 || value.len() > BYTE_LIMIT - self.bytes {
+            let Some(text) = value.as_str().filter(|text| text.len() <= 48) else { return false };
+            if text.len() > BYTE_LIMIT - self.bytes || !text.split_once(',').is_some_and(|(x, y)| axis(x) && axis(y)) {
                 return false;
             }
-            let pair: Vec<&str> = value.split(',').collect();
-            let [x, y] = pair[..] else { return false };
-            let (Some(x), Some(y)) = (axis(x), axis(y)) else { return false };
-            self.bytes += value.len();
-            self.points.push((x, y));
+            self.bytes += text.len();
+            ink.points.push(value.clone());
         }
         true
+    }
+
+    pub fn draft(&self) -> Option<Value> {
+        let ink = self.ink.as_ref()?;
+        let mut fields = ink.fields.clone();
+        fields.insert("points".into(), Value::Array(ink.points.clone()));
+        if ink.writes {
+            fields.insert("text".into(), json!(self.text));
+        }
+        Some(Value::Object(fields))
     }
 
     pub fn to_json(&self) -> Value {
         json!({
             "id": self.id,
-            "tool": self.tool,
+            "tool": self.ink.as_ref().and_then(|ink| ink.fields.get("tool")),
             "color": self.color,
             "size": self.size,
             "at": self.at.map(|(x, y)| [x, y]),
             "text": self.text,
-            "points": self.points.iter().map(|(x, y)| [x, y]).collect::<Vec<_>>(),
+            "points": self.ink.as_ref().map_or(&[][..], |ink| &ink.points),
         })
     }
 
@@ -193,27 +213,18 @@ impl Preview {
         let scale_y = bh / frame.height as f64;
         let project = |(x, y): (f64, f64)| {
             (x <= (frame.width - 1) as f64 && y <= (frame.height - 1) as f64)
-                .then_some(((x + 0.5) * scale_x, (y + 0.5) * scale_y))
+                .then_some((x * scale_x, y * scale_y))
         };
-        if self.is_ink() && self.tool.as_deref() != Some("text1") {
-            if self.points.is_empty() {
-                return None;
-            }
-            let projected: Vec<_> = self.points.iter().copied().map(project).collect::<Option<_>>()?;
-            return Some(Mark {
-                points: projected,
-                text: None,
-                color: self.color.clone(),
-                size: (self.size * scale_x.min(scale_y)).clamp(1.0, 12.0),
-            });
+        if self.is_ink() {
+            return None;
         }
         if self.text.is_empty() {
             return None;
         }
-        let anchor = match self.at.or_else(|| self.points.first().copied()) {
+        let anchor = match self.at {
             Some(point) => project(point)?,
             None => {
-                if self.is_ink() || bh <= (row + 1) as f64 * 36.0 {
+                if bh <= (row + 1) as f64 * 36.0 {
                     return None;
                 }
                 (16.0, bh - (row + 1) as f64 * 36.0)
@@ -266,7 +277,7 @@ pub fn marks(previews: &[Preview], frame: &Frame) -> Vec<Mark> {
         .iter()
         .filter_map(|preview| {
             let mark = preview.mark(frame, row)?;
-            if !preview.is_ink() && preview.at.is_none() {
+            if preview.at.is_none() {
                 row += 1;
             }
             Some(mark)

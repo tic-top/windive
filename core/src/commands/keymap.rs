@@ -1,5 +1,5 @@
 //! Keys the model names with Mac semantics, turned into what each platform
-//! should press. The model is trained on the original Mac client
+//! should press. Input commands use Mac key names
 //! (macOS baseline: `press`/`hotkey`/`hold` read `key`, `name` or
 //! `character`; symbolic hotkeys resolve through the system shortcut table),
 //! so on Windows the same intent needs other keys: ⌘C is Ctrl+C, ⌘Tab is
@@ -15,13 +15,14 @@
 use crate::session_info::Platform;
 
 use super::Failure;
+use super::hotkeys::Hotkey;
 
 /// The key a command names, before translation (see `Command::key`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Key {
     Keys(Vec<String>),
     Character(String),
-    Symbolic(String),
+    Symbolic(&'static Hotkey),
 }
 
 /// What the platform presses.
@@ -29,7 +30,7 @@ pub enum Key {
 pub enum Press {
     Chords(Vec<Vec<&'static str>>),
     Character(String),
-    Symbolic(&'static str),
+    Symbolic(&'static Hotkey),
 }
 
 /// Keys both platforms name the same way.
@@ -179,15 +180,9 @@ pub fn unshifted(character: &str) -> String {
 /// The keys `key` presses on `platform`.
 pub fn translate(key: &Key, platform: Platform) -> Result<Press, Failure> {
     match (key, platform) {
-        (Key::Symbolic(name), Platform::MacOS) => {
-            super::command::SYMBOLIC_HOTKEYS.iter().copied().find(|n| n == name).map(Press::Symbolic).ok_or(Failure::Unsupported)
-        }
-        (Key::Symbolic(name), Platform::Windows) => Ok(Press::Chords(vec![match name.as_str() {
-            "spotlight" => vec!["win", "s"],
-            "space_left" => vec!["win", "ctrl", "left"],
-            "space_right" => vec!["win", "ctrl", "right"],
-            _ => return Err(Failure::Unsupported),
-        }])),
+        (Key::Symbolic(hotkey), Platform::MacOS) => Ok(Press::Symbolic(hotkey)),
+        (Key::Symbolic(hotkey), Platform::Windows) if hotkey.windows.is_empty() => Err(Failure::Unsupported),
+        (Key::Symbolic(hotkey), Platform::Windows) => Ok(Press::Chords(vec![hotkey.windows.to_vec()])),
         (Key::Character(character), Platform::MacOS) => Ok(Press::Character(character.clone())),
         (Key::Character(character), Platform::Windows) => {
             let mut chars = character.chars();
@@ -229,7 +224,7 @@ impl Press {
         match self {
             Self::Chords(chords) => serde_json::json!({"chords": chords}),
             Self::Character(character) => serde_json::json!({"character": character}),
-            Self::Symbolic(name) => serde_json::json!({"symbolic": name}),
+            Self::Symbolic(hotkey) => serde_json::json!({"symbolic": hotkey.name, "id": hotkey.system_id}),
         }
     }
 }

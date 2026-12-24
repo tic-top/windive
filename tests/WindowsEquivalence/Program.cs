@@ -80,9 +80,21 @@ static class Probe
             Events.Add(new() { [handover ? "handover_to" : Dragging ? "drag_to" : "move_to"] = At(target) });
         }
 
-        public void Perform(JsonElement action)
+        public Task<KeyboardProtection.Focus> KeyboardFocus(CancellationToken token) =>
+            Task.FromResult(KeyboardProtection.Focus.Ordinary);
+
+        public nint ForegroundWindow => 1;
+
+        public bool StartOpensSearch(nint from, nint to) => false;
+
+        public Stroke.Play[] Perform(JsonElement action)
         {
-            if (Held.TryApply(action)) return;
+            if (action.GetProperty("type").GetString() is "click" or "double_click" or "keypress" or "type") return Held.Strokes(action);
+            if (action.GetProperty("type").GetString() is "hold" or "drag")
+            {
+                Held.Apply(action);
+                return [];
+            }
             var plan = Desktop.PlanAtPointer(action);
             if (action.GetProperty("type").GetString() == "scroll")
             {
@@ -90,9 +102,10 @@ static class Probe
                 int right = plan.Where(sent => sent.Flags == 4096).Sum(sent => sent.Delta);
                 int up = plan.Where(sent => sent.Flags == 2048).Sum(sent => sent.Delta);
                 Events.Add(new() { ["wheel"] = new JsonArray(right, up), ["at"] = At(Position) });
-                return;
+                return [];
             }
             foreach (var sent in plan) Record(sent);
+            return [];
         }
 
         void Record(Desktop.Sent sent)
@@ -130,7 +143,12 @@ static class Probe
             Events.Add(new() { ["key"] = name, ["down"] = true, ["mods"] = mods });
         }
 
-        public void Release() => Held.Dispose();
+        public void Lift() => Held.Lift();
+        public void Release(bool keys)
+        {
+            if (keys) Held.Dispose();
+            else Held.ReleaseMouse();
+        }
         public void Present(Point? model, Point? user, double degrees) { }
     }
 

@@ -30,7 +30,13 @@ var release = Json(new { type = "computer.release" });
 var relative = Json(new { type = "computer.move", x = new { relative = -1 }, y = new { relative = 0 } });
 var last = new Point(-1, 1279);
 
-void Run(RealtimePointer pointer, JsonElement command) => pointer.Apply(pointer.Translate(command, frame));
+void Run(RealtimePointer pointer, JsonElement command)
+{
+    var action = pointer.Translate(command, frame);
+    if (action.GetProperty("type").GetString() is "hold" or "keypress" or "type" or "click")
+        pointer.ApplyAsync(action, default).GetAwaiter().GetResult();
+    else pointer.Apply(action);
+}
 
 Check(display.Global(Point.Empty) == selected.Location);
 Check(display.Global(new Point(2559, 1599)) == last);
@@ -53,7 +59,7 @@ foreach (var width in new[] { 1, 1920, 4480, 65535, 65536 })
 }
 
 var host = new FakeHost(home);
-using (var pointer = new RealtimePointer(display, host))
+using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() })
 {
     Check(pointer.RequiresAbsoluteMove);
     Throws<InvalidDataException>(() => pointer.Translate(relative, frame));
@@ -101,7 +107,6 @@ using (var pointer = new RealtimePointer(display, host))
     pointer.ReturnWhenIdle();
     Check(host.Events.SequenceEqual(["hold", "move -1,1279", "drag", "move -3,1279", "up", "keyUp", "move 700,120"]));
     Check(!pointer.Dragging && host.User is null && host.Position == home && host.Model == new Point(-3, 1279));
-    // Moved by the user since: the pointer stays where the user put it.
     Run(pointer, first);
     host.Position = new Point(40, 40);
     pointer.ReturnWhenIdle();
@@ -112,7 +117,7 @@ using (var pointer = new RealtimePointer(display, host))
 }
 
 host = new FakeHost(selected.Location);
-using (var pointer = new RealtimePointer(display, host))
+using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() })
 {
     Check(!pointer.RequiresAbsoluteMove && pointer.ModelPosition == Point.Empty);
     Run(pointer, click);
@@ -139,7 +144,7 @@ using (var pointer = new RealtimePointer(display, host))
 foreach (bool takeover in new[] { false, true })
 {
     host = new FakeHost(home);
-    using var pointer = new RealtimePointer(display, host);
+    using var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() };
     Run(pointer, first);
     Run(pointer, drag);
     host.Position = new Point(480, 280);
@@ -150,7 +155,7 @@ foreach (bool takeover in new[] { false, true })
 }
 
 host = new FakeHost(home);
-using (var pointer = new RealtimePointer(display, host))
+using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() })
 {
     Run(pointer, first);
     Run(pointer, drag);
@@ -165,7 +170,7 @@ using (var pointer = new RealtimePointer(display, host))
 }
 
 host = new FakeHost(home);
-using (var pointer = new RealtimePointer(display, host))
+using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() })
 {
     Run(pointer, first);
     Run(pointer, drag);
@@ -178,7 +183,7 @@ using (var pointer = new RealtimePointer(display, host))
 }
 
 host = new FakeHost(home);
-using (var pointer = new RealtimePointer(display, host))
+using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() })
 {
     Run(pointer, first);
     host.FailAction = true;
@@ -187,24 +192,45 @@ using (var pointer = new RealtimePointer(display, host))
 }
 
 host = new FakeHost(home);
-using (var pointer = new RealtimePointer(display, host))
+using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() })
 {
     Run(pointer, first);
     var stale = pointer.Translate(click, frame);
     host.Events.Clear();
     Run(pointer, relative);
-    Throws<OperationCanceledException>(() => pointer.Apply(stale));
+    Throws<OperationCanceledException>(() => pointer.ApplyAsync(stale, default).GetAwaiter().GetResult());
     Check(host.Events.SequenceEqual(["move -3,1279"]));
 }
 
 host = new FakeHost(home);
-using (var pointer = new RealtimePointer(display, host))
+using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() })
+{
+    Run(pointer, first);
+    host.Position = new Point(-300, 900);
+    pointer.TakeOver();
+    Check(host.Position == home && host.User is null && host.Model is null);
+}
+foreach (var letGo in new Action<RealtimePointer>[] { pointer => pointer.TakeOver(), pointer => pointer.Yield(releaseKeys: false) })
+{
+    int takeovers = 0;
+    host = new FakeHost(home);
+    using var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual(), UserInput = _ => takeovers++ };
+    Run(pointer, first);
+    host.MovedDuringMove = new Point(-310, 905);
+    letGo(pointer);
+    Check(host.Position == new Point(-310, 905) && host.MovedDuringMove is null && takeovers == 0 && host.User is null && host.Model is null);
+    pointer.FollowPosition();
+    Run(pointer, first);
+    Check(host.Position == new Point(-1, 1279));
+}
+host = new FakeHost(home);
+using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() })
 {
     Throws<InvalidDataException>(() => Run(pointer, click));
     Check(host.Events.Count == 0);
 }
 host = new FakeHost(home);
-using (var pointer = new RealtimePointer(display, host))
+using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() })
 {
     Run(pointer, first);
     // The user moves the pointer during the click: it is not pulled back, and the next action is a takeover.
@@ -219,7 +245,7 @@ using (var pointer = new RealtimePointer(display, host))
 }
 
 host = new FakeHost(home);
-using (var pointer = new RealtimePointer(display, host))
+using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() })
 {
     Run(pointer, first);
     Throws<InvalidDataException>(() => Run(pointer, Json(new { type = "computer.angle", degrees = 361 })));
@@ -269,8 +295,8 @@ using (var pointer = new RealtimePointer(display, handHost)
     await Hover(320, 620);
     handHost.Position = left + new Size(2, 0);
     decision = pointer.ReturnWhenIdle();
-    Check(decision is { Moved: false, Reason: "user_moved" } && decision.Expected == left &&
-          decision.Position == left + new Size(2, 0) && handHost.Position == left + new Size(2, 0) && handHost.User is null);
+    Check(decision is { Moved: true, Reason: null } && decision.Expected == left &&
+          decision.Position == left + new Size(2, 0) && handHost.Position == home && handHost.User is null);
     Check(pointer.ReturnWhenIdle() is { Moved: false, Reason: "not_borrowed" });
 }
 // The client trace a live hand check writes (SKYDIVE_TRACE): meta first, then control events and notes, one per line.
@@ -280,13 +306,15 @@ var tracedWheel = new NativeCommands.Wheel(() => (3, 3)) { Traced = record => cl
 tracedWheel.Deltas(0, -120);
 clientTrace.Note("handback", new { outcome = "moved", reason = (string?)null, position = new[] { 1, 2 } });
 clientTrace.Control("out", """{"type":"computer.command.results"}""");
+clientTrace.Control("in", """{"type":"memory.update","update":{"upsert_tasks":[{"title":"synthetic trace title"}]}}""");
 // Read while the writer is still open, as the summary or an editor would during a session (Windows shares it).
 string traceText;
 using (var reader = new StreamReader(new FileStream(Path.Combine(traceDirectory, "events.jsonl"), FileMode.Open, FileAccess.Read,
            FileShare.ReadWrite | FileShare.Delete)))
     traceText = reader.ReadToEnd();
 var traceLines = traceText.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JsonDocument.Parse(line).RootElement).ToArray();
-Check(traceLines.Length == 4 && traceLines[0].GetProperty("kind").GetString() == "meta" &&
+Check(!traceText.Contains("synthetic trace title") && traceLines[4].GetProperty("event").GetProperty("type").GetString() == "memory.update");
+Check(traceLines.Length == 5 && traceLines[0].GetProperty("kind").GetString() == "meta" &&
       traceLines[0].GetProperty("client").GetString() == "openskydive-windows");
 Check(traceLines[1].GetProperty("what").GetString() == "wheel" && traceLines[1].GetProperty("delta").GetInt64() == -144 &&
       traceLines[1].GetProperty("kind").GetString() == "note" && traceLines[1].GetProperty("t").GetDouble() >= 0);
@@ -375,6 +403,264 @@ using (var pointer = new RealtimePointer(display, takeoverHost) { CursorSpeed = 
     (path, error) = await Travel(pointer, takeoverHost, to);
     Check(error is null && path.Count is > 1 and < 29 && path[^1] == display.Global(new Point(1359, 1599)));
 }
+foreach (var focus in new[] { KeyboardProtection.Focus.Password, KeyboardProtection.Focus.Unavailable })
+{
+    host = new FakeHost(home) { Keyboard = focus };
+    using var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() };
+    foreach (var refused in new object[] {
+        new { type = "computer.text", text = "sample" }, new { type = "computer.press", key = "tab" },
+        new { type = "computer.hold", key = "shift" }, new { type = "computer.hotkey", name = "spotlight" } })
+        Throws<OperationCanceledException>(() => Run(pointer, Json(refused)));
+    Check(host.Events.Count == 0 && host.FocusReads == 4);
+    Run(pointer, first);
+    Run(pointer, click);
+    Check(host.Events.SequenceEqual(["move -1,1279", "click"]) && host.FocusReads == 4);
+}
+host = new FakeHost(home);
+using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() })
+{
+    Run(pointer, Json(new { type = "computer.hold", key = "shift" }));
+    host.Keyboard = KeyboardProtection.Focus.Password;
+    Throws<OperationCanceledException>(() => Run(pointer, Json(new { type = "computer.press", key = "tab" })));
+    Check(host.Events.SequenceEqual(["hold", "keyUp"]));
+    host.Keyboard = KeyboardProtection.Focus.Ordinary;
+    Run(pointer, Json(new { type = "computer.press", key = "tab" }));
+    Check(host.Events[^1] == "keypress");
+}
+foreach (int stopped in Enumerable.Range(1, 6))
+{
+    const string text = "a😀b";
+    host = new FakeHost(home);
+    using var cancel = new CancellationTokenSource();
+    int sleeps = 0;
+    using (var pointer = new RealtimePointer(display, host)
+    {
+        Clock = new Motion.Clock(() => 0, (_, _) =>
+        {
+            if (++sleeps == stopped) cancel.Cancel();
+            return Task.CompletedTask;
+        })
+    })
+        Throws<OperationCanceledException>(() => pointer.ApplyAsync(
+            pointer.Translate(Json(new { type = "computer.text", text }), frame), cancel.Token).GetAwaiter().GetResult());
+    var typed = string.Concat(host.Typed);
+    Check(typed == (stopped <= 2 ? "a" : stopped <= 4 ? "a😀" : text) && host.Pending == 0 && host.Raised.SequenceEqual(host.Typed));
+}
+foreach (var stop in new[] { "none", "password", "press", "move", "cancel", "takeover", "takeover while reading",
+    "other window", "no window" })
+{
+    var sleeps = new List<ulong>();
+    ulong now = 0;
+    host = new FakeHost(home);
+    using var cancel = new CancellationTokenSource();
+    RealtimePointer? pointer = null;
+    pointer = new RealtimePointer(display, host)
+    {
+        Clock = new Motion.Clock(() => now, (deadline, token) =>
+        {
+            sleeps.Add(deadline - now);
+            now = deadline;
+            if (sleeps.Count != 60) return Task.CompletedTask;
+            if (stop == "password") host.Keyboard = KeyboardProtection.Focus.Password;
+            if (stop == "press") host.Pressed = true;
+            if (stop == "move") host.Position = new Point(5, 5);
+            if (stop == "cancel") cancel.Cancel();
+            if (stop == "takeover") pointer!.TakeOver();
+            if (stop == "other window") host.ForegroundWindow = 2;
+            if (stop == "no window") host.ForegroundWindow = 0;
+            return Task.CompletedTask;
+        })
+    };
+    if (stop == "takeover while reading") host.DuringFocus = () => { if (host.FocusReads == 3) pointer.TakeOver(); };
+    var text = new string('a', 15) + "😀" + new string('b', 5000);
+    Exception? error = null;
+    try { await pointer.ApplyAsync(pointer.Translate(Json(new { type = "computer.text", text }), frame), cancel.Token); }
+    catch (Exception thrown) { error = thrown; }
+    host.DuringFocus = null;
+    pointer.Dispose();
+    var typed = string.Concat(host.Typed);
+    if (stop is "none" or "move")
+        Check(error is null && typed == text && host.FocusReads == 314 && sleeps.Count == (text.Length - 1) * 2 &&
+              sleeps.All(delay => delay == 250_000) && (stop == "none") == (host.Position == home));
+    else if (stop is "password" or "other window" or "no window" or "takeover while reading")
+        Check(error is OperationCanceledException && typed == text[..31]);
+    else
+        Check(error is OperationCanceledException && typed == text[..31] && host.Lifted == 30);
+}
+foreach (var (stop, command, down) in new[] {
+    ("cancel", click, "click"), ("takeover", click, "click"), ("press", click, "click"),
+    ("cancel", Json(new { type = "computer.press", key = "tab" }), "keypress"),
+    ("takeover", Json(new { type = "computer.press", key = "tab" }), "keypress") })
+{
+    host = new FakeHost(home);
+    using var cancel = new CancellationTokenSource();
+    var sleeps = new List<ulong>();
+    ulong now = 0;
+    RealtimePointer? pointer = null;
+    using (pointer = new RealtimePointer(display, host)
+    {
+        CursorSpeed = 2,
+        Clock = new Motion.Clock(() => now, (deadline, token) =>
+        {
+            sleeps.Add(deadline - now);
+            now = deadline;
+            if (stop == "cancel") cancel.Cancel();
+            if (stop == "takeover") pointer!.TakeOver();
+            return Task.CompletedTask;
+        })
+    })
+    {
+        Run(pointer, first);
+        host.Events.Clear();
+        Exception? error = null;
+        try { await pointer.ApplyAsync(pointer.Translate(command, frame), cancel.Token); }
+        catch (Exception thrown) { error = thrown; }
+        Check(error is OperationCanceledException == (stop != "press") && sleeps.SequenceEqual([32_000_000UL]));
+        Check(host.Events[0] == down && host.Lifted == 1 && host.Pending == 0);
+    }
+}
+foreach (bool releaseKeys in new[] { false, true })
+{
+    host = new FakeHost(home);
+    using var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() };
+    Run(pointer, first);
+    Run(pointer, Json(new { type = "computer.hold", key = "shift" }));
+    Run(pointer, drag);
+    host.Position = new Point(5, 5);
+    pointer.Yield(releaseKeys);
+    Check(!host.Dragging && host.Held == !releaseKeys && pointer.RequiresAbsoluteMove && host.Model is null &&
+          host.Position == new Point(5, 5) && pointer.ExpectedPosition == host.Position);
+    Run(pointer, Json(new { type = "computer.press", key = "tab" }));
+    Run(pointer, first);
+}
+Check(ReplayStrokeFixtures() > 0);
+Console.WriteLine("PASS strokes: 32 ms clicks and keys, 0.25 ms text events, release on cancellation and takeover, typing while the user moves the pointer");
+foreach (bool moved in new[] { false, true })
+{
+    host = new FakeHost(home);
+    async Task Type(string text, KeyboardProtection.TextWindow window)
+    {
+        using var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() };
+        await pointer.ApplyAsync(pointer.Translate(Json(new { type = "computer.text", text }), frame), default, window);
+    }
+    var window = new KeyboardProtection.TextWindow();
+    await Type("first ", window);
+    if (moved) host.ForegroundWindow = 2;
+    Exception? stopped = null;
+    try { await Type("second", window); }
+    catch (OperationCanceledException error) { stopped = error; }
+    Check(stopped != null == moved && string.Concat(host.Typed) == (moved ? "first " : "first second"));
+    if (moved) continue;
+    host.ForegroundWindow = 3;
+    await Type(" third", new());
+    Check(string.Concat(host.Typed) == "first second third");
+}
+host = new FakeHost(home) { ForegroundWindow = 0 };
+using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() })
+{
+    Run(pointer, Json(new { type = "computer.text", text = "sample" }));
+    Throws<OperationCanceledException>(() => Run(pointer, Json(new { type = "computer.text", text = new string('a', 17) })));
+    Check(string.Concat(host.Typed) == "sample" + new string('a', 16));
+}
+foreach (var (before, after, sent) in new (nint, nint, bool)[] { (1, 2, false), (1, 0, false), (0, 2, true), (0, 0, true), (1, 1, true) })
+    foreach (var command in new object[] {
+        new { type = "computer.text", text = "sample" }, new { type = "computer.text", text = new string('a', 16) + "b" },
+        new { type = "computer.press", key = "return" }, new { type = "computer.hold", key = "shift" },
+        new { type = "computer.hotkey", name = "spotlight" } })
+    {
+        host = new FakeHost(home) { ForegroundWindow = before };
+        host.DuringFocus = () => { if (host.FocusReads == 1) host.ForegroundWindow = after; };
+        using var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() };
+        bool longText = Json(command).TryGetProperty("text", out var typed) && typed.GetString()!.Length > 16;
+        if (sent && !(longText && after == 0)) Run(pointer, Json(command));
+        else Throws<OperationCanceledException>(() => Run(pointer, Json(command)));
+        Check(sent ? host.Events.Count > 0 : host.Events.Count == 0 && host.FocusReads == 1);
+    }
+host = new FakeHost(home);
+host.DuringAction = () => host.ForegroundWindow++;
+using (var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() })
+    await pointer.ApplyAsync(Json(new { type = "keypress", chords = new[] { new[] { "shift", "home" }, ["delete"] } }), default);
+Check(host.Events.SequenceEqual(["keypress", "keypress"]));
+const string startMenu = @"C:\Windows\SystemApps\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\StartMenuExperienceHost.exe",
+    searchHost = @"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe",
+    otherProgram = @"C:\Program Files\Sample\Sample.exe", imitation = @"C:\Program Files\Sample\SearchHost.exe";
+foreach (var (windows, typedPieces) in new (string?[], int)[] {
+    ([startMenu, searchHost, searchHost], 3), ([startMenu, startMenu, searchHost], 3),
+    ([startMenu, otherProgram, otherProgram], 1), ([startMenu, imitation, imitation], 1), ([startMenu, null, null], 1),
+    ([searchHost, startMenu, startMenu], 1), ([otherProgram, searchHost, searchHost], 1),
+    ([startMenu, searchHost, otherProgram], 2), ([startMenu, searchHost, startMenu], 2) })
+{
+    var identities = windows.Distinct().ToList();
+    host = new FakeHost(home) { ForegroundWindow = 1 };
+    for (int index = 0; index < identities.Count; index++)
+        if (identities[index] is { } path) host.Programs[index + 1] = path;
+    host.DuringAction = () =>
+        { if (host.Typed.Count % 16 == 0 && host.Typed.Count < 48) host.ForegroundWindow = identities.IndexOf(windows[host.Typed.Count / 16]) + 1; };
+    using var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() };
+    var search = Json(new { type = "computer.text", text = new string('a', 48) });
+    if (typedPieces == 3) Run(pointer, search);
+    else Throws<OperationCanceledException>(() => Run(pointer, search));
+    Check(host.Typed.Count == typedPieces * 16);
+}
+Console.WriteLine("PASS input window: a change during the first focus read stops text, press, hold and hotkey; only Start may open Search");
+const int editControl = 50004, documentControl = 50030, paneControl = 50033;
+foreach (var name in new[] { "Edit", "EDIT", "RichEdit20W", "RICHEDIT50W", "WindowsForms10.Edit.app.0.141b42a_r7_ad1", "WindowsForms10.RichEdit50W.app.0.141b42a_r7_ad1" })
+    Check(KeyboardProtection.IsClassicEdit(name));
+foreach (var name in new[] { "", "Button", "Editor", "WindowsForms10.Button.app.0.141b42a_r7_ad1", "WindowsForms10.Window.8.Edit.app", "Chrome_WidgetWin_1" })
+    Check(!KeyboardProtection.IsClassicEdit(name));
+(KeyboardProtection.Focus? Focus, int Milliseconds) Ask(bool browser, Func<int, (KeyboardProtection.Focus, int)> read)
+{
+    for (int elapsed = 0; elapsed < 1000; elapsed += 20)
+    {
+        var (focus, control) = read(elapsed);
+        if (KeyboardProtection.Settle(focus, control, browser, TimeSpan.FromMilliseconds(elapsed)) is { } settled)
+            return (settled, elapsed);
+    }
+    return (null, 1000);
+}
+var (plainFocus, secretFocus, missingFocus) =
+    (KeyboardProtection.Focus.Ordinary, KeyboardProtection.Focus.Password, KeyboardProtection.Focus.Unavailable);
+Check(Ask(true, _ => (plainFocus, editControl)) == (plainFocus, 0));
+Check(Ask(true, elapsed => elapsed < 300 ? (plainFocus, paneControl) : (secretFocus, editControl)) == (secretFocus, 300));
+Check(Ask(true, _ => (plainFocus, documentControl)) == (plainFocus, 500));
+Check(Ask(true, _ => (plainFocus, 0)) == (plainFocus, 500));
+Check(Ask(false, _ => (plainFocus, paneControl)) == (plainFocus, 0));
+Check(Ask(true, _ => (missingFocus, 0)) == (null, 1000));
+Check(Ask(true, _ => (plainFocus, editControl)) == (plainFocus, 0) &&
+      Ask(true, elapsed => elapsed < 100 ? (plainFocus, documentControl) : (secretFocus, editControl)) == (secretFocus, 100));
+Check(Ask(true, _ => (plainFocus, documentControl)) == (plainFocus, 500) &&
+      Ask(true, elapsed => elapsed < 480 ? (plainFocus, documentControl) : (secretFocus, editControl)) == (secretFocus, 480));
+Console.WriteLine("PASS browser focus: first answer, repeated answer and page change all wait for a concrete control");
+
+using (var application = new ApplicationCore())
+{
+    application.Dispatch("start", new() { ["voice"] = false });
+    application.Dispatch("server", new() { ["expectedSessionId"] = "test",
+        ["event"] = System.Text.Json.Nodes.JsonNode.Parse("""{"type":"session.created","session":{"id":"test"}}""") });
+    application.Dispatch("submit");
+    var receipts = new List<JsonElement>();
+    host = new FakeHost(home) { Keyboard = KeyboardProtection.Focus.Password };
+    using var pointer = new RealtimePointer(display, host) { Clock = Motion.Clock.Virtual() };
+    var runner = new NativeCommands(application, value => receipts.Add(Json(value).GetProperty("results")[0]),
+        async (command, stamp, token) =>
+        {
+            await pointer.ApplyAsync(pointer.Translate(command, frame), token);
+            return new();
+        }, () => Task.CompletedTask, () => { }) { ReleaseInput = pointer.TakeOver };
+    long batch = 0, ntp = 3_908_988_800_000;
+    runner.NowNtp = () => ntp;
+    Task Ready(string id, JsonElement command) => runner.AcceptAsync(Json(new { type = "computer.commands", batch_seq = ++batch,
+        updates = new[] { new { op = "ready", command_id = id, input_video_capture_ntp_ms = ++ntp, command } } }));
+    await Ready("refused", Json(new { type = "computer.text", text = "sample" }));
+    Check(!runner.Stopped && host.Typed.Count == 0 && receipts.Count == 1 &&
+          receipts[0].GetProperty("status").GetString() == "failed" && receipts[0].GetProperty("code").GetString() == "execution_failed");
+    host.Keyboard = KeyboardProtection.Focus.Ordinary;
+    ntp++;
+    await Ready("typed", Json(new { type = "computer.text", text = "sample" }));
+    Check(receipts.Count == 2 && receipts[1].GetProperty("status").GetString() == "succeeded" && string.Concat(host.Typed) == "sample");
+}
+Console.WriteLine("PASS keyboard focus: password and unavailable refuse text, press, hold and hotkey; long text stops between pieces; the session goes on");
+
 var userHost = new FakeHost(home) { PointsPerPixel = 0.5 };
 using (var application = new ApplicationCore())
 {
@@ -411,7 +697,7 @@ using (var application = new ApplicationCore())
     userHost.DuringPresent = null;
     Check(failure is null && !runner.Stopped && physical.SequenceEqual([ApplicationCore.ControlKind.Move]));
     Check(receipts.Count == 2 && receipts[1].GetProperty("command_id").GetString() == "moved" &&
-          receipts[1].GetProperty("status").GetString() == "skipped" && receipts[1].GetProperty("code").GetString() == "user_input");
+          receipts[1].GetProperty("status").GetString() == "interrupted" && receipts[1].GetProperty("code").GetString() == "user_input");
     Check(pointer.RequiresAbsoluteMove && userHost.Position == new Point(5, 5) && userHost.Model is null);
     await Ready("after", first);
     Check(receipts.Count == 3 && receipts[2].GetProperty("status").GetString() == "succeeded" &&
@@ -455,7 +741,7 @@ using (var application = new ApplicationCore())
     pressedHost.DuringPresent = null;
     Check(physical.SequenceEqual([ApplicationCore.ControlKind.ClickPulse]));
     Check(!runner.Stopped && receipts.Count == 2 && receipts[1].GetProperty("command_id").GetString() == "pressed" &&
-          receipts[1].GetProperty("status").GetString() == "skipped" && receipts[1].GetProperty("code").GetString() == "user_input");
+          receipts[1].GetProperty("status").GetString() == "interrupted" && receipts[1].GetProperty("code").GetString() == "user_input");
     pressedHost.Pressed = false;
     await Ready("after", first);
     Check(receipts.Count == 3 && receipts[2].GetProperty("status").GetString() == "succeeded");
@@ -474,6 +760,38 @@ Console.WriteLine("PASS motion: balanced 600 pt in 15 steps, drag follows each s
     $"shared motion fixtures {motionRows} rows, {motionSteps} steps through the C ABI, " +
     $"{driftRows} rows off by up to {driftMax} ULP of the move scale (limit {driftLimit})");
 
+CheckBufferSize();
+Check(new[] { "system", "black", "cua", "clickEffects", "skydive", "other", null }.Select(CursorTreatments.Named).SequenceEqual([
+    CursorTreatment.System, CursorTreatment.Black, CursorTreatment.Cua, CursorTreatment.ClickEffects, CursorTreatment.Skydive,
+    CursorTreatment.Skydive, CursorTreatment.Skydive]));
+Check(CursorTreatments.Dart().Length == 4 && CursorTreatments.Dart()[0] == (0, 0));
+var sharedHost = new FakeHost(home);
+using (var pointer = new RealtimePointer(display, sharedHost, CursorTreatment.System) { Clock = Motion.Clock.Virtual() })
+{
+    Run(pointer, first);
+    Run(pointer, click);
+    Check(sharedHost.User is null && !pointer.Borrowed && pointer.ReturnWhenIdle().Reason == "not_borrowed" && sharedHost.Position == last);
+    Run(pointer, Json(new { type = "computer.angle", degrees = 30 }));
+    Check(pointer.Borrowed && sharedHost.User == last);
+    Run(pointer, Json(new { type = "computer.angle", degrees = 0 }));
+    Check(!pointer.Borrowed && sharedHost.User is null);
+    pointer.TakeOver();
+    Check(sharedHost.Position == last && sharedHost.Model is null);
+}
+Console.WriteLine($"PASS cursor styles: {ReplayEffectFixtures()} effect frames; the system style moves the user's pointer and leaves it there");
+{
+    var travelHost = new FakeHost(home) { PointsPerPixel = 0.5 };
+    using var pointer = new RealtimePointer(display, travelHost) { CursorSpeed = 1, Clock = Motion.Clock.Virtual() };
+    await pointer.ApplyAsync(pointer.Translate(first, frame), default);
+    Check(travelHost.Travels.Count == 0);
+    await Travel(pointer, travelHost, to);
+    Check(travelHost.Travels is [var travel] && travel.From == display.Global(new Point(2559, 1599)) &&
+        travel.Target == display.Global(new Point(1359, 1599)) && Math.Abs(travel.Seconds - 0.115384616) < 1e-9);
+    pointer.Apply(pointer.Translate(drag, frame));
+    await Travel(pointer, travelHost, back);
+    Check(travelHost.Travels.Count == 1);
+}
+
 uint process = (uint)Environment.ProcessId;
 uint applied = 0;
 bool ApplyAffinity(uint value) { applied = value; return true; }
@@ -482,9 +800,77 @@ Check(!WindowCapturePolicy.ApplyToOwnedWindow(process, _ => false, () => throw n
 Check(!WindowCapturePolicy.ApplyToOwnedWindow(process, ApplyAffinity, () => null));
 Check(!WindowCapturePolicy.ApplyToOwnedWindow(process, ApplyAffinity, () => 1));
 Check(WindowCapturePolicy.ApplyToOwnedWindow(process, ApplyAffinity, () => applied) && applied == 0x11);
+int includes = 0;
+Check(WindowCapturePolicy.Allows(true, () => throw new InvalidOperationException(), () => includes++) && includes == 1);
+Check(!WindowCapturePolicy.Allows(false, () => false, () => includes++) && WindowCapturePolicy.Allows(false, () => true, () => includes++) && includes == 1);
 Console.WriteLine("PASS virtual desktop, independent cursors, drag, takeover, stale targets, cleanup and window ownership");
 
 static string SourceDirectory([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
+
+static int ReplayStrokeFixtures()
+{
+    var root = Environment.GetEnvironmentVariable("SKYDIVE_CORE_FIXTURES") ??
+        Path.GetFullPath(Path.Combine(SourceDirectory(), "../../core/tests/fixtures"));
+    using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "stroke", "stroke.json")));
+    int rows = 0;
+    foreach (var row in document.RootElement.GetProperty("strokes").EnumerateArray())
+    {
+        var kind = (Stroke.Kind)row.GetProperty("kind").GetUInt32();
+        int keys = row.GetProperty("keys").GetInt32(), index = 0;
+        double textMs = row.TryGetProperty("textMs", out var delay) ? delay.GetDouble() : 0.25;
+        foreach (var expected in row.GetProperty("steps").EnumerateArray())
+            if (Stroke.At(kind, keys, index++, textMs) is not { } step || step.Key != expected.GetProperty("key").GetUInt32() ||
+                step.Down != expected.GetProperty("down").GetBoolean() || step.WaitNs != expected.GetProperty("waitNs").GetUInt64())
+                throw new InvalidOperationException($"stroke fixture row differs: {row}");
+        if (Stroke.At(kind, keys, index, textMs) != null) throw new InvalidOperationException($"stroke fixture row differs: {row}");
+        rows++;
+    }
+    return rows;
+}
+
+static void CheckBufferSize()
+{
+    var cursor = OverlayBufferSize.Fit(System.Drawing.Size.Empty, new(40, 50));
+    var ripple = OverlayBufferSize.Fit(cursor, new(3000, 1800));
+    var smaller = OverlayBufferSize.Fit(ripple, new(2900, 1700));
+    var shrunk = OverlayBufferSize.Fit(ripple, new(40, 50));
+    if (cursor != new System.Drawing.Size(64, 64) || ripple != new System.Drawing.Size(3008, 1856) || smaller != ripple ||
+        shrunk != cursor || OverlayBufferSize.Fit(cursor, new(64, 65)) != new System.Drawing.Size(64, 128))
+        throw new InvalidOperationException($"overlay buffer sizes differ: {cursor} {ripple} {smaller} {shrunk}");
+}
+
+static int ReplayEffectFixtures()
+{
+    var root = Environment.GetEnvironmentVariable("SKYDIVE_CORE_FIXTURES") ??
+        Path.GetFullPath(Path.Combine(SourceDirectory(), "../../core/tests/fixtures"));
+    using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "cursor", "effects.json")));
+    static double[] Numbers(JsonElement list) => [.. list.EnumerateArray().Select(item => item.GetDouble())];
+    int frames = 0;
+    foreach (var run in document.RootElement.GetProperty("runs").EnumerateArray())
+    {
+        var start = Numbers(run.GetProperty("start"));
+        using var effects = new CursorEffects(start[0], start[1]);
+        foreach (var step in run.GetProperty("steps").EnumerateArray())
+        {
+            double now = step.GetProperty("now").GetDouble();
+            if (step.TryGetProperty("to", out var target))
+            {
+                var to = Numbers(target);
+                Check(effects.Event(step.GetProperty("pressed").GetBoolean(), to[0], to[1], now, step.GetProperty("reduced").GetBoolean()) ==
+                    step.GetProperty("active").GetBoolean());
+            }
+            var marks = effects.At(now, run.GetProperty("scale").GetDouble());
+            var expected = step.GetProperty("marks").EnumerateArray().Select(Numbers).ToArray();
+            Check(marks.Count == expected.Length && ReferenceEquals(marks.Array, effects.At(now, run.GetProperty("scale").GetDouble()).Array));
+            foreach (var (mark, values) in marks.Zip(expected))
+                Check(new[] { mark.FromX, mark.FromY, mark.ToX, mark.ToY, mark.Width, mark.Radius, mark.Opacity, mark.Tint }
+                    .Zip(values).All(pair => Math.Abs(pair.First - pair.Second) <= 1e-9));
+            frames++;
+        }
+    }
+    Check(frames == 10);
+    return frames;
+}
 
 static (int Rows, int Steps, int DriftRows, ulong DriftMax, ulong Limit) ReplayMotionFixtures()
 {
@@ -587,6 +973,8 @@ sealed class FakeHost(Point position) : RealtimePointer.IHost
     public List<string> Events { get; } = [];
     public List<bool> HandoverMoves { get; } = [];
     public List<Point?> Presented { get; } = [];
+    public List<(Point From, Point Target, double Seconds)> Travels { get; } = [];
+    public void Travel(Point from, Point target, double seconds) => Travels.Add((from, target, seconds));
     public Action? DuringPresent;
     bool held;
 
@@ -609,22 +997,67 @@ sealed class FakeHost(Point position) : RealtimePointer.IHost
         Events.Add($"move {target.X},{target.Y}");
     }
 
-    public void Perform(JsonElement action)
+    public KeyboardProtection.Focus Keyboard = KeyboardProtection.Focus.Ordinary;
+    public nint ForegroundWindow { get; set; } = 1;
+    public Dictionary<nint, string> Programs { get; } = [];
+    public bool StartOpensSearch(nint from, nint to) =>
+        KeyboardProtection.StartOpensSearch(Programs.GetValueOrDefault(from), Programs.GetValueOrDefault(to), @"C:\Windows");
+    public int FocusReads;
+    public Action? DuringFocus;
+    public List<string> Typed { get; } = [];
+    public List<string> Raised { get; } = [];
+    Desktop.HeldInput? keyboard;
+    Desktop.HeldInput Keys => keyboard ??= Desktop.HeldInput.Recording(sent =>
+        ((sent.Flags & 2) == 0 ? Typed : Raised).Add(((char)sent.Scan).ToString()));
+
+    public Task<KeyboardProtection.Focus> KeyboardFocus(CancellationToken token)
+    {
+        FocusReads++;
+        DuringFocus?.Invoke();
+        return Task.FromResult(Keyboard);
+    }
+
+    public int Lifted, Pending;
+    public bool Held => held;
+
+    public Stroke.Play[] Perform(JsonElement action)
     {
         if (FailAction) throw new IOException("Input failed");
         var type = action.GetProperty("type").GetString()!;
+        if (type is "click" or "keypress")
+            return [new(Stroke.Kind.Press, [() => Press(type)])];
+        if (type == "type")
+            return [.. Keys.Strokes(action).Select(stroke =>
+                stroke with { Press = [() => { stroke.Press[0](); Press(type); }] })];
         if (type == "drag") Dragging = true;
         if (type == "hold") held = true;
         Events.Add(type);
         DuringAction?.Invoke();
+        return [];
     }
 
-    public void Release()
+    void Press(string type)
+    {
+        Pending++;
+        Events.Add(type);
+        DuringAction?.Invoke();
+    }
+
+    public void Lift()
+    {
+        keyboard?.Lift();
+        Pending--;
+        Lifted++;
+    }
+
+    public void Release(bool keys)
     {
         if (BlockRelease) { BlockRelease = false; throw new IOException("Release blocked"); }
+        if (keys) while (Pending > 0) Lift();
         if (Dragging) Events.Add("up");
-        if (held) Events.Add("keyUp");
-        Dragging = held = false;
+        Dragging = false;
+        if (held && keys) Events.Add("keyUp");
+        held &= !keys;
     }
 
     public void Present(Point? model, Point? user, double degrees)
