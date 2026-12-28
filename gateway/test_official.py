@@ -10,6 +10,7 @@ import capabilities
 import harness
 import official_dsl
 import official_prompt
+import sglang_session
 from receipts import ReceiptLedger
 from server import Session
 from test_gateway import CORE, core_calls
@@ -174,16 +175,15 @@ class OfficialDslTests(unittest.TestCase):
         offered = capabilities.Capabilities.parse(OFFER, "macos")
         refused = {
             "move10,10 5200": "move SPEED needs timing.move_speed",
-            "spotlight": "unknown command",
             "f21": "unknown command",
         }
         self.assertIn("help", offered.named_keys())
         self.assertIsNone(offered.refusal(official_dsl.parse("f20", offered)))
         self.assertIsNone(offered.refusal(official_dsl.parse("space_left", offered)))
         self.assertIn(refused["move10,10 5200"], offered.refusal(official_dsl.parse("move10,10 5200", offered)))
-        for line in ("spotlight", "f21"):
-            with self.assertRaisesRegex(ValueError, refused[line]):
-                official_dsl.parse(line, offered)
+        self.assertIsNone(offered.refusal(official_dsl.parse("spotlight", offered)))
+        with self.assertRaisesRegex(ValueError, refused["f21"]):
+            official_dsl.parse("f21", offered)
         no_ink = capabilities.Capabilities.parse(OFFER | {"drawing": {"supported": []}, "command_extensions": ["hangup"]}, "macos")
         self.assertIn("needs ink", no_ink.refusal(official_dsl.parse("text1 1,1:Hi", no_ink)))
         self.assertIn("needs confirm", no_ink.refusal(official_dsl.parse("confirm cancel", no_ink)))
@@ -294,6 +294,54 @@ class OfficialPromptTests(unittest.TestCase):
         self.assertTrue(prompt.startswith("Custom rules.\nSession capabilities (data):\n```json\n{\n  \"capabilities\""))
 
 
+class ThousandTests(unittest.TestCase):
+    size = 1024, 576
+    lines = ("move512,288", "move 1023,575 200", "move512,+20", "confirm 5000 200,300 : send 3,4 mails", "canvas a 100,100,600,400 : Plan 1,2",
+             "text1 red 20 120,220:Look 3,4: here", "pen blue 6 100,200 150,180 +10,-5 +", "eraser 80 100,200 1024,576", "bg move @300 10,10 20,20",
+             "selection paste 300,200", "selection copy", "scroll-360,20", "text move 5,5", "click", "")
+
+    def test_a_line_comes_back_after_both_ways(self):
+        for line in self.lines:
+            there = official_dsl.rescale(line, self.size, official_dsl.THOUSAND)
+            self.assertEqual(official_dsl.rescale(there, official_dsl.THOUSAND, self.size), line)
+
+    def test_only_positions_in_the_picture_change(self):
+        for line in ("move+5,-3", "scroll-360,20", "text move 5,5", "confirm cancel", "text1 1,2", "stop task1"):
+            self.assertEqual(official_dsl.rescale(line, official_dsl.THOUSAND, self.size), line if line != "text1 1,2" else "text1 1,1")
+        self.assertEqual(official_dsl.rescale("move500,+20", official_dsl.THOUSAND, self.size), "move512,+20")
+        self.assertEqual(official_dsl.rescale("move1000,1000", official_dsl.THOUSAND, self.size), "move1023,575")
+
+    def test_the_client_gets_pixels_and_the_model_keeps_its_own_words(self):
+        reader = sglang_session.ReplyReader(thousand=True)
+        reader.size = self.size
+        reader.feed("move500,500\nclick\ntext1 250,750:Here\n")
+        self.assertEqual(reader.actions[0]["commands"], [{"type": "computer.move", "x": {"absolute": 512}, "y": {"absolute": 288}}])
+        self.assertEqual(reader.actions[2]["commands"][0]["points"], ["256,432"])
+        self.assertEqual(reader.lines, ["move500,500", "click", "text1 250,750:Here"])
+
+    def test_a_position_outside_the_scale_is_refused_in_the_models_terms(self):
+        reader = sglang_session.ReplyReader(thousand=True)
+        reader.size = self.size
+        reader.feed("move1200,500\n")
+        self.assertEqual((reader.actions, reader.refused), ([], ["move1200,500 was not carried out: coordinates outside 0 to 1000"]))
+
+    def test_the_prompt_says_which_scale(self):
+        for template in (official_prompt.TEMPLATE, Path("missing.md")):
+            with patch.object(official_prompt, "TEMPLATE", template):
+                plain, scaled = (official_prompt.render(unrestricted(), "macos", thousand) for thousand in (False, True))
+            self.assertNotIn(official_prompt.SCALE, plain)
+            self.assertIn(official_prompt.SCALE, scaled)
+            self.assertNotRegex(scaled, "absolute pixels|picture-pixel|picture's pixels")
+
+    def test_a_prompt_that_never_mentions_the_scale_is_refused(self):
+        with self.assertRaises(ValueError):
+            official_prompt.in_thousands("Custom rules.")
+
+    def test_an_unknown_setting_is_refused(self):
+        with patch.dict("os.environ", SD_COORDINATES="percent"), self.assertRaises(ValueError):
+            official_prompt.thousand()
+
+
 class HarnessHistoryPinTests(unittest.TestCase):
     def test_cited_items_survive_the_history_cap(self):
         memory = harness.Harness(history_limit=4)
@@ -324,11 +372,11 @@ class HarnessHistoryPinTests(unittest.TestCase):
         self.assertIn("Keep this", memory.execute(f"history item {spoken} text"))
         self.assertEqual(sorted(memory.files), ["/preferences.md"])
 
-    def test_stopping_the_last_runnable_task_releases_held_inputs(self):
+    def test_stopping_the_last_runnable_task_stops_the_client(self):
         memory = harness.Harness()
         memory.execute("request v1 Draw a box")
         outcome = memory.apply({"type": "task", "op": "stop", "task_alias": "v1", "success": True})
-        self.assertEqual(outcome.commands, [{"type": "computer.release"}, {"type": "computer.task.finish", "task_id": 1}])
+        self.assertEqual(outcome.commands, [{"type": "computer.stop"}])
         memory.execute("request v2 One")
         memory.execute("request v3 Two")
         outcome = memory.apply({"type": "task", "op": "stop", "task_alias": "v3"})
@@ -361,12 +409,22 @@ class HarnessClockTests(unittest.IsolatedAsyncioTestCase):
         self.session.receipts.clock.observe(10.0, 10.2, 4.0)
         self.assertEqual(self.session.client_wait(20.0), {"type": "computer.wait", "timestamp": 13.9})
 
+    def test_a_mouse_that_keeps_moving_is_one_line(self):
+        for moment in range(1, 40):
+            line = f"NACK user-input scope=pointer since={moment}.000000 latest={moment}.500000"
+            self.session.receive(json.dumps({"type": "computer.input.nack", "nack": line}))
+        self.session.receive(json.dumps({"type": "computer.input.nack", "nack": "NACK user-input scope=keyboard since=41.000000 latest=41.000000"}))
+        self.assertEqual(self.session.pending_nack, "NACK user-input scope=pointer since=1.000000 latest=39.500000\n"
+                                                     "NACK user-input scope=keyboard since=41.000000 latest=41.000000")
+
     def test_a_nack_is_written_like_the_client_writes_it_on_the_session_clock(self):
         self.session.receive(json.dumps({"type": "computer.input.nack", "kind": "click", "since": 3.25}))
         self.assertEqual(self.session.pending_nack, "NACK user-input scope=all since=3.250000 latest=3.250000")
+        self.session.pending_nack = ""
         line = "NACK user-input scope=keyboard since=1.000000 latest=2.000000\nNACK user-input scope=pointer since=1.500000 latest=1.500000"
         self.session.receive(json.dumps({"type": "computer.input.nack", "nack": line}))
         self.assertEqual(self.session.pending_nack, line)
+        self.session.pending_nack = ""
         self.session.receipts.clock.observe(10.0, 10.2, 4.0)
         self.session.receive(json.dumps({"type": "computer.input.nack", "nack": line}))
         self.assertEqual(self.session.pending_nack, "NACK user-input scope=keyboard since=7.100000 latest=8.100000\n"

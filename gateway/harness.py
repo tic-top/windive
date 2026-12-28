@@ -1,5 +1,6 @@
 import re
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 
 import tasks as task_runtime
 
@@ -7,7 +8,7 @@ TASK_COMMANDS = ("tasks", "task")
 CHANGE_COMMANDS = ("request", "title", "activate", "queue", "stop")
 FILE_COMMANDS = ("list", "read", "write", "append", "search", "patch")
 LOCAL_COMMANDS = frozenset(TASK_COMMANDS + FILE_COMMANDS + ("history",))
-STATES = ("active", "queued", "done")
+STATES = ("active", "queued", "paused", "done")
 ROLES = ("user", "assistant", "tool", "system")
 FILE_BYTES = 64 * 1024
 TOTAL_BYTES = 1024 * 1024
@@ -24,8 +25,14 @@ RESET_FACTS = 12
 RESET_FILES = 40
 FIRST_WINDOW = 0
 HISTORY_LIMIT = 4096
+ENDED_ITEMS = 200
+ENDED_CHARS = 256 * 1024
+EARLIER_CHARS = 200
+EARLIER_TASKS = 8
 OBSERVATION_KINDS = ("screen", "audio")
 KEPT_OBSERVATION_WINDOWS = 1
+SHORT_TASK_ID = re.compile(r"(?:#|task)\d+|\d{1,7}")
+CLOCK = re.compile(r"\d{1,2}:\d{2}(?::\d{2})?[Zz]?")
 CITATION = re.compile(r"session\d+/window\d+/item\d{6}")
 BEGIN_PATCH = "*** Begin Patch"
 END_PATCH = "*** End Patch"
@@ -100,6 +107,14 @@ def number(word, name, low=1, high=None):
     return min(value, high) if high else value
 
 
+def moment(word):
+    try:
+        found = datetime.fromisoformat(word)
+    except ValueError:
+        return None
+    return (found if found.tzinfo else found.replace(tzinfo=timezone.utc)).timestamp()
+
+
 def clip(text, limit):
     return text if len(text) <= limit else f"{text[:limit]}... ({len(text)} characters)"
 
@@ -147,12 +162,16 @@ class Item:
     text: str
 
     @property
+    def place(self):
+        return self.session, self.number
+
+    @property
     def ref(self):
         return f"session{self.session}/window{self.window}/item{self.number:06d}"
 
 
 class Harness:
-    def __init__(self, session=1, book=None, history_limit=HISTORY_LIMIT):
+    def __init__(self, session=1, book=None, history_limit=HISTORY_LIMIT, memory=None):
         self.session = session
         self.window = FIRST_WINDOW
         self.book = book or task_runtime.TaskBook()
@@ -164,6 +183,24 @@ class Harness:
         self.history_limit = history_limit
         self.window_starts = {FIRST_WINDOW: 1}
         self.pending = []
+        self.facts = []
+        self.earlier = []
+        self.ended = False
+        if memory:
+            memory.join(self)
+
+    def end(self):
+        self.ended = True
+        self.book.end("disconnected")
+        kept, left = [], ENDED_CHARS
+        for item in [item for item in self.items if item.kind not in OBSERVATION_KINDS][:-ENDED_ITEMS - 1:-1]:
+            left -= len(item.text)
+            if left < 0:
+                break
+            kept.append(item)
+        self.items = kept[::-1]
+        self.facts = self.facts[-RESET_FACTS:]
+        self.files, self.pending, self.earlier = {}, [], []
 
     def current_task(self):
         active = self.book.active_id
@@ -268,12 +305,15 @@ class Harness:
 
     def apply(self, action):
         outcome = self.book.apply(action)
-        if any(command["type"] == "computer.task.finish" for command in outcome.commands):
-            outcome = replace(outcome, commands=[{"type": "computer.release"}, *outcome.commands])
         result = self.report(action, outcome)
         self.pending.append(f"> {action_text(action)}\n{result}")
         self.record("tool", "result", result)
         return outcome
+
+    def refuse(self, action, reason):
+        result = f"error: task{action['task_id']} {reason}"
+        self.pending.append(f"> {action_text(action)}\n{result}")
+        self.record("tool", "result", result)
 
     def report(self, action, outcome):
         task = self.book.tasks.get(outcome.task_id or action.get("task_id"))
@@ -293,7 +333,7 @@ class Harness:
         return "\n".join(lines)
 
     def do_tasks(self, rest):
-        words, state, limit, after, before, text = rest.split(), None, LIST_LIMIT, 0, None, ""
+        words, state, limit, after, before, since, until, text = rest.split(), None, LIST_LIMIT, 0, None, None, None, ""
         while words:
             word = words[0].lower()
             if word == "--":
@@ -304,8 +344,13 @@ class Harness:
                 words = words[1:]
             elif word in ("limit", "cursor", "after", "before") and len(words) > 1:
                 value = words[1]
+                dated = word in ("after", "before") and not SHORT_TASK_ID.fullmatch(value.lower())
+                if dated and len(words) > 2 and CLOCK.fullmatch(words[2]) and moment(value) is not None:
+                    value, words = f"{value}T{words[2]}", [words[0], *words[2:]]
                 if word == "limit":
                     limit = number(value, "limit", 1, MOST_LISTED)
+                elif dated and (when := moment(value.upper())) is not None:
+                    since, until = (when, until) if word == "after" else (since, when)
                 else:
                     bound = number(value.lower().removeprefix("task"), word, 0)
                     if word == "before":
@@ -318,6 +363,7 @@ class Harness:
                 break
         found = [task for task in sorted(self.book.tasks.values(), key=lambda task: task.id)
                  if (state is None or task.state == state) and task.id > after and (before is None or task.id < before)
+                 and (since is None or task.asked >= since) and (until is None or task.asked < until)
                  and (not text or text.lower() in f"{task.label} {task.request}".lower())]
         if not found:
             return "no tasks"
@@ -552,13 +598,15 @@ class Harness:
                 words = words[2:]
             else:
                 raise Usage("history windows [limit N] [ascending|descending]")
-        windows = sorted(self.window_starts, reverse=descending)
+        windows = [(source, window) for source in (*self.earlier, self) for window in sorted(source.window_starts)]
+        if descending:
+            windows.reverse()
         lines = []
-        for window in windows[:limit]:
-            inside = [item.number for item in self.items if item.window == window]
+        for source, window in windows[:limit]:
+            inside = [item.number for item in source.items if item.window == window]
             span = f"items {inside[0]:06d}-{inside[-1]:06d}" if inside else "no items"
-            current = " (current)" if window == self.window else ""
-            lines.append(f"session{self.session}/window{window} {span}{current}")
+            current = " (current)" if source is self and window == self.window else ""
+            lines.append(f"session{source.session}/window{window} {span}{current}")
         if len(windows) > limit:
             lines.append(f"({len(windows) - limit} more windows)")
         return "\n".join(lines)
@@ -596,27 +644,31 @@ class Harness:
                 elif lower == "limit":
                     limit = number(value, "limit", 1, MOST_LISTED)
                 elif lower == "lines":
-                    shown_lines = number(value, "lines", 1, 40)
+                    shown_lines = number(value, "lines", 0, 40)
                 else:
-                    cursor = self.item_of(value).number
+                    cursor = self.item_of(value).place
                 words = words[2:]
             else:
                 text = " ".join(words)
                 break
-        found = [item for item in sorted(self.items, key=lambda item: item.number, reverse=descending)
+        items = [item for source in (*self.earlier, self) for item in source.items]
+        found = [item for item in sorted(items, key=lambda item: item.place, reverse=descending)
                  if (session is None or item.session == session) and (window is None or item.window == window)
                  and (task is None or item.task == task) and (roles is None or item.role in roles)
                  and (kinds is None or item.kind in kinds) and (not text or text.lower() in item.text.lower())
-                 and (cursor is None or (item.number < cursor if descending else item.number > cursor))]
+                 and (cursor is None or (item.place < cursor if descending else item.place > cursor))]
         if not found:
             return "no items"
         shown = found[:limit]
         lines = []
         for item in shown:
+            tag = f" {item.task}" if item.task else ""
+            if not shown_lines:
+                lines.append(f"{item.ref} {item.role}/{item.kind}{tag}")
+                continue
             body = item.text.split("\n")
             head = [clip(line, 200) for line in body[:shown_lines]]
             more = f" (+{len(body) - shown_lines} lines)" if len(body) > shown_lines else ""
-            tag = f" {item.task}" if item.task else ""
             lines.append(f"{item.ref} {item.role}/{item.kind}{tag}: " + "\n  ".join(head) + more)
         if len(found) > limit:
             lines.append(f"more: cursor {shown[-1].ref}")
@@ -626,13 +678,14 @@ class Harness:
         match = re.fullmatch(r"(?:session(\d+)/)?(?:window(\d+)/)?item(\d+)", word.lower())
         if not match:
             raise Usage(f"expected an item reference like session{self.session}/window{FIRST_WINDOW}/item000001, got {word!r}")
-        index = int(match[3])
-        if not 1 <= index < self.next_item:
+        index, session = int(match[3]), int(match[1] or self.session)
+        source = next((source for source in (*self.earlier, self) if source.session == session), None)
+        if source is None or not 1 <= index < source.next_item:
             raise HarnessError(f"no item {word}")
-        item = next((item for item in self.items if item.number == index), None)
+        item = next((item for item in source.items if item.number == index), None)
         if item is None:
             raise HarnessError(f"item {word} expired and is no longer available")
-        if (match[1] and int(match[1]) != item.session) or (match[2] and int(match[2]) != item.window):
+        if match[2] and int(match[2]) != item.window:
             raise HarnessError(f"no item {word}; it is {item.ref}")
         return item
 
@@ -654,6 +707,26 @@ class Harness:
     def listing(self):
         return f"{self.open_tasks()}\n{self.file_list()}"
 
+    def earlier_body(self):
+        earlier = [source for source in self.earlier if source.items]
+        if not earlier:
+            return ""
+        last = earlier[-1]
+        done = [task_line(task) for task in self.book.earlier_tasks()[-EARLIER_TASKS:]]
+        facts = [fact for source in earlier for fact in source.facts][-RESET_FACTS:]
+        lines = [
+            f"The previous session was session{last.session}, up to {last.items[-1].ref}. "
+            f"Read it with history items session{last.session} or history item REF text.",
+            "Everything listed here happened in earlier sessions. Do not continue or repeat it unless the user asks.",
+            *(["Tasks from earlier sessions:", *done] if done else []),
+            *facts,
+        ]
+        return "\n".join(clip(" ".join(line.split()), EARLIER_CHARS) for line in lines)
+
+    def session_opening(self):
+        earlier = self.earlier_body()
+        return earlier and f"This is session{self.session}/window{self.window}.\n{earlier}"
+
     def window_reset_body(self, facts, window=None):
         window = self.window if window is None else window
         previous = [item for item in self.items if item.window < window]
@@ -663,6 +736,7 @@ class Harness:
             f"This is session{self.session}/window{window}.{ended}\n{RESET_NOTICE}",
             f"Open tasks:\n{self.open_tasks()}",
             f"Files:\n{self.file_list()}",
+            self.earlier_body(),
             recent and "Everything listed here has already happened. Do not repeat it.\n" + "\n".join(recent),
         ]
         return "\n\n".join(filter(None, parts))

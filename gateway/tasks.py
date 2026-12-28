@@ -1,6 +1,6 @@
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 TITLE_CHARS = 100
 LINE_CHARS = 160
@@ -62,6 +62,7 @@ class Task:
     voice: str = ""
     window: int = 0
     notes: list = field(default_factory=list)
+    asked: float = field(default_factory=time.time)
 
     @property
     def title(self):
@@ -91,6 +92,9 @@ class TaskBook:
         self.clock = clock
         self.tasks = {}
         self.next_id = 1
+        self.reserve = lambda wanted: wanted
+        self.carried = {}
+        self.dropped = []
         self.keys = {}
         self.version = 0
         self.shown_version = 0
@@ -117,6 +121,11 @@ class TaskBook:
         task.state, task.rank = "queued", self.ranks
         self.touch()
 
+    def set_aside(self, task):
+        first = min((other.rank for other in self.queued()), default=1)
+        task.state, task.rank = "queued", first - 1
+        self.touch()
+
     def open_tasks(self):
         active = self.active
         return ([active] if active else []) + self.queued()
@@ -129,8 +138,8 @@ class TaskBook:
         self.version += 1
 
     def create(self, text, source, state, event_id=None, submission_id=None):
-        task = Task(self.next_id, text, source, "done", event_id, submission_id, self.clock())
-        self.next_id += 1
+        task = Task(self.reserve(self.next_id), text, source, "done", event_id, submission_id, self.clock())
+        self.next_id = task.id + 1
         self.tasks[task.id] = task
         if state == "queued":
             self.enqueue(task)
@@ -140,10 +149,22 @@ class TaskBook:
         self.trim()
         return task
 
+    def carry(self, tasks):
+        self.tasks = dict(sorted(tasks.items())[-TASK_LIMIT:])
+        self.carried = {id: replace(task, notes=list(task.notes)) for id, task in self.tasks.items()}
+
+    def changed(self, task):
+        return task != self.carried.get(task.id)
+
+    def earlier_tasks(self):
+        return [self.tasks[id] for id in self.carried if id in self.tasks and not self.tasks[id].open]
+
     def trim(self):
         queued = self.queued()
-        for task in queued[:max(0, len(queued) - QUEUED_LIMIT)]:
+        for task in sorted(queued[1:], key=lambda task: task.id)[:max(0, len(queued) - QUEUED_LIMIT)]:
             self.close(task, "expired")
+            task.state = "paused"
+            self.dropped.append(task)
         while len(self.tasks) > TASK_LIMIT:
             stale = next((task for task in self.tasks.values() if not task.open), None)
             if stale is None:
@@ -160,7 +181,7 @@ class TaskBook:
 
     def displace(self):
         if self.active:
-            self.enqueue(self.active)
+            self.set_aside(self.active)
 
     def known(self, key, text):
         task = self.tasks.get(self.keys.get(key)) if key else None
@@ -239,14 +260,20 @@ class TaskBook:
         self.window += 1
         self.voices.clear()
 
+    def last_stop(self, action):
+        task_id = self.voices.get(action["task_alias"]) if "task_alias" in action else action.get("task_id")
+        if action["op"] != "stop" or [task.id for task in self.open_tasks()] != [task_id]:
+            return None
+        return {"type": "task", "op": "stop", "task_id": task_id, "success": bool(action.get("success"))}
+
     def stop(self, task):
-        if not task.open:
+        if task.state == "done":
             return Outcome(False, [], "not open")
         was_active = task.state == "active"
         self.close(task, "finished")
         self.promote()
         ended = was_active and not self.open_tasks()
-        commands = [{"type": "computer.task.finish", "task_id": task.id}] if ended else []
+        commands = [{"type": "computer.stop"}] if ended else []
         return Outcome(True, commands, task_id=task.id)
 
     def activate(self, task):
@@ -270,6 +297,7 @@ class TaskBook:
     def end(self, reason):
         for task in self.open_tasks():
             self.close(task, reason)
+            task.state = "paused"
 
     def lines(self):
         if self.describe:
@@ -281,6 +309,11 @@ class TaskBook:
 
     def attention(self):
         return self.unseen() and (len(self.open_tasks()) >= 2 or self.shown_many)
+
+    def drain_dropped(self):
+        dropped, self.dropped = self.dropped, []
+        return [f"task{task.id} was set aside because more than {QUEUED_LIMIT} tasks were waiting: {title_of(task.request, LINE_CHARS)}"
+                for task in dropped if not task.open]
 
     def notice(self, include=True):
         if not self.unseen():

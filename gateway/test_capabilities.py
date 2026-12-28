@@ -10,7 +10,8 @@ from aiortc import RTCConfiguration, RTCPeerConnection
 import official_dsl
 import sglang_session
 from capabilities import Capabilities
-from server import HTTP, PEERS, Session, offer, rtc_addresses
+from memory import Memory
+from server import HTTP, MEMORY, PEERS, Session, offer, rtc_addresses
 from test_gateway import FakeResponse, screen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,7 +85,7 @@ class CapabilityTests(unittest.TestCase):
             with self.subTest(key=key):
                 abilities = Capabilities.parse(found[key], key[0])
                 self.assertEqual(offered(abilities), set(LINES))
-                self.assertIn("spotlight", refused(abilities, "spotlight"))
+                self.assertIsNone(refused(abilities, "spotlight"))
                 self.assertIn("f20", abilities.named_keys())
                 self.assertNotIn("f21", abilities.named_keys())
 
@@ -418,7 +419,7 @@ class OfferTests(unittest.IsolatedAsyncioTestCase):
                 "transport": {"type": "webrtc", "dcid": 0, "sdp": client.localDescription.sdp}}
         peers = set()
         request = Mock(headers={}, content_type="application/json", host="127.0.0.1:8790",
-                       app={HTTP: None, PEERS: peers}, json=AsyncMock(return_value=body))
+                       app={HTTP: None, PEERS: peers, MEMORY: Memory()}, json=AsyncMock(return_value=body))
         response = await offer(request)
         session, = peers
         self.addAsyncCleanup(session.close)

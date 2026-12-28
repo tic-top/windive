@@ -45,7 +45,7 @@ class Receipt:
     sent_at: float
     frame_stamp: int | None = None
     status: str = IN_FLIGHT
-    nacked: bool = False
+    nacked: str = ""
     received_at: float | None = None
     client_timestamp: float | None = None
     timestamp_is: str | None = None
@@ -72,7 +72,7 @@ class Batch:
 
 class ClientClock:
     def __init__(self, window=OFFSET_WINDOW):
-        self.spans = deque(maxlen=window)
+        self.spans, self.window = [], window
         self.low = self.high = None
 
     @property
@@ -82,12 +82,10 @@ class ClientClock:
     def observe(self, sent, received, timestamp):
         span = (sent - timestamp, received - timestamp)
         self.spans.append(span)
-        low = max(item[0] for item in self.spans)
-        high = min(item[1] for item in self.spans)
-        if low > high:
-            self.spans.clear()
-            self.spans.append(span)
-            low, high = span
+        if len(self.spans) > self.window:
+            self.spans.remove(max(self.spans, key=lambda known: known[1] - known[0]))
+        while (low := max(known[0] for known in self.spans)) > (high := min(known[1] for known in self.spans)):
+            self.spans.pop(0)
         self.low, self.high = low, high
 
     def to_session(self, timestamp):
@@ -190,10 +188,13 @@ class ReceiptLedger:
         entry.client_time_at = self.clock.to_session(timestamp)
         entry.clock_error = self.clock.error
 
-    def nack(self):
+    def nack(self, why="user took over", ids=None):
         for entry in self.entries.values():
-            if entry.status == IN_FLIGHT:
-                entry.nacked = True
+            if entry.status == IN_FLIGHT and (ids is None or entry.command_id in ids):
+                entry.nacked = why
+
+    def last_completed(self):
+        return max((entry.client_time_at for entry in self.recent() if entry.client_time_at is not None), default=0.0)
 
     def in_flight(self):
         return [entry.command_id for entry in self.entries.values() if entry.status == IN_FLIGHT]
@@ -227,7 +228,7 @@ class ReceiptLedger:
 def describe(entry):
     sent = f"sent {entry.sent_at:.3f}"
     if entry.status == IN_FLIGHT:
-        note = ", user took over" if entry.nacked else ""
+        note = f", {entry.nacked}" if entry.nacked else ""
         return f"{entry.name} in flight ({sent}{note})"
     if entry.status != SUCCEEDED:
         return f"{entry.name} {entry.status} {entry.code or 'code unknown'} ({sent})"

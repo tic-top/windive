@@ -59,7 +59,7 @@ class MagpieSession(SglangStreamSession):
         request = {"model": self.model, "stream": True, "stream_options": {"include_usage": True}, "max_tokens": limit,
                    "messages": [{"role": "system", "content": self.system_prompt()}, *talk]}
         text, meta = "", {}
-        async with self.http.post(self.base_url, json=request, allow_redirects=False) as response:
+        async with self.post(self.base_url, request) as response:
             response.raise_for_status()
             async for line in response.content:
                 data = line.strip().removeprefix(b"data:").strip()

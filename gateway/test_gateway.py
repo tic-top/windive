@@ -18,10 +18,11 @@ from PIL import Image
 import capabilities
 import harness
 import official_dsl
+from memory import Memory
 import sglang_session
 import tasks
 from receipts import ReceiptLedger
-from server import Frame, ServerState, Session, difference, ignore_empty_h264_packets, H264Decoder, capture_stamp, offer, remote_audio_sendrecv, HTTP, PEERS, rtc_addresses
+from server import Frame, ServerState, Session, difference, ignore_empty_h264_packets, H264Decoder, capture_stamp, offer, remote_audio_sendrecv, HTTP, MEMORY, PEERS, rtc_addresses
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -172,7 +173,7 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 body["transport"]["sdp"] = client.localDescription.sdp
                 peers = set()
                 request = Mock(headers={}, content_type="application/json", host="127.0.0.1:8790",
-                               app={HTTP: None, PEERS: peers}, json=AsyncMock(return_value=body))
+                               app={HTTP: None, PEERS: peers, MEMORY: Memory()}, json=AsyncMock(return_value=body))
                 response = await offer(request)
                 session, = peers
                 self.addAsyncCleanup(session.close)
@@ -449,7 +450,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_stuck_session_still_ends_when_evidence_cannot_be_saved(self):
         with patch("server.evidence.save", side_effect=OSError("disk full")):
-            _, errors, saved = await self.answer_a_client(lambda command: self.REFUSED, *["text1 64,48:Hi"] * 6)
+            _, errors, saved = await self.answer_a_client(lambda command: self.REFUSED, *["scroll-10"] * 6)
         self.assertEqual(([error["type"] for error in errors], saved), (["model_stuck"], []))
 
     async def test_stuck_detection_can_be_turned_off(self):
@@ -494,18 +495,18 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     DONE = {"status": "succeeded"}
 
     async def test_commands_the_client_keeps_refusing_end_the_session(self):
-        requests, errors, saved = await self.answer_a_client(lambda command: self.REFUSED, *["text1 64,48:Hi"] * 20)
+        requests, errors, saved = await self.answer_a_client(lambda command: self.REFUSED, *["scroll-10"] * 20)
         self.assertEqual(len(requests), 5)
         self.assertEqual([error["type"] for error in errors], ["model_stuck"])
-        self.assertIn("computer.ink", errors[0]["message"])
+        self.assertIn("computer.scroll", errors[0]["message"])
         self.assertIn("execution_failed", errors[0]["message"])
         report, = saved
         self.assertEqual((report["reason"], report["count"]), ("refused", 5))
-        self.assertEqual((report["action"]["command"]["text"], report["action"]["code"]), ("Hi", "execution_failed"))
+        self.assertEqual((report["action"]["command"]["dy"], report["action"]["code"]), (-10, "execution_failed"))
 
     async def test_a_refusal_counts_even_when_the_same_reply_also_did_something(self):
-        judge = lambda command: self.REFUSED if command["type"] == "computer.ink" else self.DONE
-        requests, errors, _ = await self.answer_a_client(judge, *["press a\ntext1 64,48:Hi"] * 20)
+        judge = lambda command: self.REFUSED if command["type"] == "computer.scroll" else self.DONE
+        requests, errors, _ = await self.answer_a_client(judge, *["press a\nscroll-10"] * 20)
         self.assertEqual((len(requests), [error["type"] for error in errors]), (5, ["model_stuck"]))
 
     async def test_one_reply_with_many_refused_commands_counts_once(self):
@@ -621,7 +622,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.session.worker, 1)
         book = self.session.book
         self.assertEqual([(task.id, task.source, task.voice, task.state, task.success) for task in book.tasks.values()],
-                         [(1, "typed", "", "done", False), (2, "spoken_summary", "v1", "done", True)])
+                         [(1, "typed", "", "paused", False), (2, "spoken_summary", "v1", "done", True)])
         ready = [update["command"]["type"] for update in self.updates() if update["op"] == "ready"]
         self.assertEqual(ready, ["computer.move", "computer.click", "computer.hangup"])
         told = self.session.stream.harness.drain()
@@ -631,10 +632,11 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_spoken_request_and_its_action_share_one_reply_and_the_last_stop_ends_the_turn(self):
         self.stream("request v1 Open the report\nhold shift\nmove+0,+20\nstop v1 success\nstop task1\nmove1,1\n", "text late\nclick")
         await asyncio.sleep(0.1)
+        self.event("computer.command.results", results=[{"command_id": name, "status": "succeeded"} for name in list(self.session.pending)])
         self.session.interrupt()
         ready = [update["command"] for update in self.updates() if update["op"] == "ready"]
         self.assertEqual([command["type"] for command in ready],
-                         ["computer.hold", "computer.move", "computer.release", "computer.task.finish"])
+                         ["computer.hold", "computer.move", "computer.release", "computer.stop"])
         self.assertEqual(ready[1], {"type": "computer.move", "x": {"relative": 0}, "y": {"relative": 20}})
         self.assertEqual([task.state for task in self.session.book.tasks.values()], ["done", "done"])
         self.assertEqual([update["op"] for update in self.updates()], ["ready"] * 4)
@@ -724,6 +726,53 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.session.latest.captured = receipt + 0.05
         self.assertEqual((await asyncio.wait_for(chosen, 1)).stamp, 3)
 
+    async def test_words_reach_the_model_in_the_order_they_came(self):
+        requests, _ = self.converse([""], "")
+        await asyncio.sleep(0.05)
+        self.session.interruptible = False
+        self.session.transcript("wait a moment", True)
+        self.event("input.text.append", event_id="a", text="forget it")
+        self.session.transcript("thanks", True)
+        await asyncio.sleep(0.4)
+        said = "\n".join(asked for _, asked in requests[1:])
+        self.assertRegex(said, r"User said: wait a moment\nUser \(task\d+\): forget it\nUser said: thanks")
+
+    async def test_moving_the_mouse_does_not_stop_the_typing(self):
+        gate = self.stream("text Every eve", None, "ning")
+        await asyncio.sleep(0.05)
+        self.event("computer.input.nack", nack="NACK user-input scope=pointer since=1.000000 latest=1.000000", held_modifiers=[])
+        await asyncio.sleep(0.05)
+        gate.set()
+        await asyncio.sleep(0.05)
+        self.assertEqual([update["op"] for update in self.updates()], ["begin", "delta", "delta", "ready"])
+        self.assertIn("scope=pointer", self.session.pending_nack)
+
+    async def test_after_the_mouse_moved_only_the_typing_goes_out(self):
+        gate = self.stream("text Every eve", None, "ning\nconfirm 5000 5,6 : send")
+        await asyncio.sleep(0.05)
+        self.event("computer.input.nack", nack="NACK user-input scope=pointer since=1.000000 latest=1.000000", held_modifiers=[])
+        gate.set()
+        await asyncio.sleep(0.05)
+        self.assertEqual([update["command"]["type"] for update in self.updates() if update["op"] == "ready"], ["computer.text"])
+        self.assertIn("confirm (the user did something first)", self.session.reply.held_summary() if self.session.reply else self.session.pending_hold)
+
+    async def test_goodbye_counts_even_when_the_screen_just_changed(self):
+        gate = self.stream("han", None, "gup")
+        await asyncio.sleep(0.05)
+        self.session.latest = screen("white", 2)
+        gate.set()
+        await asyncio.sleep(0.05)
+        self.assertEqual([update["command"]["type"] for update in self.updates()], ["computer.hangup"])
+        self.assertTrue(self.session.finished)
+
+    async def test_a_reply_dropped_because_the_screen_changed_is_reported(self):
+        requests, gate = self.converse(["move5,6", None, "\nclick"], "")
+        await asyncio.sleep(0.05)
+        self.session.latest = screen("white", 2)
+        gate.set()
+        await asyncio.sleep(0.1)
+        self.assertIn("Commands sent: 0. Held until the next picture: move (the screen changed first).", requests[1][1])
+
     async def test_takeover_withdraws_a_half_written_text(self):
         gate = self.stream("text Every eve", None, "ning")
         await asyncio.sleep(0.05)
@@ -767,6 +816,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([update["op"] for update in self.updates()], ["ready", "begin", "delta", "cancelled"])
         self.event("computer.command.results", results=[
             {"command_id": self.updates()[0]["command_id"], "status": "succeeded"}])
+        self.session.latest = screen("green", 2)
         await asyncio.sleep(0.05)
         self.assertEqual(len(requests), 1)
         gate.set()
@@ -998,7 +1048,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.session.latest = screen("blue", 2)
         await asyncio.sleep(0.2)
         self.assertEqual(len({session for session, _ in requests}), 1)
-        self.assertIn("first\nsecond", requests[1][1])
+        self.assertRegex(requests[1][1], r"User \(task\d+\): first\nUser \(task\d+\): second")
         self.assertIn("NACK user-input", requests[1][1])
         self.assertNotIn("Commands sent", requests[1][1])
 
@@ -1031,6 +1081,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.updates(), [])
         self.assertEqual(len(requests), 2)
         self.assertIn("actually keep listening", requests[1][1])
+        self.assertIn("hangup was skipped: the user typed something new.", requests[1][1])
         self.session.interrupt()
 
     async def test_every_receipt_of_a_reply_reaches_the_next_turn(self):
@@ -1051,8 +1102,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.session.pending.clear()
         self.session.acked.set()
         self.session.interrupt()
+        self.session.latest = screen("green", 2)
         self.session.worker = self.session.spawn(self.session.run())
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(0.4)
         self.session.interrupt()
         self.assertEqual(turns[0].succeeded, (True, True, True, False, True, False))
 
@@ -1113,17 +1165,19 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await asyncio.wait_for(pending, 1)).stamp, 2)
 
     @patch("magpie.MagpieSession.ask", new_callable=AsyncMock)
-    async def test_takeover_cancels_unconfirmed_speech(self, decide):
+    async def test_moving_the_mouse_does_not_lose_what_is_being_said(self, decide):
         decide.side_effect = says("move10,20\nclick", forever=True)
         self.session.transcript("click", False)
         await asyncio.sleep(0.55)
         decide.assert_awaited_once()
         self.assertEqual(self.events(), [])
         self.event("computer.input.nack")
-        self.session.transcript("click here", True)
-        await asyncio.sleep(0)
-        self.assertIsNone(self.session.worker)
         self.assertEqual(self.events(), [])
+        self.session.transcript("click here", True)
+        self.session.latest = screen("white", 2)
+        await asyncio.sleep(0.1)
+        self.assertIn("User said: click here", str(decide.await_args))
+        self.assertEqual([update["command"]["type"] for event in self.events() for update in event.get("updates", ())], ["computer.move", "computer.click"])
 
     @patch("magpie.MagpieSession.ask", new_callable=AsyncMock)
     async def test_replaced_screen_discards_click(self, decide):
@@ -1146,6 +1200,27 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.session.latest = screen("blue", 2)
         await asyncio.wait_for(self.session.worker, 1)
         self.assertEqual(self.events()[-1]["updates"][0]["input_video_capture_ntp_ms"], 2)
+
+    async def test_a_picture_taken_before_the_click_landed_is_not_used(self):
+        now = time.monotonic()
+        first, before, after = (screen("green", stamp, received=now + at) for stamp, at in ((1, 0), (2, 0.1), (3, 0.4)))
+        self.session.receipts.issue("click", [("c1", "computer.click")], 1, now)
+        self.session.receipts.receive({"command_id": "c1", "status": "succeeded", "timestamp": now}, now)
+        landed = self.session.receipts.entries["c1"]
+        landed.client_time_at = now + 0.2 - self.session.started_at
+        self.session.latest = before
+
+        async def refresh():
+            self.session.latest = after
+
+        async def advance(seconds):
+            clock.monotonic.return_value += seconds
+
+        self.session.request_video_refresh = refresh
+        with patch("server.time") as clock, patch("server.asyncio") as loop:
+            clock.monotonic.return_value = now
+            loop.sleep = advance
+            self.assertIs(await self.session.select(first, now + 0.3), after)
 
     @patch("magpie.MagpieSession.ask", new_callable=AsyncMock)
     async def test_static_screen_reuses_old_frame(self, decide):
@@ -1328,6 +1403,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.event("computer.command.results", results=[
             {"command_id": command["command_id"], "status": "failed", "code": "inspection_timeout"}
         ])
+        self.session.latest = screen("green", 50)
         await self.settle(1.0)
         self.assertEqual(decide.await_count, 2)
         self.assertIsNone(self.session.inspect_command_id)
@@ -1409,10 +1485,10 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_nack_enters_interrupted_and_audio_clear_is_accepted(self):
         self.session.speech = "partial"
-        self.session.pending_speech_text = "partial"
+        self.session.transcript("partial", False)
         self.event("audio_clear")
         self.assertIsNone(self.session.speech)
-        self.assertEqual(self.session.pending_speech_text, "")
+        self.assertEqual(self.session.words, [])
         self.assertEqual(self.events(), [])
         before = self.session.nack_watermark
         self.session.held_modifiers = ["shift"]
@@ -1981,7 +2057,7 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
             headers={},
             content_type="application/json",
             host="127.0.0.1:8790",
-            app={HTTP: None, PEERS: peers},
+            app={HTTP: None, PEERS: peers, MEMORY: Memory()},
             json=AsyncMock(return_value=body),
         )
         response = await offer(request)
@@ -1999,6 +2075,7 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
                 audio_lines.append(line)
 
         self.assertIn("a=sendrecv", audio_lines)
+        self.assertTrue(session.voice)
         self.assertTrue(any("opus/48000/2" in line.lower() for line in audio_lines))
         self.assertFalse(remote_audio_sendrecv("v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendonly\r\n"))
 
@@ -2052,11 +2129,11 @@ class HarnessTaskTests(unittest.TestCase):
         self.run_all(*(f"request v{index} Errand number {index}" for index in range(1, 6)))
         self.run_all("stop task5 success")
         page = self.harness.execute("tasks queued limit 2")
-        self.assertEqual(page.split("\n")[-1], "more: cursor task3")
+        self.assertEqual(page.split("\n")[-1], "more: cursor task2")
         self.assertNotIn("task5", page)
-        rest = self.harness.execute("tasks queued limit 2 cursor task3")
-        self.assertEqual(rest.split("\n"), ["task4 queued (voice v4 in window0): Errand number 4"])
-        self.assertEqual(self.harness.execute("tasks active"), "task1 active (voice v1 in window0): Errand number 1")
+        rest = self.harness.execute("tasks queued limit 2 cursor task2")
+        self.assertEqual(rest.split("\n"), ["task3 queued (voice v3 in window0): Errand number 3"])
+        self.assertEqual(self.harness.execute("tasks active"), "task4 active (voice v4 in window0): Errand number 4")
         self.assertEqual(self.harness.execute("tasks after task4 before task6"), "task5 done success (voice v5 in window0): Errand number 5")
         self.assertIn("task4", self.harness.execute("tasks number 4"))
         self.assertEqual(self.harness.execute("tasks -- limit"), "no tasks")
@@ -2353,12 +2430,12 @@ class HarnessStreamTests(unittest.IsolatedAsyncioTestCase):
     def test_nothing_the_model_reads_carries_a_label_of_our_own(self):
         stream, _ = self.harness_stream([])
         stream.harness.execute("request v1 Water the plants")
-        turn = self.turn(1, user_text="Go", user_tasks=(2,), speech_text="and hurry", audio_pcm=bytes(3200), interrupted_summary="Commands sent: 1.",
+        turn = self.turn(1, user_text="Go", speech_text="and hurry", words=("User said: and hurry", "User (task2): Go"), audio_pcm=bytes(3200), interrupted_summary="Commands sent: 1.",
                          held_summary="Commands sent: 2.", refused_summary="frob was not carried out: unknown command 'frob'", cut_summary="cut",
                          task_summary="task2 active: Go", harness_summary=stream.harness.drain(), nack_summary="NACK user-input scope=all since=1 latest=1")
         for text in (stream.build_chunk(turn, False), stream.reset_body()):
             self.assertNotRegex(text, r"(?m)^\[[A-Z_]+\]")
-        self.assertIn("User (task2): Go", stream.build_chunk(turn, False))
+        self.assertIn("\nUser said: and hurry\nUser (task2): Go\n", stream.build_chunk(turn, False))
 
     async def test_results_survive_a_failed_turn(self):
         stream, _ = self.harness_stream(["click\nwrite /a.md x"])

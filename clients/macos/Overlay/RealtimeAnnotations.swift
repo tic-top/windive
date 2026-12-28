@@ -587,6 +587,10 @@ final class RealtimeAnnotations {
         }
 
         override func draw(_ dirtyRect: NSRect) {
+            guard canvas || window?.isVisible == true else {
+                layers = nil
+                return
+            }
             guard let context = NSGraphicsContext.current?.cgContext else { return }
             if canvas {
                 NSColor.white.setFill()
@@ -2166,6 +2170,26 @@ extension RealtimeAnnotations {
                     + "regions \(annotations.desktop.regions.count), overlay \(annotations.panel?.ignoresMouseEvents ?? true)")
             }
         }
+        func click(_ corner: CGPoint) throws {
+            guard let panel = NSApp.windows.first(where: { $0 is InkClosePanel && $0.isVisible }) else { throw invalid }
+            let resting = panel.frame
+            pointer.place = CGPoint(x: resting.midX + corner.x, y: resting.midY + corner.y)
+            func send(_ type: NSEvent.EventType, _ deliver: (NSEvent) -> Void) {
+                NSEvent.mouseEvent(with: type, location: panel.convertPoint(fromScreen: pointer.place), modifierFlags: [],
+                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                                   context: nil, eventNumber: 0, clickCount: 1, pressure: 1).map(deliver)
+            }
+            let release = Timer(timeInterval: 0.001, repeats: true) { timer in
+                MainActor.assumeIsolated {
+                    guard panel.frame.width > resting.width else { return }
+                    timer.invalidate()
+                    send(.leftMouseUp) { NSApp.postEvent($0, atStart: false) }
+                }
+            }
+            RunLoop.main.add(release, forMode: .common)
+            defer { release.invalidate() }
+            send(.leftMouseDown) { panel.sendEvent($0) }
+        }
         point(at: 10, 400)
         try annotations.sample("computer.ink", ["tool": "pen", "points": ["300,300", "400,300"], "size": 8], in: geometry)
         annotations.panel?.alphaValue = 0.01
@@ -2182,7 +2206,7 @@ extension RealtimeAnnotations {
         try await wait("left") { !closing.showing }
         point(at: 350, 300)
         try await wait("shown again") { closing.showing }
-        closing.press()
+        try click(CGPoint(x: -5, y: -5))
         try await wait("erased") { annotations.desktop.marks.isEmpty && !closing.showing && annotations.panel == nil }
         try annotations.sample("computer.platter", ["from": [200, 200], "to": [400, 300], "drawing_id": "card"], in: geometry)
         annotations.panel?.alphaValue = 0.01
@@ -2226,7 +2250,7 @@ extension RealtimeAnnotations {
               hidden.ignoresMouseEvents, annotations.desktop.marks.count == 1 else { throw invalid }
         annotations.showInk(on: bounds)
         try await wait("platter back again") { closing.showing && annotations.desktop.marks.count == 2 }
-        closing.press()
+        try click(.zero)
         try await wait("platter closed") { annotations.desktop.marks.isEmpty && annotations.panel == nil }
         print("PASS the close button shows over a drawing and a platter, only it and the platter take the pointer, "
             + "a click erases them, a platter drags with its label, both leave and return with their display, "

@@ -27,7 +27,12 @@ WAIT = re.compile(rf"wait[ \t]+({DECIMAL})")
 CONFIRM = re.compile(r"confirm[ \t]+(\d+)[ \t]+(\d+),(\d+)[ \t]*:[ \t]*(.+)")
 ANGLE = re.compile(rf"angle[ \t]+(-?{DECIMAL})")
 CANVAS = re.compile(r"canvas[ \t]+(\S+)[ \t]+(\d+),(\d+),(\d+),(\d+)[ \t]*:[ \t]*(.*)")
+THOUSAND = 1000, 1000
+AIMED = re.compile(rf"(confirm[ \t]+\d+[ \t]+|canvas[ \t]+\S+[ \t]+|move[ \t]*|text1[ \t]+[^:]*?)({SIGNED_DECIMAL}),({SIGNED_DECIMAL})(?:(?<=\d),(\d+),(\d+))?(?=[ \t]|:|$)(.*)", re.IGNORECASE)
 TEXT = re.compile(r"text[ \t](.*)", re.DOTALL)
+CLIENT_COLORS = {"accent": "blue", "primary": "black", "secondary": "gray"}
+ADAPTIVE = (("text1", None), ("bg", "on"))
+FN = "fn"
 WORDS = {"inspect", "release", "hangup", "clear", "canvas-list"}
 
 DRAWING = ("drawing",)
@@ -54,6 +59,32 @@ PREREQUISITES = {"bg.on": "bg.off", "bg.down": "bg.up", "selection.copy": "selec
 
 class DslError(ValueError):
     pass
+
+
+def moved(value, source, target, edge):
+    result = round(float(value) * target / source)
+    if value[0] in "+-":
+        return f"{result:+d}"
+    return str(result - 1 if result == target and not edge else result)
+
+
+def rescale(line, source, target):
+    head = line.split(None, 1)[0].lower() if line.strip() else ""
+    edge = target == THOUSAND
+
+    def pair(x_pos, y_pos, edge=edge):
+        return f"{moved(x_pos, source[0], target[0], edge)},{moved(y_pos, source[1], target[1], edge)}"
+
+    if head in PENS or head in ("eraser", "erase", "selection", "bg"):
+        return re.sub(r"\S+", lambda token: pair(*match.groups(), edge or head.startswith("eras")) if (match := POINT.fullmatch(token[0])) else token[0], line)
+    match = AIMED.fullmatch(line.strip())
+    if not match:
+        return line
+    before, x_pos, y_pos, width, height, after = match.groups()
+    if before.lower().startswith("move"):
+        x_pos, y_pos = (part if part[0] in "+-" else moved(part, side, bound, edge) for part, side, bound in zip((x_pos, y_pos), source, target))
+        return f"{before}{x_pos},{y_pos}{after}"
+    return f"{before}{pair(x_pos, y_pos)}{',' + pair(width, height, True) if width else ''}{after}"
 
 
 def action_name(name):
@@ -109,7 +140,7 @@ def parse(line, abilities):
         return action("press", {"type": "computer.press", "character": found}, key=found)
     if lowered == "hold":
         key = rest.lower()
-        if key in abilities.named_keys():
+        if key in abilities.named_keys() or key == FN:
             return action("hold", {"type": "computer.hold", "key": key}, key=key)
         if found := character(rest):
             return action("hold", {"type": "computer.hold", "character": found}, key=found)
@@ -165,7 +196,7 @@ def parse(line, abilities):
     if not rest:
         if lowered in abilities.symbolic_hotkeys():
             return action("hotkey", {"type": "computer.hotkey", "name": lowered}, name=lowered)
-        if lowered in abilities.named_keys():
+        if lowered in abilities.named_keys() or lowered == FN:
             return action("press", {"type": "computer.press", "key": lowered}, key=lowered)
     raise DslError(f"unknown command {head!r}")
 
@@ -381,6 +412,14 @@ def check_point(token, size, edge):
             raise ValueError("coordinates")
 
 
+def paint(command):
+    color = command.get("color")
+    if color == "primary" and (command["tool"], command.get("gesture")) in ADAPTIVE:
+        del command["color"]
+    elif color in CLIENT_COLORS:
+        command["color"] = CLIENT_COLORS[color]
+
+
 def wire(found, size, clock=None):
     commands = []
     for command in found["commands"]:
@@ -396,6 +435,7 @@ def wire(found, size, clock=None):
         elif kind == "computer.ink":
             for token in command["points"]:
                 check_point(token, size, command["tool"] == "eraser")
+            paint(command)
         elif kind == "computer.canvas":
             if not all(inside(value, bound) for value, bound in zip(command["origin"], size)):
                 raise ValueError("coordinates")

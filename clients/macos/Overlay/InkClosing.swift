@@ -35,7 +35,6 @@ final class InkClosing {
     var frame: CGRect { button.frame }
     var accepts: Bool { !button.ignoresMouseEvents }
     var name: String? { button.name }
-    func press() { button.press() }
 
     func follow(_ drawings: NSPanel, over canvas: RealtimeAnnotations.Drawing, send: @escaping ([String: Any]) -> Void) {
         guard !updating else { return }
@@ -152,8 +151,6 @@ final class InkClosePanel: NSPanel {
         contentView = stage
     }
 
-    func press() { button.performClick(nil) }
-
     func show(at frame: CGRect, kind: UInt32, accepts: Bool, over drawings: NSPanel) {
         if self.frame != frame { setFrame(frame, display: true) }
         button.frame = CGRect(x: (frame.width - 20) / 2, y: (frame.height - 20) / 2, width: 20, height: 20)
@@ -249,9 +246,17 @@ private final class InkCloseButton: NSButton {
 
     override func mouseDown(with event: NSEvent) {
         clicked = false
+        let place = window?.convertPoint(toScreen: event.locationInWindow)
         onPress?("began")
-        super.mouseDown(with: event)
+        super.mouseDown(with: place.flatMap { relocated(event, to: $0) } ?? event)
         if !clicked { onPress?("released") }
+    }
+
+    private func relocated(_ event: NSEvent, to place: CGPoint) -> NSEvent? {
+        guard let window else { return nil }
+        return NSEvent.mouseEvent(with: event.type, location: window.convertPoint(fromScreen: place),
+                                  modifierFlags: event.modifierFlags, timestamp: event.timestamp, windowNumber: event.windowNumber,
+                                  context: nil, eventNumber: event.eventNumber, clickCount: event.clickCount, pressure: event.pressure)
     }
 
     @objc private func click() {
