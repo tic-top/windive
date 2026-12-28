@@ -180,6 +180,22 @@ class ClockTests(unittest.TestCase):
         self.assertLess(clock.error, 0.016)
         self.assertAlmostEqual(clock.to_session(5.0), 5.0 + truth, delta=0.016)
 
+    def test_client_clock_keeps_the_close_receipts_of_a_long_reply(self):
+        truth, sent = 37.25, 10.0
+        clock = receipts.ClientClock()
+        for number in range(40):
+            executed = sent + 0.01 + 1.5 * number
+            clock.observe(sent, executed + 0.01, executed - truth)
+            self.assertAlmostEqual(clock.to_session(executed - truth), executed, delta=0.02)
+        self.assertLessEqual(len(clock.spans), receipts.OFFSET_WINDOW)
+
+    def test_client_clock_follows_a_slow_drift(self):
+        clock = receipts.ClientClock()
+        for number in range(400):
+            executed, truth = 10.0 + 5 * number, 37.25 + 0.0005 * number
+            clock.observe(executed - 0.01, executed + 0.01, executed - truth)
+            self.assertAlmostEqual(clock.to_session(executed - truth), executed, delta=0.02)
+
     def test_client_clock_restarts_when_the_clock_origin_moves(self):
         clock = receipts.ClientClock()
         clock.observe(10.0, 10.1, -20.0)

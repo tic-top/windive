@@ -166,6 +166,9 @@ class FakeSession:
         self.updates = []
         self.capabilities = Capabilities.unrestricted()
 
+    def outdated(self, frame):
+        return False
+
     def screen_changed(self, frame):
         return False
 
@@ -174,6 +177,9 @@ class FakeSession:
 
     def drop_draft(self):
         self.draft = None
+
+    def waiting_for(self):
+        return set()
 
     def dispatch(self, action, frame):
         updates = []

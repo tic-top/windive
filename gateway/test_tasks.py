@@ -59,8 +59,34 @@ class BookTests(unittest.TestCase):
             book.submit(text)
         outcome = book.apply(*acts("stop task3"))
         self.assertEqual(outcome.commands, [])
+        self.assertEqual([(task.id, task.state) for task in book.open_tasks()], [(2, "active"), (1, "queued")])
+        self.assertEqual(book.request(), "two")
+
+    def test_a_remark_returns_to_the_work_it_interrupted_not_to_the_queue(self):
+        book = tasks.TaskBook()
+        book.submit("write the report")
+        book.submit("then check the mail")
+        book.apply(*acts("queue task2"))
+        book.submit("thanks")
+        book.apply(*acts("stop task3"))
         self.assertEqual([(task.id, task.state) for task in book.open_tasks()], [(1, "active"), (2, "queued")])
-        self.assertEqual(book.request(), "one")
+
+    def test_a_full_queue_never_drops_the_work_just_interrupted(self):
+        book = tasks.TaskBook()
+        book.submit("main")
+        for number in range(8):
+            book.apply(*acts(f"request v{number + 1} errand {number}"))
+            book.apply(*acts(f"queue v{number + 1}"))
+        book.submit("thanks")
+        book.apply(*acts("stop task10"))
+        self.assertEqual(book.request(), "main")
+        self.assertEqual([task.request for task in book.tasks.values() if task.reason == "expired"], ["errand 0"])
+
+    def test_things_said_in_one_breath_can_be_kept_in_order(self):
+        book = tasks.TaskBook()
+        for line in ("request v1 one", "request v2 two", "queue v2", "request v3 three", "queue v3"):
+            book.apply(*acts(line))
+        self.assertEqual([task.request for task in book.open_tasks()], ["one", "two", "three"])
 
     def test_only_the_last_task_ending_tells_the_client(self):
         book = tasks.TaskBook()
@@ -68,7 +94,7 @@ class BookTests(unittest.TestCase):
         book.submit("two")
         self.assertEqual(book.apply({"op": "stop", "task_id": 2}).commands, [])
         self.assertEqual(book.apply({"op": "stop", "task_id": 1}).commands,
-                         [{"type": "computer.task.finish", "task_id": 1}])
+                         [{"type": "computer.stop"}])
 
     def test_voice_names_point_at_the_tasks_they_created(self):
         book = tasks.TaskBook()
@@ -76,11 +102,12 @@ class BookTests(unittest.TestCase):
         book.apply({"op": "request", "voice": "v1", "text": "heard this"})
         book.apply({"op": "request", "voice": "v2", "text": "and this"})
         self.assertEqual(book.voices, {"v1": 2, "v2": 3})
-        self.assertEqual([(task.id, task.state) for task in book.open_tasks()], [(3, "active"), (1, "queued"), (2, "queued")])
+        self.assertEqual([(task.id, task.state) for task in book.open_tasks()], [(3, "active"), (2, "queued"), (1, "queued")])
         self.assertTrue(book.apply({"op": "stop", "task_alias": "v2"}).applied)
         self.assertFalse(book.apply({"op": "stop", "task_alias": "v9"}).applied)
-        self.assertTrue(book.apply({"op": "activate", "task_alias": "v1"}).applied)
         self.assertEqual(book.active_id, 2)
+        self.assertTrue(book.apply({"op": "queue", "task_alias": "v1"}).applied)
+        self.assertEqual(book.active_id, 1)
 
     def test_stopping_a_queued_task_sends_nothing_to_the_client(self):
         book = tasks.TaskBook()
@@ -301,7 +328,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.event("input.text.append", event_id="e1", text="open Safari")
         await asyncio.sleep(0.1)
         self.assertEqual([update["command"] for update in self.updates()],
-                         [{"type": "computer.release"}, {"type": "computer.task.finish", "task_id": 1}])
+                         [{"type": "computer.stop"}])
         self.assertFalse(self.session.finished)
         self.assertEqual(self.session.book.open_tasks(), [])
         self.session.push_audio_pcm(bytes(3200))
@@ -361,9 +388,9 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.session.book.submit("one")
         self.session.book.submit("two")
         self.assertEqual(self.session.dispatch({"type": "task", "op": "stop", "task_id": 2}, self.session.latest), [])
-        updates = self.session.dispatch({"type": "task", "op": "stop", "task_id": 1}, self.session.latest)
-        self.assertEqual([update["command"] for update in updates],
-                         [{"type": "computer.release"}, {"type": "computer.task.finish", "task_id": 1}])
+        self.assertEqual(self.session.dispatch({"type": "task", "op": "stop", "task_id": 1}, self.session.latest), [])
+        self.session.conclude()
+        self.assertEqual([update["command"] for update in self.updates()], [{"type": "computer.stop"}])
 
     async def test_task_actions_run_even_when_the_screen_has_changed(self):
         self.attach()

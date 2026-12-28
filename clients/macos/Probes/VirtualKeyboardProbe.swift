@@ -164,6 +164,7 @@ enum VirtualKeyboardProbe {
             app = OpenSkydiveApp(overlays: SessionOverlays(simulated: true), keyboard: keyboard)
             panel.isReleasedWhenClosed = false
             panel.alphaValue = 0
+            panel.level = .statusBar
             app.attach(panel)
             app.controller.expand(focus: .keep)
             keyboard.mode = { "automatic" }

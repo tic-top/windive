@@ -15,7 +15,7 @@ STANDARD_KEYS = (
 PLATFORM_KEYS = {"windows": ("fn",)}
 DEFAULT_SPECIAL_KEYS = tuple(f"f{number}" for number in range(1, 13))
 DEFAULT_HOTKEYS = ("spotlight", "space_left", "space_right")
-DEFAULT_COLORS = ("black", "blue", "cyan", "gray", "green", "orange", "pink", "purple", "red", "white", "yellow")
+DEFAULT_COLORS = ("accent", "black", "blue", "cyan", "gray", "green", "orange", "pink", "primary", "purple", "red", "secondary", "white", "yellow")
 DEFAULT_DRAWING = ("ink", "annotations.clear")
 DEFAULT_EXTENSIONS = ("confirm", "hangup")
 STYLE_PROFILE = "ink"
@@ -119,7 +119,9 @@ class Capabilities:
         return [*sorted(standard), *(key for key in key_order(special) if key not in standard)]
 
     def symbolic_hotkeys(self):
-        return sorted(self.hotkeys) if self.declared else list(DEFAULT_HOTKEYS)
+        if not self.declared:
+            return list(DEFAULT_HOTKEYS)
+        return sorted(self.hotkeys | {"spotlight"}) if self.hotkeys else []
 
     def drawing_supported(self):
         return sorted(self.drawing) if self.declared else list(DEFAULT_DRAWING)

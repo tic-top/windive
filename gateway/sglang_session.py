@@ -9,11 +9,13 @@ import re
 import time
 import uuid
 import wave
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
 import av
 import numpy as np
+from aiohttp import ClientOSError, ConnectionTimeoutError, ServerDisconnectedError
 
 import capabilities
 import harness
@@ -26,6 +28,7 @@ HELD_NOTICE = (
     "Look at this new picture and decide again."
 )
 
+STILL_HERE = "hangup was skipped: the user typed something new."
 INTERRUPTED_NOTICE = (
     "The user stopped your last reply before it was finished. "
     "Nothing after the commands and text listed here was carried out."
@@ -41,8 +44,8 @@ CUT_NOTICES = {
 
 
 def told(turn):
-    text = turn.user_text or turn.speech_text
-    return ["User took over the mouse or keyboard."] * bool(turn.nack_summary) + [f"User: {text}"] * bool(text)
+    words = turn.words or [f"User: {text}" for text in (turn.user_text, turn.speech_text) if text]
+    return ["User took over the mouse or keyboard."] * bool(turn.nack_summary) + list(words)
 
 
 def performed(actions, lines, succeeded):
@@ -116,8 +119,8 @@ class TurnInput:
     image_size: tuple = (0, 0)
     capture_ntp_ms: int = 0
     user_text: str = ""
-    user_tasks: tuple = ()
     speech_text: str = ""
+    words: tuple = ()
     receipt_summary: str = ""
     refused_summary: str = ""
     nack_summary: str = ""
@@ -235,15 +238,19 @@ def estimate_audio_tokens(pcm_bytes, sample_rate=16000):
 
 
 UNREADABLE_SHOWN = 120
+PIXELS_NOTE = " Coordinates are pixels in the image."
+TYPED_SHOWN = 80
+LOST_BEFORE_ANSWER = (ServerDisconnectedError, ClientOSError, ConnectionResetError, ConnectionTimeoutError)
 TEXT_LINE = re.compile(r"[ \t]*text ")
 
 
 class ReplyReader:
-    def __init__(self, listener=None, abilities=None, local=None):
+    def __init__(self, listener=None, abilities=None, local=None, thousand=False):
         self.listener = listener
         self.abilities = abilities or capabilities.Capabilities.unrestricted()
         self.local = local or harness.Harness()
         self.size = None
+        self.thousand = thousand
         self.block = None
         self.ran = 0
         self.refused = []
@@ -256,6 +263,7 @@ class ReplyReader:
         self.shown = 0
         self.ended = False
         self.cut = ""
+        self.cut_text = ""
 
     @property
     def idle(self):
@@ -306,11 +314,14 @@ class ReplyReader:
                 self.cut = self.actions[-1]["type"]
             return
         try:
-            action = change or official_dsl.parse(line, self.abilities)
+            action = change or official_dsl.parse(self.in_pixels(line), self.abilities)
         except ValueError as error:
             self.reject(line, error)
         else:
             self.add(action, line)
+
+    def in_pixels(self, line):
+        return official_dsl.rescale(line, official_dsl.THOUSAND, self.size) if self.thousand and self.size else line
 
     def run_local(self, command):
         self.block = None
@@ -319,10 +330,10 @@ class ReplyReader:
 
     def reject(self, line, error):
         logging.warning("Unreadable command %r: %s", line.strip()[:300], error)
-        self.refused.append(f"{line.strip()[:UNREADABLE_SHOWN]} was not carried out: {error}. Desktop commands after it were not run")
+        begun = self.listener.cancel_preview() if self.listener and self.shown else False
+        outcome = f"finished: {error}. Part of it may already be typed. Check the picture" if begun else f"carried out: {error}"
+        self.refused.append(f"{line.strip()[:UNREADABLE_SHOWN]} was not {outcome}. Desktop commands after it were not run")
         self.misread = True
-        if self.listener and self.shown:
-            self.listener.cancel_preview()
         self.release_held()
         self.ended = True
 
@@ -341,7 +352,8 @@ class ReplyReader:
             if self.size and action["type"] != "task":
                 official_dsl.wire(action, self.size)
         except ValueError:
-            return f"{line.strip()} was not carried out: coordinates outside the {self.size[0]}x{self.size[1]} picture"
+            limits = "0 to 1000" if self.thousand else f"the {self.size[0]}x{self.size[1]} picture"
+            return f"{line.strip()} was not carried out: coordinates outside {limits}"
         return None
 
     def add(self, action, line):
@@ -370,8 +382,18 @@ class ReplyReader:
             self.listener.add(action)
 
     def cut_short(self):
-        last, self.block = self.text[self.line_start:], None
-        self.text = self.text[:self.line_start]
+        last, self.text = self.text[self.line_start:].removesuffix("\ufffd"), self.text[:self.line_start]
+        text = TEXT_LINE.match(last)
+        if self.block is None and not self.ended and text and last[text.end():].strip():
+            self.finish_line(last)
+            if not self.misread and self.actions and self.actions[-1]["type"] == "text":
+                self.cut_text = last[text.end():]
+                self.refused.append(
+                    f'The reply reached the length limit: its last text line was cut after "{self.cut_text[-TYPED_SHOWN:]}". '
+                    "Once that part is typed, go on from there and do not type it again")
+            self.ended = True
+            return
+        self.block = None
         self.reject(last or "The reply", "the reply reached the length limit")
 
     def close(self):
@@ -397,15 +419,19 @@ class SglangStreamSession:
         profile=None,
         abilities=None,
         book=None,
+        memory=None,
+        context="",
     ):
         self.http = http
         self.platform = platform
         self.abilities = abilities or capabilities.Capabilities.unrestricted(platform)
         self.base_url = (base_url or os.getenv("SD_SGLANG_URL", "http://127.0.0.1:30000")).rstrip("/")
+        self.context = context
         self.model = model or os.getenv("SD_MODEL", "qwen-vl")
         self.profile_setting = (profile or os.getenv("SD_MODEL_PROFILE", "raw")).lower()
         self.profile_name = self.profile_setting if self.profile_setting in MODEL_PROFILES else "raw"
-        self.harness = harness.Harness(book=book)
+        self.thousand = official_prompt.thousand()
+        self.harness = harness.Harness(book=book, memory=memory)
         self.local_turns = int(os.getenv("SD_HARNESS_LOCAL_TURNS", "6"))
         self.seeded = ""
         self.context_limit = int(context_limit or os.getenv("SD_CONTEXT_LIMIT", "131072"))
@@ -425,10 +451,13 @@ class SglangStreamSession:
         self.catchup_queue = []
         self.ready_session = None
         self.transcript_log = []
-        self.facts = []
         self.reader = None
         self.requests = {}
         self.closing = set()
+
+    @property
+    def facts(self):
+        return self.harness.facts
 
     def needs_rollover(self, next_tokens):
         return self.session_id is not None and (
@@ -440,6 +469,20 @@ class SglangStreamSession:
             self.estimated_tokens + next_tokens >= self.context_limit
         )
 
+    @asynccontextmanager
+    async def post(self, url, payload):
+        opening = self.http.post(url, json=payload, allow_redirects=False)
+        try:
+            response = await opening.__aenter__()
+        except LOST_BEFORE_ANSWER as error:
+            logging.warning("The model service dropped the connection before answering, trying once more: %r", error)
+            opening = self.http.post(url, json=payload, allow_redirects=False)
+            response = await opening.__aenter__()
+        try:
+            yield response
+        finally:
+            await opening.__aexit__(None, None, None)
+
     async def _open_id(self):
         requested_id = f"sd_{uuid.uuid4().hex}"
         payload = {
@@ -448,9 +491,7 @@ class SglangStreamSession:
             "streaming": True,
         }
         try:
-            async with self.http.post(
-                f"{self.base_url}/open_session", json=payload, allow_redirects=False
-            ) as response:
+            async with self.post(f"{self.base_url}/open_session", payload) as response:
                 response.raise_for_status()
                 data = await response.json()
         except asyncio.CancelledError:
@@ -474,11 +515,7 @@ class SglangStreamSession:
             closing.add_done_callback(self.closing.discard)
             return
         try:
-            async with self.http.post(
-                f"{self.base_url}/close_session",
-                json={"session_id": sid},
-                allow_redirects=False,
-            ) as response:
+            async with self.post(f"{self.base_url}/close_session", {"session_id": sid}) as response:
                 await response.read()
         except Exception:
             pass
@@ -531,8 +568,6 @@ class SglangStreamSession:
         self.compaction_task = None
         self.catchup_queue.clear()
         self.transcript_log.clear()
-        self.facts.clear()
-        self.reader = None
         ready = self.ready_session
         self.ready_session = None
         if ready:
@@ -632,9 +667,7 @@ class SglangStreamSession:
 
     async def _restart_session(self):
         body = self.reset_body()
-        facts = list(self.facts)
         await self.close()
-        self.facts = facts
         self._adopt(await self._seed_session(body))
 
     def reset_body(self):
@@ -646,12 +679,14 @@ class SglangStreamSession:
         return MODEL_PROFILES[self.profile_name]
 
     def system_prompt(self):
-        return official_prompt.render(self.abilities, self.platform)
+        context = self.context.replace(PIXELS_NOTE, "", 1) if self.thousand else self.context
+        return "\n\n".join(filter(None, [official_prompt.render(self.abilities, self.platform, self.thousand), context]))
 
     def build_chunk(self, turn, is_first_turn):
         user_parts = []
-        if is_first_turn and self.harness.window > harness.FIRST_WINDOW:
-            user_parts.append(self.harness.window_reset_body(self.facts))
+        if is_first_turn:
+            user_parts.append(self.harness.window_reset_body(self.facts) if self.harness.window > harness.FIRST_WINDOW
+                              else self.harness.session_opening())
         user_parts.append(format_observation(turn))
         if turn.interrupted_summary:
             user_parts.append(f"{INTERRUPTED_NOTICE}\n{turn.interrupted_summary}")
@@ -662,11 +697,8 @@ class SglangStreamSession:
             user_parts.append(f"Open tasks:\n{turn.task_summary}")
         if turn.harness_summary:
             user_parts.append(turn.harness_summary)
-        if turn.user_text:
-            named = f" ({', '.join(f'task{number}' for number in turn.user_tasks)})" if turn.user_tasks else ""
-            user_parts.append(f"User{named}: {turn.user_text}")
-        if turn.speech_text:
-            user_parts.append(f"User said: {turn.speech_text}")
+        spoken = [f"User: {turn.user_text}"] * bool(turn.user_text) + [f"User said: {turn.speech_text}"] * bool(turn.speech_text)
+        user_parts.append("\n".join(turn.words or spoken))
         if turn.audio_pcm:
             user_parts.append(self.profile.audio)
         if turn.image is not None:
@@ -684,6 +716,11 @@ class SglangStreamSession:
             stopped.set()
             raise
 
+    def settle(self, succeeded):
+        if self.reader:
+            self.harness.facts += performed(self.reader.actions, self.reader.lines, succeeded)
+            self.reader = None
+
     def _step_done(self, running):
         self.closing.discard(running)
         if not running.cancelled():
@@ -692,10 +729,9 @@ class SglangStreamSession:
     async def _whole_step(self, turn, listener, stopped):
         async with self.step_lock:
             if self.reader:
-                self.facts += performed(self.reader.actions, self.reader.lines, turn.succeeded)
                 if self.reader.cut and not turn.cut_summary:
                     turn = replace(turn, cut_summary=CUT_NOTICES[self.reader.cut])
-                self.reader = None
+                self.settle(turn.succeeded)
             if self.harness.pending:
                 turn = replace(turn, harness_summary="\n\n".join(filter(None, [turn.harness_summary, self.harness.drain()])))
             try:
@@ -742,7 +778,7 @@ class SglangStreamSession:
             turn, full_turn = replace(turn, harness_summary=summary), replace(full_turn, harness_summary=summary)
         if not self.session_id:
             await self.open()
-        self.facts += told(turn)
+        self.harness.facts += told(turn)
         if not self.image_known(full_turn):
             turn = full_turn
         chunk = self.build_chunk(turn, self.turns == 0)
@@ -760,7 +796,7 @@ class SglangStreamSession:
         self.attach_media(payload, turn)
         payload["stream"] = listener is not None
         payload["rid"] = uuid.uuid4().hex
-        reader = ReplyReader(listener, self.abilities, self.harness)
+        reader = ReplyReader(listener, self.abilities, self.harness, self.thousand)
         reader.holding = bool(turn.held_modifiers)
         reader.size = turn.image_size if turn.image_size != (0, 0) else None
         self.remember(turn)
@@ -794,6 +830,7 @@ class SglangStreamSession:
         self.remember_reply(raw_text)
         if listener is not None:
             listener.unreadable = reader.unreadable
+            listener.cut_text = reader.cut_text
             listener.refuse(reader.refused)
         if reader.idle and depth < self.local_turns and not stopped.is_set():
             followup = TurnInput(
@@ -833,9 +870,7 @@ class SglangStreamSession:
         stop.cancel()
         while not running.done():
             if reader.text:
-                async with self.http.post(
-                    f"{self.base_url}/abort_request", json={"rid": payload["rid"]}, allow_redirects=False
-                ) as response:
+                async with self.post(f"{self.base_url}/abort_request", {"rid": payload["rid"]}) as response:
                     await response.read()
             await asyncio.wait([running], timeout=0.02)
         return running.result()
@@ -847,9 +882,7 @@ class SglangStreamSession:
         return await asyncio.shield(request)
 
     async def _request(self, payload, reader):
-        async with self.http.post(
-            f"{self.base_url}/generate", json=payload, allow_redirects=False
-        ) as response:
+        async with self.post(f"{self.base_url}/generate", payload) as response:
             response.raise_for_status()
             return await self.read_reply(response, reader) if reader else await response.json()
 
