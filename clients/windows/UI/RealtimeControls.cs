@@ -135,7 +135,11 @@ sealed partial class Realtime
         var open = Shortcuts.Held("open");
         RealtimePointer.ReservedOpen = open == null ? null : (open.NativeModifiers, open.KeyCode);
         RealtimePointer.ReservedStop = Shortcuts.Stop is { } stop ? (stop.NativeModifiers, stop.KeyCode) : null;
-        if (setup != null) setup.Shortcut = ActiveShortcut;
+        if (setup != null)
+        {
+            setup.Shortcut = ActiveShortcut;
+            setup.StopShortcut = Shortcuts.Problem("stop") == null ? Shortcuts.Stop?.Label : null;
+        }
         UpdateShortcutLabels();
         var problem = Shortcuts.Recording == null ? Shortcuts.Problem("open") ?? Shortcuts.Problem("stop") : null;
         if (problem == shownProblem) return;
@@ -291,19 +295,26 @@ sealed partial class Realtime
 
     void HandleEscape()
     {
-        if (setupWindow is { IsDisposed: false } && ActiveForm == setupWindow) return;
+        if (setupWindow is { IsDisposed: false } && ActiveForm == setupWindow && setup?.View.EscapeCloses != false) return;
         bool live = Live;
         var press = UICore.Escape(live, prompt.Composing, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency, lastEscape, controller.HasInk, prompt.Focused);
         lastEscape = press.Previous;
         if (!press.Stop) return;
         controller.ClearInk();
-        if (live) StopAndHide(StopCause.StopShortcut);
+        if (live) StopByUser(() => StopAndHide(StopCause.StopShortcut));
     }
 
     void StopShortcutPressed()
     {
         controller.ClearInk();
-        StopAndHide(StopCause.StopShortcut);
+        StopByUser(() => StopAndHide(StopCause.StopShortcut));
+    }
+
+    void StopByUser(Action stop)
+    {
+        bool live = Live;
+        stop();
+        if (live) setup?.Send("stopped");
     }
 
     /// macOS `stopAndHide`.
@@ -333,7 +344,7 @@ sealed partial class Realtime
             case ComposerAction.SubmitAndReopen: Submit(reopen: true); break;
             case ComposerAction.EndVoice: controller.Interrupt(StopCause.VoiceDisconnect); break;
             case ComposerAction.ToggleMute: controller.ToggleMute(); break;
-            case ComposerAction.Stop: controller.StopPressed(); break;
+            case ComposerAction.Stop: StopByUser(controller.StopPressed); break;
             case ComposerAction.Speak: Speak(); break;
             case ComposerAction.OpenLogo: PanelPressed(ApplicationCore.PanelIntent.Logo); break;
             case ComposerAction.Dismiss: PanelPressed(ApplicationCore.PanelIntent.Close); break;
@@ -486,7 +497,7 @@ sealed partial class Realtime
         {
             var window = setupWindow = new SkydiveSetup(setup, OpenShortcuts.Reverse().Select(key => key.Label).ToArray(),
                 label => Shortcuts.Change("open", OpenShortcuts.Single(key => key.Label == label)))
-                { Microphone = MicrophoneOnScreen, Suggest = Suggest };
+                { Microphone = MicrophoneOnScreen, Suggest = Suggest, StopSession = controller.StopPressed };
             setup.StepChanged += SetupStepChanged;
             window.FormClosed += (_, _) =>
             {
@@ -566,14 +577,14 @@ sealed partial class Realtime
             case ApplicationCore.PanelAction.Show: ShowPanel(); break;
             case ApplicationCore.PanelAction.Collapse: LeaveComposer(ComposerBar.Event.OutsidePress); break;
             case ApplicationCore.PanelAction.Hide: HideComposer(); break;
-            case ApplicationCore.PanelAction.DisconnectAndHide: StopAndHide(StopCause.TrayStop); break;
+            case ApplicationCore.PanelAction.DisconnectAndHide: StopByUser(() => StopAndHide(StopCause.TrayStop)); break;
             case ApplicationCore.PanelAction.HintClose: HintClose(); break;
             case ApplicationCore.PanelAction.ClearDraft: ClearDraft(); break;
             case ApplicationCore.PanelAction.LeaveInput:
                 viewState.Bar.Send(ComposerBar.Event.LeaveInput);
                 LeaveInput();
                 break;
-            case ApplicationCore.PanelAction.Stop: controller.StopPressed(); break;
+            case ApplicationCore.PanelAction.Stop: StopByUser(controller.StopPressed); break;
             default: throw new InvalidDataException("Unknown panel action");
         }
     }

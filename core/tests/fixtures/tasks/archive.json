@@ -3090,6 +3090,738 @@
    ]
   },
   {
+   "name": "stream_stops_before_an_item_page_over_max_bytes",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000002",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": {
+           "$repeat": [
+            "x",
+            300000
+           ]
+          }
+         },
+         {
+          "id": "session1/window0/item000003",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000003,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000004",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000004,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "paged"
+     },
+     "ok": {
+      "history": {
+       "remaining_items": 4
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 0,
+       "stream": "gzip-binary-v1",
+       "max_bytes": "1000"
+      },
+      "transferId": "t1"
+     },
+     "error": "unknownPage"
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 0,
+       "stream": "gzip-binary-v1",
+       "max_bytes": 0.5
+      },
+      "transferId": "t1"
+     },
+     "error": "unknownPage"
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 0,
+       "stream": "gzip-binary-v1",
+       "max_bytes": 1000
+      },
+      "transferId": "t1"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "stream"
+     },
+     "ok": false,
+     "replies": [
+      {
+       "type": "memory.history.stream"
+      },
+      {
+       "type": "memory.history.stream",
+       "binary": "AAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAA"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "stream"
+     },
+     "ok": false,
+     "replies": []
+    }
+   ]
+  },
+  {
+   "name": "max_bytes_leaves_task_and_folder_pages_alone",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 14,
+        "upsert_tasks": [
+         {
+          "id": 1,
+          "title": "T1",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999001
+         },
+         {
+          "id": 2,
+          "title": "T2",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999002
+         },
+         {
+          "id": 3,
+          "title": "T3",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999003
+         },
+         {
+          "id": 4,
+          "title": "T4",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999004
+         },
+         {
+          "id": 5,
+          "title": "T5",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999005
+         },
+         {
+          "id": 6,
+          "title": "T6",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999006
+         },
+         {
+          "id": 7,
+          "title": "T7",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999007
+         },
+         {
+          "id": 8,
+          "title": "T8",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999008
+         },
+         {
+          "id": 9,
+          "title": "T9",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999009
+         },
+         {
+          "id": 10,
+          "title": "T10",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999010
+         },
+         {
+          "id": 11,
+          "title": "T11",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999011
+         },
+         {
+          "id": 12,
+          "title": "T12",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": false,
+          "created": 999999012
+         },
+         {
+          "id": 13,
+          "title": "T13",
+          "request": "r",
+          "source": "typed",
+          "state": "done",
+          "hidden": true,
+          "created": 999991000
+         }
+        ],
+        "delete_task_ids": [],
+        "upsert_files": [
+         {
+          "id": "f2",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f2b",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 2
+         },
+         {
+          "id": "f12",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": [],
+          "owner_task_id": 12
+         },
+         {
+          "id": "s",
+          "ciphertext": "c",
+          "revision": 1,
+          "referenced_task_ids": []
+         }
+        ],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000002",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": "hello"
+         },
+         {
+          "id": "session1/window0/item000003",
+          "kind": "assistant_text",
+          "task_ids": [],
+          "created": 1000000003,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "ciphertext": "x"
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "pagedTasks"
+     },
+     "ok": {
+      "history": {
+       "id": "00000001-0000-4000-8000-000000000000",
+       "number": 1,
+       "resume": false,
+       "retention_days": 30,
+       "remaining_items": 3,
+       "last_item_sequence": null
+      },
+      "state_snapshot": {
+       "version": 1,
+       "revision": 1,
+       "next_task_id": 14,
+       "last_update_id": "u1",
+       "tasks": [
+        {
+         "id": 3
+        },
+        {
+         "id": 4
+        },
+        {
+         "id": 5
+        },
+        {
+         "id": 6
+        },
+        {
+         "id": 7
+        },
+        {
+         "id": 8
+        },
+        {
+         "id": 9
+        },
+        {
+         "id": 10
+        },
+        {
+         "id": 11
+        },
+        {
+         "id": 12
+        }
+       ],
+       "files": [
+        {
+         "id": "f12"
+        },
+        {
+         "id": "s"
+        }
+       ],
+       "deferred_tasks": {
+        "ids": [
+         13,
+         2,
+         1
+        ],
+        "visible_count": 2,
+        "submission_ids": [],
+        "wire_bytes": 307
+       },
+       "deferred_files": [
+        {
+         "task_id": 2,
+         "count": 2,
+         "wire_bytes": 169
+        }
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 0,
+       "stream": "gzip-binary-v1",
+       "max_bytes": 0
+      },
+      "transferId": "t1"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "stream"
+     },
+     "ok": false,
+     "replies": [
+      {
+       "type": "memory.history.stream"
+      },
+      {
+       "type": "memory.history.stream"
+      },
+      {
+       "type": "memory.history.stream",
+       "binary": "AAAAAAAAAAEAAAAAAAAAAgAAAAAAAAAA"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "max_bytes_spends_compressed_bytes",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": {
+           "$repeat": [
+            "x",
+            200000
+           ]
+          }
+         },
+         {
+          "id": "session1/window0/item000002",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": {
+           "$repeat": [
+            "x",
+            200000
+           ]
+          }
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "paged"
+     },
+     "ok": {
+      "history": {
+       "remaining_items": 2
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 0,
+       "stream": "gzip-binary-v1",
+       "max_bytes": 250000
+      },
+      "transferId": "t1"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "stream"
+     },
+     "ok": true,
+     "replies": [
+      {
+       "type": "memory.history.stream"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "stream"
+     },
+     "ok": false,
+     "replies": [
+      {
+       "type": "memory.history.stream"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "null_max_bytes_streams_everything",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.update",
+       "event_id": "e",
+       "update": {
+        "update_id": "u1",
+        "base_revision": 0,
+        "next_task_id": 1,
+        "upsert_tasks": [],
+        "delete_task_ids": [],
+        "upsert_files": [],
+        "delete_file_ids": [],
+        "upsert_items": [
+         {
+          "id": "session1/window0/item000001",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000001,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": {
+           "$repeat": [
+            "x",
+            200000
+           ]
+          }
+         },
+         {
+          "id": "session1/window0/item000002",
+          "kind": "user_text",
+          "task_ids": [],
+          "created": 1000000002,
+          "expires_at": 1002592000,
+          "revision": 1,
+          "text": {
+           "$repeat": [
+            "x",
+            200000
+           ]
+          }
+         }
+        ],
+        "delete_item_ids": []
+       }
+      },
+      "transferId": "t1"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "paged"
+     },
+     "ok": {
+      "history": {
+       "remaining_items": 2
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "receive",
+      "event": {
+       "type": "memory.history.request",
+       "event_id": "e",
+       "origin_revision": 1,
+       "page_index": 0,
+       "stream": "gzip-binary-v1",
+       "max_bytes": null
+      },
+      "transferId": "t1"
+     },
+     "replies": []
+    },
+    {
+     "request": {
+      "op": "stream"
+     },
+     "ok": true,
+     "replies": [
+      {
+       "type": "memory.history.stream"
+      }
+     ]
+    },
+    {
+     "request": {
+      "op": "stream"
+     },
+     "ok": false,
+     "replies": [
+      {
+       "type": "memory.history.stream"
+      }
+     ]
+    }
+   ]
+  },
+  {
    "name": "archive_is_frozen_at_offer",
    "steps": [
     {

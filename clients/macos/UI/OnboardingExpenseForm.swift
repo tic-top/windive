@@ -8,7 +8,7 @@ struct OnboardingExpenseForm: View {
     @State private var fold: ReceiptFold
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: String?
-    private let row = 62.0
+    private let row = 49.0
     private let section = 26.0
 
     init(page: UICore.Practice.Expense, perform: @escaping PracticePerform) {
@@ -60,39 +60,29 @@ struct OnboardingExpenseForm: View {
                     .onChange(of: at) { fold.scroll(layout, reduceMotion: reduceMotion) }
             }
             Divider()
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(page.progress).font(.system(size: 11)).foregroundStyle(PracticeInk.faint)
-                    GeometryReader { proxy in
-                        Capsule().fill(PracticeInk.line)
-                        Capsule().fill(.blue).frame(width: proxy.size.width * Double(page.filled) / Double(page.count))
-                    }
-                    .frame(height: 4)
-                    .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(page.progress).font(.system(size: 11)).foregroundStyle(PracticeInk.faint)
+                GeometryReader { proxy in
+                    Capsule().fill(PracticeInk.line)
+                    Capsule().fill(.blue).frame(width: proxy.size.width * Double(page.filled) / Double(page.count))
                 }
-                Button(page.submit.title) { perform(.submit) }
-                    .buttonStyle(PracticeActionStyle()).disabled(!page.submit.enabled)
+                .frame(height: 4)
+                .accessibilityHidden(true)
             }
             .padding(.horizontal, 14).frame(height: 50)
         }
         .modifier(PracticeCard())
         .onChange(of: focused) { old, new in
             if let old { perform(.leave(field: old)) }
-            if let new { at = offset(showing: new, wrong: false, container: visible, at: at) }
+            if let new { at = offset(showing: new, container: visible, at: at) }
         }
-        .onChange(of: page.invalid) { _, invalid in
-            guard let invalid else { return }
-            focused = invalid
-            at = offset(showing: invalid, wrong: true, container: visible, at: at)
-        }
-        .onChange(of: page.submitted) { _, submitted in if submitted { focused = nil } }
     }
 
-    func offset(showing field: String, wrong: Bool, container: Double, at: Double) -> Double {
+    func offset(showing field: String, container: Double, at: Double) -> Double {
         guard container > 0, let index = page.fields.firstIndex(where: { $0.id == field }) else { return at }
         let start = top(index / 3)
         return UICore.scroll(container: container, content: height, inset: OnboardingScrollbar.inset, at: at,
-                             .show(top: start, bottom: start + row, anchor: wrong ? 0.5 : page.fields[index].anchor))?.at ?? at
+                             .show(top: start, bottom: start + row, anchor: page.fields[index].anchor))?.at ?? at
     }
 
     private var fields: some View {
@@ -109,7 +99,7 @@ struct OnboardingExpenseForm: View {
     }
 
     private func entry(_ field: UICore.Practice.Expense.Field) -> some View {
-        let border: Color = field.error != nil ? .red : focused == field.id ? .accentColor : Color(white: 0.75)
+        let border: Color = focused == field.id ? .accentColor : field.wrong ? .red : Color(white: 0.75)
         return VStack(alignment: .leading, spacing: 2) {
             Text(field.label).font(.system(size: 10)).foregroundStyle(PracticeInk.faint).lineLimit(1).minimumScaleFactor(0.7).frame(height: 13)
             TextField(field.placeholder, text: Binding(get: { field.text }, set: { perform(.edit(field: field.id, text: $0)) }))
@@ -117,12 +107,7 @@ struct OnboardingExpenseForm: View {
                 .padding(.horizontal, 7).frame(height: 26)
                 .background(PracticeInk.paper, in: RoundedRectangle(cornerRadius: 5))
                 .overlay(RoundedRectangle(cornerRadius: 5).stroke(border, lineWidth: 1))
-                .disabled(page.submitted)
                 .accessibilityLabel(field.label)
-                .accessibilityHint(field.error ?? "")
-            if let error = field.error {
-                Text(error).font(.system(size: 12)).foregroundStyle(.red).lineLimit(1).minimumScaleFactor(0.6)
-            }
         }
     }
 

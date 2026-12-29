@@ -65,7 +65,7 @@ fn continued(mark: &Mark) -> bool {
     mark.motion.is_some_and(|motion| motion.drawn > 0.0)
 }
 
-fn has_platter(mark: &Mark) -> bool {
+pub(super) fn has_platter(mark: &Mark) -> bool {
     mark.value.get("label").is_some_and(|label| label.get("background").is_some_and(|fill| !fill.is_null()))
 }
 

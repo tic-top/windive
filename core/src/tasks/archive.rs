@@ -143,6 +143,20 @@ fn folders(data: &Data, deferred: &[i64]) -> Vec<Folder> {
         .collect()
 }
 
+pub(super) fn envelope(data: &Data) -> Value {
+    let mut snapshot = json!({
+        "version": SNAPSHOT_VERSION,
+        "revision": data.head.revision,
+        "next_task_id": data.head.next_task_id,
+        "tasks": [],
+        "files": [],
+    });
+    if let Some(id) = &data.head.last_update_id {
+        snapshot["last_update_id"] = id.clone().into();
+    }
+    snapshot
+}
+
 fn raw(text: &str) -> Value {
     serde_json::from_str(text).expect("ledger records are JSON")
 }
@@ -187,17 +201,16 @@ impl Archive {
         let later_ids: Vec<i64> = later.iter().map(|row| row.value.id).collect();
         let folder_ids: Vec<i64> = folders.iter().map(|folder| folder.task).collect();
         let inline = |file: &File| file.owner_task_id.is_none_or(|owner| !folder_ids.contains(&owner));
-        let mut snapshot = json!({
-            "version": SNAPSHOT_VERSION,
-            "revision": data.head.revision,
-            "next_task_id": data.head.next_task_id,
-            "tasks": data.tasks.values().filter(|row| !later_ids.contains(&row.value.id))
-                .map(|row| raw(&row.record)).collect::<Vec<_>>(),
-            "files": data.files.values().filter(|row| inline(&row.value)).map(|row| raw(&row.record)).collect::<Vec<_>>(),
-        });
-        if let Some(id) = &data.head.last_update_id {
-            snapshot["last_update_id"] = id.clone().into();
-        }
+        let mut snapshot = envelope(data);
+        snapshot["tasks"] = data
+            .tasks
+            .values()
+            .filter(|row| !later_ids.contains(&row.value.id))
+            .map(|row| raw(&row.record))
+            .collect::<Vec<_>>()
+            .into();
+        snapshot["files"] =
+            data.files.values().filter(|row| inline(&row.value)).map(|row| raw(&row.record)).collect::<Vec<_>>().into();
         if !later.is_empty() {
             snapshot["deferred_tasks"] = json!({
                 "ids": later_ids,
@@ -247,14 +260,16 @@ impl Archive {
         };
         let folders_owned: Vec<_> = folders.iter().map(owned).collect();
         let older: Vec<_> = items[items.len() - remaining..].iter().map(|item| vec![item.record.as_str()]).collect();
-        let pages = [pages(&tasks), pages(&folders_owned), pages(&older)].concat();
+        let ahead = [pages(&tasks), pages(&folders_owned)].concat();
+        let first_history = ahead.len();
+        let pages = [ahead, pages(&older)].concat();
         Ok(Self {
             restore,
             revision: data.head.revision,
             history,
             state,
             deferred_files: !folders.is_empty(),
-            pages: Pages::new(data.head.revision, pages),
+            pages: Pages::new(data.head.revision, pages).with_history_from(first_history),
         })
     }
 

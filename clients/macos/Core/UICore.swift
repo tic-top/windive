@@ -369,6 +369,10 @@ enum UICore {
             let returning: Bool
             let composer: Bool
             let practice: Practice?
+            let detailLabel: String?
+            let disclosure: String?
+            let stopping: Bool
+            let escapeCloses: Bool
         }
 
         private let handle = skydive_ui_new()
@@ -383,11 +387,11 @@ enum UICore {
         }
 
         func view(capture: Bool, control: DeviceControlAccess, checkingAccount: Bool, microphoneDenied: Bool,
-                  requesting: String? = nil, shortcut: String? = nil, running: Bool = false, composerHidden: Bool = false,
+                  requesting: String? = nil, shortcut: String? = nil, stopShortcut: String? = nil, running: Bool = false, composerHidden: Bool = false,
                   accountNotice: String? = nil) -> View {
             decode(call(handle, ["op": "facts", "capture": capture, "control": control.allowsControl, "controlLimited": control == .limited,
                                  "checkingAccount": checkingAccount, "microphoneDenied": microphoneDenied, "requesting": requesting ?? NSNull(),
-                                 "shortcut": shortcut ?? NSNull(), "running": running, "composerHidden": composerHidden,
+                                 "shortcut": shortcut ?? NSNull(), "stopShortcut": stopShortcut ?? NSNull(), "running": running, "composerHidden": composerHidden,
                                  "accountNotice": accountNotice ?? NSNull()]))
         }
 
@@ -423,7 +427,9 @@ enum UICore {
                         keys: view["keys"] as? String, actions: actions, permissions: permissions,
                         permissionPoll: (view["permissionPollMs"] as? Int).map { .milliseconds($0) }, sky: view["sky"] as? Double,
                         returning: view["returning"] as? Bool ?? false, composer: view["composer"] as? Bool ?? false,
-                        practice: Practice.decode(view["practice"]))
+                        practice: Practice.decode(view["practice"]), detailLabel: view["detailLabel"] as? String,
+                        disclosure: view["disclosure"] as? String, stopping: view["stopping"] as? Bool ?? false,
+                        escapeCloses: view["escapeCloses"] as? Bool ?? true)
         }
     }
 }
@@ -471,13 +477,17 @@ extension UICore {
         // The Swift view of the same setup: every macOS step decodes and names a known action.
         let setup = Setup()
         var view = setup.open(platform: "macos", step: nil)
-        for event in ["continue", "continue", "continue", "accountReady", "continueWithoutVoice", "skip", "skip", "skip", "done"] {
+        for event in ["continue", "continue", "continue", "accountReady", "continueWithoutVoice", "skip", "skip", "skip", "continue", "done"] {
             view = setup.view(capture: true, control: .full, checkingAccount: false, microphoneDenied: false)
             guard view.actions.count == (view.step == "account" ? 2 : 1) else {
                 throw OpenSkydiveError.message("Setup step \(view.step) lost an action")
             }
             guard (Practice.Exercise(rawValue: view.step) == nil) == (view.practice == nil) else {
                 throw OpenSkydiveError.message("Setup step \(view.step) lost its exercise")
+            }
+            guard view.stopping == (view.step == "stopping"), (view.detailLabel != nil) == view.stopping,
+                  (view.disclosure != nil) == ["permissions", "microphone"].contains(view.step) else {
+                throw OpenSkydiveError.message("Setup step \(view.step) lost its stopping or privacy text")
             }
             _ = setup.send(event)
         }

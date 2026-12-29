@@ -100,6 +100,9 @@ using (var setup = new UICore.Setup())
     Check(setup.Event("back")?.Step == "shortcut" && setup.Event("back")?.Step == "welcome" && setup.Event("back") == null,
         "Windows setup back");
     Check(setup.Open("windows", "account", requiresAccount: false).Step == "microphone", "Custom endpoint skips login");
+    Check(setup.Open("windows", "welcome").Disclosure!.StartsWith("OpenSkydive sends a live view of your screen to OpenAI") &&
+        setup.Open("windows", "microphone").Disclosure!.StartsWith("When your mic is on") && setup.Open("windows", "shortcut").Disclosure == null,
+        "Windows setup shows its disclosures");
 }
 using (var setup = new UICore.Setup())
 {
@@ -111,9 +114,9 @@ using (var setup = new UICore.Setup())
     foreach (var (field, text) in new[] { ("month", "dec"), ("day", "14"), ("year", "26"), ("item-1-name", "Soup"), ("item-1-quantity", "2"),
         ("item-1-amount", "$15.80"), ("subtotal", "15.80"), ("tax", "1.34") }) setup.Practise(new UICore.PracticeAction.Edit(field, text));
     setup.Practise(new UICore.PracticeAction.Leave("month"));
-    view = setup.Practise(new UICore.PracticeAction.Submit());
-    Check(view.Practice is { AdvanceMs: null, Page: UICore.Practice.Expense { Invalid: "total" } form } && form.Fields[0].Text == "December" &&
-        form.Fields[8].Error != null, "Expense form asks for the total");
+    view = setup.Practise(new UICore.PracticeAction.Edit("total", "17.1x"));
+    Check(view.Practice is { AdvanceMs: null, Page: UICore.Practice.Expense form } && form.Fields[0].Text == "December" &&
+        form.Fields[8].Wrong && !form.Fields[7].Wrong, "Expense form marks a wrong total");
     Check(setup.Event("advance") == null, "An unfinished exercise does not advance");
     Check(setup.Practise(new UICore.PracticeAction.Edit("total", "17.14")).Practice is { Achieved: true, AdvanceMs: 1250 }, "Expense form completes");
     Check(setup.Event("advance")?.Step == "scheduleMeeting", "Expense form advances");
@@ -135,7 +138,14 @@ using (var setup = new UICore.Setup())
     foreach (int row in new[] { 3, 7, 10, 15, 18 }) setup.Practise(new UICore.PracticeAction.Toggle(row));
     Check(setup.Practise(new UICore.PracticeAction.Remove()).Practice is { Achieved: true, Page: UICore.Practice.Ledger { Rows.Length: 14 } },
         "Ledger completes");
-    Check(setup.Event("advance") is { Step: "ready", Saved: "ready", Practice: null }, "Practice ends at ready");
+    Check(setup.Event("advance") is { Step: "stopping", Saved: "microphone", Practice: null, Stopping: true, Sky: 0.8 } stopping &&
+        stopping.Detail!.Contains("{stop}") && stopping.DetailLabel!.StartsWith("Click Stop") && stopping.Actions.Single().Id == "continue",
+        "Practice ends at the stopping page");
+    Check(setup.Event("skip") == null && setup.Facts(false, false, false, false, null, running: true, stopShortcut: "Ctrl+Shift+.") is
+        { EscapeCloses: false } held && held.Detail!.Contains("press Ctrl+Shift+.") && held.DetailLabel!.Contains("double-tap Escape"),
+        "The stopping page names the stop shortcut and keeps Esc while a session runs");
+    Check(setup.Event("stopped") is { Step: "ready", Saved: "ready", Practice: null, Stopping: false } && setup.Event("stopped") == null,
+        "Practice ends at ready");
     var bar = UICore.Scroll(200, 800, 4, 0, new UICore.Scrollbar.Move.Press(96));
     Check(bar is { Visible: true, At: 300, Grab: 24 } && UICore.Scroll(200, 800, 4, 0, new UICore.Scrollbar.Move.Show(340, 360, 0.5)).At == 250 &&
         UICore.Scroll(200, 800, 4, 0, new UICore.Scrollbar.Move.Drag(500, 10)).At == 600 &&
@@ -758,17 +768,22 @@ static void CheckComposerAnimation()
 
 static async Task CheckVoiceCuesAsync()
 {
-    var events = new List<(string Event, long At)>();
-    var peer = new RecordingPeer(value => events.Add((value, Stopwatch.GetTimestamp())));
-    var cues = new VoiceCues(sound => events.Add((sound.ToString(), Stopwatch.GetTimestamp())), error => throw error);
+    var events = new List<string>();
+    var clock = new ManualClock();
+    var peer = new RecordingPeer(events.Add);
+    var cues = new VoiceCues(sound => events.Add(sound.ToString()), error => throw error, clock);
     using var application = new ApplicationCore();
     void Expect(string step, params string[] expected) =>
-        Check(events.Select(item => item.Event).SequenceEqual(expected), $"{step}: {string.Join(", ", events.Select(item => item.Event))}");
-    void ExpectOpening(string step)
+        Check(events.SequenceEqual(expected), $"{step}: {string.Join(", ", events)}");
+    async Task ExpectOpening(string step)
     {
-        Expect(step, "Start", "Open");
-        double delay = Stopwatch.GetElapsedTime(events[0].At, events[1].At).TotalMilliseconds;
-        Check(delay >= 250, $"{step}: the microphone opened {delay:F1} ms after the cue");
+        Expect(step, "Start");
+        clock.Advance(TimeSpan.FromMilliseconds(249));
+        Check(clock.Waiting == 1, $"{step}: the microphone stopped waiting 249 ms after the cue");
+        Expect($"{step}, 249 ms after the cue", "Start");
+        clock.Advance(TimeSpan.FromMilliseconds(2));
+        for (var hang = Stopwatch.StartNew(); events.Count < 2 && hang.Elapsed < TimeSpan.FromSeconds(10);) await Task.Delay(1);
+        Expect($"{step}, 251 ms after the cue", "Start", "Open");
     }
     void Dispatch(string op, JsonObject? fields = null)
     {
@@ -788,23 +803,21 @@ static async Task CheckVoiceCuesAsync()
     Begin();
     Expect("before the connection");
     Connect();
-    Expect("connected", "Start");
-    await Task.Delay(500);
-    ExpectOpening("connected");
+    await ExpectOpening("connected");
     events.Clear();
     Dispatch("mute");
     Expect("muted", "Close", "End");
     events.Clear();
     Dispatch("mute");
-    await Task.Delay(500);
-    ExpectOpening("unmuted");
+    await ExpectOpening("unmuted");
     events.Clear();
     Dispatch("disconnect", new() { ["source"] = "VoiceDisconnect" });
     Expect("voice turned off", "Close", "End");
     Begin();
     Connect();
     Dispatch("disconnect", new() { ["source"] = "VoiceDisconnect" });
-    await Task.Delay(500);
+    Check(clock.Waiting == 0, "voice turned off during the delay: the microphone still waits to open");
+    clock.Advance(TimeSpan.FromMilliseconds(500));
     Expect("voice turned off during the delay", "Start", "End");
     Begin();
     Dispatch("disconnect", new() { ["source"] = "PeerFailure" });

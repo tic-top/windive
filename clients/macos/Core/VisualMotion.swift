@@ -8,6 +8,7 @@ enum VisualMotion {
     typealias Capsule = SkydiveVisualCapsule
     typealias Key = SkydiveVisualKey
     typealias KeyLook = SkydiveVisualKeyLook
+    typealias Stopping = SkydiveVisualStopping
 
     enum Phase: UInt8 {
         case arriving, shown, leaving
@@ -69,6 +70,10 @@ enum VisualMotion {
 
     static func hintShown(at seconds: Double, reduceMotion: Bool) -> Bool {
         skydive_visual_hint_shown(seconds, reduceMotion)
+    }
+
+    static func stopping(at seconds: Double, reduceMotion: Bool) -> Stopping {
+        skydive_visual_stopping(seconds, reduceMotion)
     }
 }
 

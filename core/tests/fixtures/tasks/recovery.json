@@ -985,6 +985,106 @@
    ]
   },
   {
+   "name": "clear_starts_a_new_history",
+   "steps": [
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e1",
+      "pid": 7,
+      "process": "p-e1",
+      "otherWriterAlive": false,
+      "updateId": "prune-e1"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000001-0000-4000-8000-000000000000"
+     }
+    },
+    {
+     "request": {
+      "op": "offer",
+      "restore": "complete"
+     }
+    },
+    {
+     "request": {
+      "op": "created",
+      "session": {
+       "id": "s",
+       "history": {
+        "id": "00000001-0000-4000-8000-000000000000",
+        "number": 1,
+        "resume": false,
+        "retention_days": 30,
+        "remaining_items": 0
+       },
+       "state_revision": 0
+      }
+     },
+     "rows": {
+      "state": {
+       "session": {
+        "confirmed": true
+       }
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "end",
+      "forgetSession": false
+     }
+    },
+    {
+     "request": {
+      "op": "clearShared",
+      "otherWriterAlive": false,
+      "updateId": "c1"
+     },
+     "state": {
+      "revision": 0
+     },
+     "rows": {
+      "state": {
+       "session": {
+        "number": 1,
+        "id": null,
+        "confirmed": false
+       }
+      }
+     }
+    },
+    {
+     "request": {
+      "op": "begin",
+      "epoch": "e2",
+      "pid": 7,
+      "process": "p-e2",
+      "otherWriterAlive": false,
+      "updateId": "prune-e2"
+     }
+    },
+    {
+     "request": {
+      "op": "claim",
+      "allowResume": true,
+      "sessionId": "00000002-0000-4000-8000-000000000000"
+     },
+     "ok": {
+      "id": "00000002-0000-4000-8000-000000000000",
+      "number": 2,
+      "resume": false,
+      "retention_days": 30,
+      "remaining_items": 0
+     }
+    }
+   ]
+  },
+  {
    "name": "stopped_tasks_are_shown_as_paused",
    "steps": [
     {

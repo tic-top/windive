@@ -186,76 +186,51 @@ fn totals(items: usize) -> Totals {
 pub struct Expense {
     items: usize,
     fields: Vec<Field>,
-    invalid: Option<usize>,
-    submitted: bool,
 }
 
 impl Expense {
     pub fn new(items: usize) -> Self {
-        Self { items, fields: fields(items), invalid: None, submitted: false }
+        Self { items, fields: fields(items) }
     }
 
     fn entry(&self, kind: Kind) -> &str {
         self.fields.iter().find(|field| field.kind == kind).map_or("", |field| &field.entry)
     }
 
-    fn problem(&self, field: &Field) -> Option<&'static str> {
+    fn valid(&self, field: &Field) -> bool {
         let entry = field.entry.trim();
         if entry.is_empty() {
-            return Some("required");
+            return false;
         }
         match field.kind {
-            Kind::Text => None,
-            Kind::Month => month(entry).is_none().then_some("badMonth"),
-            Kind::Year => year(entry).is_none().then_some("badYear"),
-            Kind::Quantity => (!entry.parse::<i64>().is_ok_and(|count| count > 0)).then_some("badQuantity"),
-            Kind::Currency => (!amount(entry)).then_some("badAmount"),
-            Kind::Day => match entry.parse::<i64>() {
-                Ok(day) if (1..=31).contains(&day) => {
-                    let date = month(self.entry(Kind::Month)).zip(year(self.entry(Kind::Year)));
-                    date.is_some_and(|(month, year)| day > days(month, year)).then_some("badDate")
-                }
-                _ => Some("badDay"),
-            },
+            Kind::Text => true,
+            Kind::Month => month(entry).is_some(),
+            Kind::Year => year(entry).is_some(),
+            Kind::Quantity => entry.parse::<i64>().is_ok_and(|count| count > 0),
+            Kind::Currency => amount(entry),
+            Kind::Day => entry.parse::<i64>().is_ok_and(|day| {
+                let date = month(self.entry(Kind::Month)).zip(year(self.entry(Kind::Year)));
+                (1..=31).contains(&day) && !date.is_some_and(|(month, year)| day > days(month, year))
+            }),
         }
     }
 
     pub fn filled(&self) -> usize {
-        self.fields.iter().filter(|field| self.problem(field).is_none()).count()
+        self.fields.iter().filter(|field| self.valid(field)).count()
     }
 
     pub fn edit(&mut self, id: &str, entry: &str) -> bool {
-        let Some(index) = self.fields.iter().position(|field| field.id == id) else { return false };
-        if self.submitted {
-            return true;
-        }
-        entry.clone_into(&mut self.fields[index].entry);
-        self.settle();
+        let Some(field) = self.fields.iter_mut().find(|field| field.id == id) else { return false };
+        entry.clone_into(&mut field.entry);
         true
     }
 
-    fn settle(&mut self) {
-        if self.invalid.is_some_and(|invalid| self.problem(&self.fields[invalid]).is_none()) {
-            self.invalid = None;
-        }
-    }
-
     pub fn leave(&mut self, id: &str) {
-        if id == "month" && !self.submitted {
-            if let Some(name) = completed_month(self.entry(Kind::Month)) {
-                name.clone_into(&mut self.fields[0].entry);
-            }
-            self.settle();
+        if id == "month"
+            && let Some(name) = completed_month(self.entry(Kind::Month))
+        {
+            name.clone_into(&mut self.fields[0].entry);
         }
-    }
-
-    pub fn submit(&mut self) {
-        if self.submitted {
-            return;
-        }
-        self.leave("month");
-        self.invalid = self.fields.iter().position(|field| self.problem(field).is_some());
-        self.submitted = self.invalid.is_none();
     }
 
     pub fn complete(&self) -> bool {
@@ -267,15 +242,13 @@ impl Expense {
         let fields: Vec<_> = self
             .fields
             .iter()
-            .enumerate()
-            .map(|(index, field)| {
-                let error = (self.invalid == Some(index)).then(|| self.problem(field)).flatten().map(named);
+            .map(|field| {
                 json!({
                     "id": field.id,
                     "label": field.label,
                     "placeholder": field.placeholder,
                     "text": field.entry,
-                    "error": error,
+                    "wrong": !field.entry.is_empty() && !self.valid(field),
                     "anchor": field.anchor,
                 })
             })
@@ -295,12 +268,9 @@ impl Expense {
             "itemsHeading": named("items"),
             "paymentHeading": named("payment"),
             "fields": fields,
-            "invalid": self.invalid.map(|index| &self.fields[index].id),
             "filled": filled,
             "count": all,
             "progress": text("setup.practice.expense.progress", &[("filled", json!(filled)), ("count", json!(all))]),
-            "submitted": self.submitted,
-            "submit": {"title": named(if self.submitted { "submitted" } else { "submit" }), "enabled": !self.submitted},
             "receipt": {
                 "label": named("receipt"),
                 "merchant": named("merchant"),

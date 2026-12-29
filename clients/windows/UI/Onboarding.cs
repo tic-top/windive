@@ -11,7 +11,7 @@ sealed class SetupState : IDisposable
     public bool Complete => View.Step == "complete";
     public bool MicrophoneDenied { get; private set; }
     bool checkingAccount;
-    string? shortcut;
+    string? shortcut, stopShortcut;
     string? accountNotice;
     bool running, composerHidden;
     /// macOS `onStepChanged`.
@@ -42,6 +42,15 @@ sealed class SetupState : IDisposable
         set
         {
             shortcut = value;
+            Refresh();
+        }
+    }
+
+    public string? StopShortcut
+    {
+        set
+        {
+            stopShortcut = value;
             Refresh();
         }
     }
@@ -91,7 +100,7 @@ sealed class SetupState : IDisposable
 
     void Refresh()
     {
-        View = core.Facts(false, false, checkingAccount, MicrophoneDenied, shortcut, running, composerHidden, accountNotice);
+        View = core.Facts(false, false, checkingAccount, MicrophoneDenied, shortcut, running, composerHidden, accountNotice, stopShortcut);
         ViewChanged?.Invoke();
     }
 
@@ -161,6 +170,7 @@ sealed class SkydiveSetup : Form
 
     internal Func<Point?>? Microphone { set => sky.Microphone = value; }
     internal Action<string>? Suggest { get; set; }
+    internal Action? StopSession { get; set; }
 
     readonly SetupState setup;
     readonly SetupSky sky = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
@@ -168,6 +178,8 @@ sealed class SkydiveSetup : Form
         Margin = new Padding(0, 0, 0, 9) };
     readonly SetupDetail detail = new() { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 2, 0, 2) };
     readonly Label note = Wrapping();
+    readonly Label disclosure = new() { AutoSize = true, Anchor = AnchorStyles.None, UseMnemonic = false, TextAlign = ContentAlignment.TopCenter,
+        Font = new Font("Segoe UI", 8.25f), ForeColor = SystemColors.GrayText, Margin = new Padding(0, 6, 0, 2) };
     readonly OnboardingPractice practice;
     readonly PracticeSuggestion suggestion;
     readonly System.Windows.Forms.Timer advance = new();
@@ -211,7 +223,7 @@ sealed class SkydiveSetup : Form
         var body = new TableLayoutPanel { Anchor = AnchorStyles.Left | AnchorStyles.Right, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Margin = Padding.Empty, Padding = new Padding(28, 28, 28, 14), ColumnCount = 1 };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (var text in new Control[] { heading, suggestion, detail, note, choices })
+        foreach (var text in new Control[] { heading, suggestion, detail, note, disclosure, choices })
         {
             body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.Controls.Add(text, 0, body.RowStyles.Count - 1);
@@ -231,7 +243,7 @@ sealed class SkydiveSetup : Form
         heading.Moved += detail.Invalidate;
         sky.ReadyMessage += heading.Appear;
         // macOS `handleEscape`: Esc closes the setup window.
-        KeyDown += (_, key) => { if (key.KeyCode == Keys.Escape) Close(); };
+        KeyDown += (_, key) => { if (key.KeyCode == Keys.Escape && setup.View.EscapeCloses) Close(); };
         setup.StepChanged += Render;
         setup.ViewChanged += Render;
         FormClosed += (_, _) =>
@@ -262,8 +274,10 @@ sealed class SkydiveSetup : Form
 
     protected override void Dispose(bool disposing)
     {
+        var small = disclosure.Font;
         if (disposing) advance.Dispose();
         base.Dispose(disposing);
+        if (disposing) small.Dispose();
     }
 
     void Render()
@@ -305,9 +319,12 @@ sealed class SkydiveSetup : Form
         heading.Visible = view.Practice == null;
         heading.Show(view.Heading, appears: view.Step != "ready" || sky.ShowsReadyMessage);
         suggestion.Show(view.Heading, view.Practice);
-        detail.Show(view.Detail ?? "", rises: view.Step == "welcome");
+        detail.Show(view.Detail ?? "", rises: view.Step == "welcome", view.DetailLabel);
         note.Text = view.Note ?? "";
         note.Visible = view.Note != null;
+        disclosure.MaximumSize = new Size(disclosure.LogicalToDeviceUnits(view.Step == "microphone" ? 540 : 390), 0);
+        disclosure.Text = view.Disclosure ?? "";
+        disclosure.Visible = view.Disclosure != null;
     }
 
     void ShowSky(UICore.Setup.View view)
@@ -318,6 +335,7 @@ sealed class SkydiveSetup : Form
             "ready" => new SetupSky.Hero.Parachute(),
             "microphone" => new SetupSky.Hero.Arrow(),
             "shortcut" => new SetupSky.Hero.Keyboard(),
+            "stopping" => new SetupSky.Hero.Stopping(),
             "expenseForm" or "scheduleMeeting" or "podcastTrim" or "removeDuplicates" => new SetupSky.Hero.Words(""),
             _ => new SetupSky.Hero.Words(UICore.Text("setup.wordmark"))
         }, view.Sky, view.Returning, view.Keys);
@@ -331,6 +349,10 @@ sealed class SkydiveSetup : Form
     {
         switch (action)
         {
+            case "continue" when setup.View.Stopping:
+                StopSession?.Invoke();
+                setup.Send(action);
+                break;
             case "continue" or "continueWithoutVoice" or "skip" or "done": setup.Send(action); break;
             case "microphoneSettings":
                 OpenMicrophoneSettings();

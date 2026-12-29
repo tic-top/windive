@@ -24,7 +24,7 @@ extension UICore {
                 let label: String
                 let placeholder: String
                 let text: String
-                let error: String?
+                let wrong: Bool
                 let anchor: Double?
             }
             struct Line: Decodable {
@@ -51,12 +51,9 @@ extension UICore {
             let itemsHeading: String
             let paymentHeading: String
             let fields: [Field]
-            let invalid: String?
             let filled: Int
             let count: Int
             let progress: String
-            let submitted: Bool
-            let submit: Button
             let receipt: Receipt
         }
 
@@ -172,7 +169,6 @@ extension UICore {
     enum PracticeAction {
         case edit(field: String, text: String)
         case leave(field: String)
-        case submit
         case day(second: Bool)
         case select(y: Double)
         case move(later: Bool)
@@ -189,7 +185,6 @@ extension UICore {
             switch self {
             case .edit(let field, let text): ["action": "edit", "field": field, "text": text]
             case .leave(let field): ["action": "leave", "field": field]
-            case .submit: ["action": "submit"]
             case .day(let second): ["action": "day", "second": second]
             case .select(let y): ["action": "select", "y": y]
             case .move(let later): ["action": "nudge", "later": later]

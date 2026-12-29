@@ -73,6 +73,25 @@ sealed partial class RealtimeAnnotations : IDisposable
     partial void UpdateWindow(RealtimeCanvas canvas, bool show);
     partial void CloseWindow(RealtimeCanvas canvas);
     partial void UpdateOverlay();
+    partial void PlaceComposers();
+
+    bool placing;
+
+    internal void Avoid(Rectangle visible, IEnumerable<Rectangle> composers, bool reduced)
+    {
+        if (placing) return;
+        placing = true;
+        try
+        {
+            Call(new JsonObject
+            {
+                ["op"] = "composers", ["visible"] = Sides(visible),
+                ["composers"] = new JsonArray(composers.Select(rect => (JsonNode)Sides(rect)).ToArray()),
+                ["now"] = Now, ["reduced"] = reduced,
+            });
+        }
+        finally { placing = false; }
+    }
     partial void Schedule();
     partial void AddPalette(JsonObject request);
     partial void DisposeWindows();
@@ -306,7 +325,7 @@ sealed partial class RealtimeAnnotations : IDisposable
                 case "move":
                     if (Target(target) is not { } displaced) break;
                     displaced.Displace(effect["marks"]!.AsArray().Select(item => item!.GetValue<long>()).ToHashSet(),
-                        CorePoint(effect["by"]), effect["front"]!.GetValue<bool>());
+                        CorePoint(effect["by"]), effect["front"]!.GetValue<bool>(), Settle.Of(effect));
                     Redraw(surfaceKey, ref overlay);
                     break;
                 default: throw new InvalidDataException($"Unknown annotation effect {effect["op"]}");
@@ -319,6 +338,7 @@ sealed partial class RealtimeAnnotations : IDisposable
         }
         if (inkWindows != null && !following) ScheduleFollow(ink.Wait(Now, false));
         if (reply["changed"]?.GetValue<bool>() == true) CanvasesChanged?.Invoke();
+        if (reply["place"]?.GetValue<bool>() == true) PlaceComposers();
     }
 
     void Redraw(long? surface, ref bool overlay)

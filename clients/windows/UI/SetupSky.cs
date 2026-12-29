@@ -13,6 +13,7 @@ sealed class SetupSky : Control
         internal sealed record Arrow : Hero;
         internal sealed record Keyboard : Hero;
         internal sealed record Parachute : Hero;
+        internal sealed record Stopping : Hero;
     }
 
     readonly Font words = new("Segoe UI", 34);
@@ -23,6 +24,7 @@ sealed class SetupSky : Control
     SetupArrow arrow = new();
     readonly SetupKeyboard keyboard;
     readonly OnboardingParachute parachute = new();
+    readonly OnboardingStopping stopping = new();
     (Bitmap Image, double Progress)? rested;
     Hero? shown;
     bool moving;
@@ -41,12 +43,14 @@ sealed class SetupSky : Control
         timer = MotionClock.Timer(Frame);
     }
 
-    bool Live => shown is Hero.Arrow or Hero.Keyboard || shown is Hero.Parachute && parachute.Moving;
+    bool Live => shown is Hero.Arrow or Hero.Keyboard || shown is Hero.Parachute && parachute.Moving ||
+        shown is Hero.Stopping && MotionClock.Animated;
 
     internal void Show(Hero hero, double? sky, bool returning = false, string? keys = null)
     {
         if (hero is Hero.Arrow && shown is not Hero.Arrow) arrow = new();
         if (hero is Hero.Parachute && shown is not Hero.Parachute) parachute.Start(MotionClock.Now);
+        if (hero is Hero.Stopping && shown is not Hero.Stopping) stopping.Start(MotionClock.Now);
         shown = hero;
         keyboard.Show(hero is Hero.Keyboard ? keys ?? "" : null);
         motion.Show(hero, sky, returning, MotionClock.Now, MotionClock.Animated);
@@ -66,6 +70,7 @@ sealed class SetupSky : Control
             moving |= arrow.Aim(microphone.X - centre.X, centre.Y - microphone.Y, now, MotionClock.Animated);
         }
         moving |= keyboard.Advance(now);
+        moving |= shown is Hero.Stopping && MotionClock.Animated;
         if (shown is Hero.Parachute)
         {
             moving |= parachute.Moving;
@@ -216,6 +221,10 @@ sealed class SetupSky : Control
                 g.ScaleTransform(Width / DesignWidth, Height / DesignHeight);
                 parachute.Paint(g, MotionClock.Now, look.Opacity, inner => PaintSky(inner, VisualMotion.SkyAt(1)));
                 break;
+            case Hero.Stopping:
+                g.ScaleTransform(Width / DesignWidth, Width / DesignWidth);
+                stopping.Paint(g, MotionClock.Now, look.Opacity);
+                break;
             default: throw new InvalidOperationException($"Unknown hero {hero}");
         }
         g.Restore(state);
@@ -277,6 +286,7 @@ sealed class SetupSky : Control
             symbol.Dispose();
             keyboard.Dispose();
             parachute.Dispose();
+            stopping.Dispose();
             rested?.Image.Dispose();
         }
         base.Dispose(disposing);

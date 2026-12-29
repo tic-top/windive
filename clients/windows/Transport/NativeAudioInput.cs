@@ -16,21 +16,24 @@ sealed class NativeAudioSender : IDisposable
     readonly short[] samples = new short[FrameSamples];
     readonly SpeechMeter meter = new();
     readonly long? previousPacketAt;
+    readonly TimeProvider time;
     readonly long openedAt;
     volatile bool stopped;
     public bool Stopped => stopped;
     public long? LastPacketAt { get; private set; }
     public double Level => meter.Level(Now);
-    static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+    double Now => time.GetTimestamp() / (double)time.TimestampFrequency;
+    long Milliseconds => (long)((Int128)time.GetTimestamp() * 1000 / time.TimestampFrequency);
 
-    public NativeAudioSender(Func<INativeAudioInput> openInput, Action<NativeAudioSender> pump, long? previousPacketAt)
+    public NativeAudioSender(Func<INativeAudioInput> openInput, Action<NativeAudioSender> pump, long? previousPacketAt, TimeProvider? time = null)
     {
         this.previousPacketAt = previousPacketAt;
+        this.time = time ?? TimeProvider.System;
         timer = new(_ => pump(this), null, Timeout.Infinite, Timeout.Infinite);
         try
         {
             input = openInput();
-            openedAt = Environment.TickCount64;
+            openedAt = Milliseconds;
             timer.Change(0, Timeout.Infinite);
         }
         catch
@@ -48,7 +51,7 @@ sealed class NativeAudioSender : IDisposable
         {
             double heard = Now;
             meter.Feed(samples, heard - (double)FrameSamples / Rate, heard);
-            long now = Environment.TickCount64;
+            long now = Milliseconds;
             long gap = LastPacketAt == null && previousPacketAt is long previous
                 ? Math.Max(0, (now - previous) * (Rate / 1000) - FrameSamples) : 0;
             send(samples, unchecked((uint)gap));
@@ -57,7 +60,7 @@ sealed class NativeAudioSender : IDisposable
         }
         else
         {
-            long elapsed = Environment.TickCount64 - (LastPacketAt ?? openedAt);
+            long elapsed = Milliseconds - (LastPacketAt ?? openedAt);
             if (elapsed > 3000) throw new IOException("The microphone stopped delivering audio.");
             timer.Change(5, Timeout.Infinite);
         }

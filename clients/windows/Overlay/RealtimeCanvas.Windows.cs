@@ -71,7 +71,7 @@ sealed class RealtimeCanvasWindow : Form
 
 sealed class AnnotationLayers(AnnotationSurface surface) : IDisposable
 {
-    Bitmap? shapes, ink, scratch;
+    Bitmap? shapes, ink, scratch, gliding;
     readonly Dictionary<ulong, Bitmap> regions = [];
     NoteLayout notes = new(surface);
     Rectangle viewport;
@@ -112,7 +112,7 @@ sealed class AnnotationLayers(AnnotationSurface surface) : IDisposable
         Copy(graphics, shapes, dirty);
         if (plan.Live) CopyLiveInk(graphics, strokes, plan.Ink, dirty, size);
         else CopyRegions(graphics);
-        surface.Cursor.Draw(graphics);
+        surface.Cursor.Draw(graphics, surface.Displacement);
         if (surface.Selection.Length >= 2)
         {
             var ants = InkSelection.Read();
@@ -140,14 +140,14 @@ sealed class AnnotationLayers(AnnotationSurface surface) : IDisposable
                 Erase(layer, dirty);
                 Copy(layer, ink, dirty);
                 AnnotationRenderer.Prepare(layer);
-                foreach (var mark in tail) AnnotationRenderer.Paint(layer, mark, size, notes, surface.Outline(mark), scratch);
+                foreach (var mark in tail) Paint(layer, mark, size, surface.Outline(mark), scratch);
             }
             Copy(graphics, scratch, dirty);
         }
         else
         {
             Copy(graphics, ink, dirty);
-            foreach (var mark in tail) AnnotationRenderer.Paint(graphics, mark, size, notes, surface.Outline(mark));
+            foreach (var mark in tail) Paint(graphics, mark, size, surface.Outline(mark));
         }
     }
 
@@ -165,7 +165,15 @@ sealed class AnnotationLayers(AnnotationSurface surface) : IDisposable
         graphics.TranslateTransform(-viewport.X, -viewport.Y);
         graphics.SetClip(new RectangleF(PointF.Empty, size), CombineMode.Intersect);
         for (uint index = step.From; index < step.Until; index++)
-            AnnotationRenderer.Paint(graphics, marks[index], size, notes, marks[index].Points, pixels);
+            Paint(graphics, marks[index], size, marks[index].Points, pixels);
+    }
+
+    void Paint(Graphics graphics, AnnotationMark mark, SizeF size, PointF[] points, Bitmap? page = null)
+    {
+        var state = graphics.Save();
+        if (mark.Ink && surface.Displacement(mark) is { IsEmpty: false } by) graphics.TranslateTransform(by.X, by.Y);
+        AnnotationRenderer.Paint(graphics, mark, size, notes, points, page);
+        graphics.Restore(state);
     }
 
     void Rasterise(SizeF size)
@@ -212,16 +220,33 @@ sealed class AnnotationLayers(AnnotationSurface surface) : IDisposable
     {
         foreach (var region in surface.Regions)
         {
-            if (region.Hidden || !regions.TryGetValue(region.Id, out var image)) continue;
+            if (region.Hidden) continue;
+            var moving = region.Members.Any(member => !surface.Shown(member.Key).IsEmpty);
+            var image = moving ? Glide(region) : regions.GetValueOrDefault(region.Id);
+            if (image == null) continue;
             var state = graphics.Save();
             foreach (var cover in region.Covers) graphics.SetClip(cover, CombineMode.Exclude);
             graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
             graphics.PixelOffsetMode = PixelOffsetMode.Half;
             graphics.CompositingMode = CompositingMode.SourceOver;
-            var target = region.Rect with { X = region.Rect.X + region.Offset.X, Y = region.Rect.Y + region.Offset.Y };
+            var target = moving
+                ? new RectangleF(viewport.X, viewport.Y, viewport.Width, viewport.Height)
+                : region.Rect with { X = region.Rect.X + region.Offset.X, Y = region.Rect.Y + region.Offset.Y };
             graphics.DrawImage(image, target, new RectangleF(PointF.Empty, image.Size), GraphicsUnit.Pixel);
             graphics.Restore(state);
         }
+    }
+
+    Bitmap Glide(InkRegion region)
+    {
+        gliding ??= new Bitmap(viewport.Width, viewport.Height, PixelFormat.Format32bppPArgb);
+        using var layer = Graphics.FromImage(gliding);
+        Erase(layer, new Rectangle(Point.Empty, gliding.Size));
+        AnnotationRenderer.Prepare(layer);
+        var marks = surface.Marks.ToDictionary(mark => mark.Key);
+        AnnotationRenderer.Paint(layer, region, marks, surface.Map.Extent, notes, region.Offset.X - viewport.X,
+            region.Offset.Y - viewport.Y, gliding, surface.Shown);
+        return gliding;
     }
 
     static void Erase(Graphics graphics, Rectangle area)
@@ -248,9 +273,10 @@ sealed class AnnotationLayers(AnnotationSurface surface) : IDisposable
         shapes?.Dispose();
         ink?.Dispose();
         scratch?.Dispose();
+        gliding?.Dispose();
         foreach (var region in regions.Values) region.Dispose();
         regions.Clear();
-        shapes = ink = scratch = null;
+        shapes = ink = scratch = gliding = null;
         viewport = Rectangle.Empty;
     }
 }
@@ -295,13 +321,14 @@ static class AnnotationRenderer
     }
 
     public static void Paint(Graphics graphics, InkRegion region, IReadOnlyDictionary<long, AnnotationMark> marks,
-        SizeF size, NoteLayout notes, float x, float y, Bitmap? page = null)
+        SizeF size, NoteLayout notes, float x, float y, Bitmap? page = null, Func<long, PointF>? shown = null)
     {
         foreach (var member in region.Members)
         {
             if (!marks.TryGetValue(member.Key, out var mark)) continue;
             var state = graphics.Save();
-            graphics.TranslateTransform(x + member.X, y + member.Y);
+            var glide = shown?.Invoke(member.Key) ?? PointF.Empty;
+            graphics.TranslateTransform(x + member.X + glide.X, y + member.Y + glide.Y);
             Paint(graphics, mark, size, notes, mark.Points, page);
             graphics.Restore(state);
             if (member.Cuts.Length == 0) continue;

@@ -40,6 +40,16 @@ static class VisualMotion
     [StructLayout(LayoutKind.Sequential)]
     internal record struct KeyLook(double Fill, double Outline, double Spread, double Response);
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct Stopping(double StopX, double StopY, double StopDiameter, double EscX, double EscY,
+        double EscWidth, double EscHeight, double PointerX, double PointerY, double PointerOpacity,
+        byte StopDown, byte EscDown, byte EscLit)
+    {
+        internal bool StopPressed => StopDown != 0;
+        internal bool EscPressed => EscDown != 0;
+        internal bool EscHinted => EscLit != 0;
+    }
+
     internal enum Phase : byte { Arriving, Shown, Leaving }
 
     internal static readonly Durations Timings = skydive_visual_timings();
@@ -82,6 +92,8 @@ static class VisualMotion
     internal static double KeyMoved(double response, double elapsed) => skydive_visual_key_moved(response, elapsed);
 
     internal static bool HintShown(double seconds, bool reduceMotion) => skydive_visual_hint_shown(seconds, reduceMotion) != 0;
+
+    internal static Stopping StoppingAt(double seconds, bool reduceMotion) => skydive_visual_stopping(seconds, reduceMotion);
 
     const string Core = "SkydiveCore";
 
@@ -140,6 +152,9 @@ static class VisualMotion
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory), DllImport(Core, CallingConvention = CallingConvention.Cdecl)]
     static extern byte skydive_visual_hint_shown(double seconds, [MarshalAs(UnmanagedType.U1)] bool reduceMotion);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory), DllImport(Core, CallingConvention = CallingConvention.Cdecl)]
+    static extern Stopping skydive_visual_stopping(double seconds, [MarshalAs(UnmanagedType.U1)] bool reduceMotion);
 }
 
 sealed class BlossomWall

@@ -3,7 +3,7 @@ use std::iter::once;
 use serde_json::{Value, json};
 
 use super::board::{Mark, Surface};
-use super::windows::{Region, encloses, grown, intersection, middle, shifted, union};
+use super::windows::{Region, encloses, grown, integral, intersection, middle, shifted, union};
 use crate::composer_motion::{Fold, FoldSpring, ease_out, spring};
 use crate::inspection::geometry::Rect;
 
@@ -135,7 +135,7 @@ pub(super) struct Closing {
     drag: Option<Drag>,
 }
 
-fn clamp_into(value: f64, low: f64, high: f64) -> f64 {
+pub(super) fn clamp_into(value: f64, low: f64, high: f64) -> f64 {
     value.max(low).min(high)
 }
 
@@ -167,11 +167,7 @@ pub(super) fn button_at((x, y): (f64, f64), screen: Rect, scale: f64) -> Rect {
 }
 
 pub(super) fn avoid(frame: Rect, screen: Rect, obstacles: &[Rect]) -> Option<Rect> {
-    let solid = |rect: &Rect| {
-        let (left, top) = (rect.x.floor(), rect.y.floor());
-        Rect::new(left, top, rect.max_x().ceil() - left, rect.max_y().ceil() - top)
-    };
-    let obstacles = || obstacles.iter().filter(|rect| rect.width > 0.0 && rect.height > 0.0).map(solid);
+    let obstacles = || obstacles.iter().filter(|rect| rect.width > 0.0 && rect.height > 0.0).map(|rect| integral(*rect));
     let free = |frame: Rect| obstacles().all(|obstacle| intersection(obstacle, frame).is_none());
     if free(frame) {
         return Some(frame);
@@ -215,7 +211,7 @@ fn grid(place: Rect) -> (u32, u32) {
     (place.width.clamp(1.0, GRID) as u32, place.height.clamp(1.0, GRID) as u32)
 }
 
-fn numbers<const COUNT: usize>(mark: &Mark, key: &str) -> Option<[f64; COUNT]> {
+pub(super) fn numbers<const COUNT: usize>(mark: &Mark, key: &str) -> Option<[f64; COUNT]> {
     let values = mark.value.get(key)?.as_array().filter(|values| values.len() == COUNT)?;
     let mut numbers = [0.0; COUNT];
     for (number, value) in numbers.iter_mut().zip(values) {
@@ -224,7 +220,7 @@ fn numbers<const COUNT: usize>(mark: &Mark, key: &str) -> Option<[f64; COUNT]> {
     Some(numbers)
 }
 
-fn platter(mark: &Mark) -> Option<(Rect, (f64, f64))> {
+pub(super) fn platter(mark: &Mark) -> Option<(Rect, (f64, f64))> {
     if mark.ink || mark.value.get("shape").and_then(Value::as_str) != Some("roundedRect") {
         return None;
     }
@@ -313,6 +309,10 @@ impl Closing {
     pub fn stop(&mut self) {
         self.hide(false);
         (self.drag, self.probe) = (None, None);
+    }
+
+    pub fn dragging(&self) -> bool {
+        self.drag.is_some()
     }
 
     fn avoided(&self, wanted: Rect) -> Option<Rect> {

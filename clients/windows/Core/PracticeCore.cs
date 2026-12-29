@@ -15,12 +15,12 @@ public static partial class UICore
         public interface IPage;
         public sealed record Button(string Title, bool Enabled);
 
-        public sealed record Field(string Id, string Label, string Placeholder, string Text, string? Error, double? Anchor);
+        public sealed record Field(string Id, string Label, string Placeholder, string Text, bool Wrong, double? Anchor);
         public sealed record Line(string Quantity, string Name, string Amount);
         public sealed record Total(string Id, string Label, string Amount);
         public sealed record Receipt(string Label, string Merchant, string Place, string Date, Line[] Lines, Total[] Totals);
         public sealed record Expense(string Heading, string Required, string DateHeading, string ItemsHeading, string PaymentHeading,
-            Field[] Fields, string? Invalid, int Filled, int Count, string Progress, bool Submitted, Button Submit, Receipt Receipt) : IPage;
+            Field[] Fields, int Filled, int Count, string Progress, Receipt Receipt) : IPage;
 
         public sealed record Event(int Owner, string Name, double Start, double End, string Label);
         public sealed record Hour(double At, string Label);
@@ -64,7 +64,6 @@ public static partial class UICore
     {
         public sealed record Edit(string Field, string Text) : PracticeAction;
         public sealed record Leave(string Field) : PracticeAction;
-        public sealed record Submit : PracticeAction;
         public sealed record Day(bool Second) : PracticeAction;
         public sealed record Select(double Y) : PracticeAction;
         public sealed record Move(bool Later) : PracticeAction;
@@ -79,7 +78,6 @@ public static partial class UICore
         {
             Edit(var field, var text) => new() { ["action"] = "edit", ["field"] = field, ["text"] = text },
             Leave(var field) => new() { ["action"] = "leave", ["field"] = field },
-            Submit => new() { ["action"] = "submit" },
             Day(var second) => new() { ["action"] = "day", ["second"] = second },
             Select(var y) => new() { ["action"] = "select", ["y"] = y },
             Move(var later) => new() { ["action"] = "nudge", ["later"] = later },

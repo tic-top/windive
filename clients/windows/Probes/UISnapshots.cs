@@ -63,7 +63,7 @@ sealed partial class Realtime
                      ("setup-microphone", "microphone", false), ("setup-microphone-denied", "microphone", true),
                      ("setup-practice-calendar", "scheduleMeeting", false), ("setup-practice-podcast", "podcastTrim", false),
                      ("setup-practice-expense", "expenseForm", false), ("setup-practice-duplicates", "removeDuplicates", false),
-                     ("setup-ready", "ready", false) })
+                     ("setup-stopping", "stopping", false), ("setup-ready", "ready", false) })
         {
             using var state = new SetupState(null, step, practice: System.Text.Json.Nodes.JsonNode.Parse(
                 """{"screens":["schedule_meeting","podcast_trim","expense_form","remove_duplicates"]}"""));

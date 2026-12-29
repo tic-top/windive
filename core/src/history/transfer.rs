@@ -226,7 +226,7 @@ enum Packing {
 
 impl Default for Packing {
     fn default() -> Self {
-        Self::Compressing { encoder: GzEncoder::new(Vec::new(), Compression::default()), taken: 0 }
+        Self::Compressing { encoder: GzEncoder::new(Vec::new(), Compression::fast()), taken: 0 }
     }
 }
 
@@ -234,19 +234,25 @@ impl Default for Packing {
 struct Stream {
     page: usize,
     packing: Packing,
+    room: Option<i64>,
 }
 
 #[derive(Debug, Default)]
 pub struct Pages {
     pub revision: i64,
     bodies: Vec<Vec<u8>>,
+    first_history: usize,
     next: usize,
     stream: Option<Stream>,
 }
 
 impl Pages {
     pub fn new(revision: i64, bodies: Vec<Vec<u8>>) -> Self {
-        Self { revision, bodies, next: 0, stream: None }
+        Self { revision, bodies, first_history: 0, next: 0, stream: None }
+    }
+
+    pub fn with_history_from(self, first_history: usize) -> Self {
+        Self { first_history, ..self }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -260,7 +266,7 @@ impl Pages {
     pub fn answer(&mut self, event: &Object, index: usize) -> Vec<Value> {
         if index == 0 && j::string(event.get("stream")) == Some(GZIP_STREAM) {
             self.next = self.bodies.len();
-            self.stream = Some(Stream::default());
+            self.stream = Some(Stream { room: j::integer(event.get("max_bytes")), ..Stream::default() });
             Vec::new()
         } else {
             self.send(index)
@@ -279,6 +285,14 @@ impl Pages {
                 break;
             }
             match &mut stream.packing {
+                Packing::Compressing { taken: 0, .. }
+                    if stream.page >= self.first_history
+                        && stream.room.is_some_and(|room| room < body.len() as i64) =>
+                {
+                    let message = stream_message(self.revision, stream.page, 0, 0, &[]);
+                    messages.push(json!({"type": "memory.history.stream", "binary": j::base64_encode(&message)}));
+                    self.stream = None;
+                }
                 Packing::Compressing { encoder, taken } => {
                     let slice = &body[*taken..body.len().min(*taken + budget)];
                     encoder.write_all(slice)?;
@@ -298,7 +312,8 @@ impl Pages {
                     budget = budget.saturating_sub(chunk.len());
                     *sent += 1;
                     if *sent == count {
-                        *stream = Stream { page: stream.page + 1, ..Stream::default() };
+                        let room = stream.room.map(|room| room.saturating_sub(compressed.len() as i64).max(0));
+                        *stream = Stream { page: stream.page + 1, room, ..Stream::default() };
                     }
                 }
             }
@@ -308,7 +323,10 @@ impl Pages {
 
     pub fn index(&self, event: &Object) -> Option<usize> {
         let index = j::integer(event.get("page_index")).and_then(|index| usize::try_from(index).ok())?;
-        let known = j::integer(event.get("origin_revision")) == Some(self.revision) && index < self.bodies.len();
+        let limit = event.get("max_bytes");
+        let known = j::integer(event.get("origin_revision")) == Some(self.revision)
+            && index < self.bodies.len()
+            && (j::missing(limit) || j::integer(limit).is_some());
         (known && (index == self.next || index + 1 == self.next)).then_some(index)
     }
 
@@ -355,6 +373,20 @@ mod tests {
         GzDecoder::new(compressed.as_slice()).read_to_end(&mut body).unwrap();
         assert!(body == noise);
     }
+
+    #[test]
+    fn stream_pages_are_gzip_at_the_fastest_level() {
+        let body = format!("[\"{}\"]", "page ".repeat(200)).into_bytes();
+        let mut pages = Pages::new(1, vec![body.clone()]);
+        let event = json!({"page_index": 0, "origin_revision": 1, "stream": "gzip-binary-v1"});
+        assert!(pages.answer(event.as_object().unwrap(), 0).is_empty());
+        let (replies, _) = pages.stream().unwrap();
+        let message = j::base64_decode(replies[0]["binary"].as_str().unwrap()).unwrap();
+        assert_eq!(message[24..27], [0x1f, 0x8b, 8]);
+        assert_eq!(message[24 + 8], 4);
+        assert!(message.len() - 24 < body.len() / 4);
+    }
+
     #[test]
     fn a_large_history_streams_in_slices_of_at_most_256_kib() {
         let body = noise(1_000_000);

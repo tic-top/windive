@@ -14,6 +14,7 @@ from capabilities import Capabilities
 from server import ServerState
 from test_gateway import CORE, FakeResponse, core_ink, core_reply, screen
 from test_magpie import MagpieSessionCase
+from waits import elapse, until
 
 REAL = Capabilities.parse({
     "keyboard": {"keys": ["f1", "help"], "symbolic_hotkeys": ["space_left", "space_right"]},
@@ -25,23 +26,24 @@ class IdleTests(MagpieSessionCase):
         self.session.quiet_wake_s = 0.02
         self.replies = ["stop task1 success"]
         self.event("input.text.append", event_id="e", text="Hello")
-        await self.until(lambda: self.asked and self.session.state == ServerState.IDLE and not self.session.busy())
+        await until(lambda: self.asked and self.session.state == ServerState.IDLE and not self.session.busy())
         asked = len(self.asked)
         for stamp in range(100, 110):
             self.session.latest = screen(("white", "blue")[stamp % 2], stamp)
-            await asyncio.sleep(0.01)
+            await elapse(0.01)
+        await until(lambda: not self.session.busy())
         self.assertEqual((len(self.asked), self.session.finished), (asked, False))
         self.event("input.text.append", event_id="f", text="Open B")
-        await self.until(lambda: len(self.asked) > asked)
+        await until(lambda: len(self.asked) > asked)
 
     async def test_sound_still_wakes_the_model_after_the_work_is_done(self):
         self.session.quiet_wake_s, self.session.stream.hears = 0.02, True
         self.replies = ["stop task1 success"]
         self.event("input.text.append", event_id="e", text="Hello")
-        await self.until(lambda: self.asked and not self.session.busy())
+        await until(lambda: self.asked and not self.session.busy())
         asked = len(self.asked)
-        self.session.push_audio_pcm(bytes(3200))
-        await self.until(lambda: len(self.asked) > asked)
+        self.session.push_audio_pcm(bytes(7680))
+        await until(lambda: len(self.asked) > asked)
 
 
     async def test_sound_that_arrived_during_the_last_reply_is_heard(self):
@@ -50,13 +52,13 @@ class IdleTests(MagpieSessionCase):
 
         async def noisy(talk, limit, reader):
             if not self.asked:
-                self.session.push_audio_pcm(bytes(6400))
+                self.session.push_audio_pcm(bytes(7680))
             return await ask(talk, limit, reader)
 
         self.session.stream.ask = noisy
         self.replies = ["stop task1 success"]
         self.event("input.text.append", event_id="e", text="Hello")
-        await self.until(lambda: len(self.asked) == 2)
+        await until(lambda: len(self.asked) == 2)
 
 
 class MovingScreenTests(MagpieSessionCase):
@@ -70,7 +72,7 @@ class MovingScreenTests(MagpieSessionCase):
 
         self.session.stream.ask = moving
         self.event("input.text.append", event_id="e", text="Pause the video")
-        await self.until(lambda: self.asked and not self.session.busy())
+        await until(lambda: self.asked and not self.session.busy())
         self.assertFalse([event for event in self.sent if event["type"] == "error"])
         self.assertEqual(self.commands().count("computer.click"), 11)
         self.assertIn("the screen changed first", self.asked[1])
@@ -86,7 +88,7 @@ class MovingScreenTests(MagpieSessionCase):
 
         self.session.stream.ask = once
         self.event("input.text.append", event_id="e", text="Click it")
-        await self.until(lambda: self.asked and not self.session.busy())
+        await until(lambda: self.asked and not self.session.busy())
         self.assertEqual(self.commands().count("computer.click"), 1)
 
 
@@ -106,7 +108,7 @@ class MovingScreenTests(MagpieSessionCase):
 
         self.session.stream.ask = jumps
         self.event("input.text.append", event_id="e", text="Click it")
-        await self.until(lambda: len(self.asked) >= 4 and not self.session.busy())
+        await until(lambda: len(self.asked) >= 4 and not self.session.busy())
         self.assertEqual(self.commands().count("computer.click"), 0)
 
 
@@ -121,12 +123,12 @@ class DrawingTests(MagpieSessionCase):
 
         self.succeed = refuse
         self.event("input.text.append", event_id="e", text="Write hi")
-        await self.until(lambda: self.asked and not self.session.busy())
+        await until(lambda: self.asked and not self.session.busy())
         self.assertFalse(self.session.finished)
         self.assertEqual(len(self.asked), 5)
         self.assertIn("The client refused text1 (execution_failed). The user may have turned this drawing tool off.", self.asked[1])
         self.event("input.text.append", event_id="f", text="Again")
-        await self.until(lambda: len(self.asked) > 5)
+        await until(lambda: len(self.asked) > 5)
 
     async def test_refused_drawings_do_not_count_against_other_commands(self):
         self.session.stuck_limit = 3
@@ -140,14 +142,14 @@ class DrawingTests(MagpieSessionCase):
 
         self.succeed = refuse
         self.event("input.text.append", event_id="e", text="Write hi")
-        await self.until(lambda: len(self.asked) == 4 or self.session.finished)
+        await until(lambda: len(self.asked) == 4 or self.session.finished)
         self.assertFalse(self.session.finished)
 
     async def test_the_model_hears_which_waiting_task_was_dropped(self):
         for index in range(tasks.QUEUED_LIMIT + 2):
             self.session.book.submit(f"errand {index}")
         self.event("input.text.append", event_id="e", text="last")
-        await self.until(lambda: self.asked)
+        await until(lambda: self.asked)
         dropped = [task for task in self.session.book.tasks.values() if task.reason == "expired"]
         self.assertTrue(dropped)
         for task in dropped:
@@ -172,7 +174,7 @@ class LongTextTests(MagpieSessionCase):
 
     async def test_text_cut_at_the_limit_is_finished_and_the_model_goes_on_from_there(self):
         self.write("text Dear Mara, thank you for")
-        await self.until(lambda: len(self.asked) == 2)
+        await until(lambda: len(self.asked) == 2)
         updates = [update for event in self.sent for update in event.get("updates", ())]
         self.assertEqual((updates[0]["op"], updates[-1]["op"]), ("begin", "ready"))
         self.assertEqual(updates[-1]["command"], {"type": "computer.text", "text": "Dear Mara, thank you for"})
@@ -182,18 +184,18 @@ class LongTextTests(MagpieSessionCase):
 
     async def test_a_long_letter_in_many_parts_never_counts_as_stuck(self):
         self.write(*(f"text part {index} of the letter" for index in range(12)))
-        await self.until(lambda: len(self.asked) == 13)
+        await until(lambda: len(self.asked) == 13)
         self.assertFalse(self.session.finished)
 
     async def test_the_same_cut_text_again_and_again_ends_the_session(self):
         self.write(*["text the same words"] * 40)
-        await self.until(lambda: self.session.finished)
+        await until(lambda: self.session.finished)
         self.assertEqual(len(self.asked), 6)
         self.assertIn("same text", [event for event in self.sent if event["type"] == "error"][0]["error"]["message"])
 
     async def test_a_cut_command_still_says_it_did_not_run(self):
         self.write("move100,20")
-        await self.until(lambda: len(self.asked) == 2)
+        await until(lambda: len(self.asked) == 2)
         self.assertIn("move100,20 was not carried out: the reply reached the length limit", self.asked[1])
         self.assertEqual(self.commands(), [])
 
@@ -208,10 +210,9 @@ class LongTextTests(MagpieSessionCase):
 
         self.session.stream.step = watch
         self.event("input.text.append", event_id="e", text="Write")
-        await self.until(lambda: self.asked)
-        await asyncio.sleep(0.05)
+        await until(lambda: self.asked and self.session.state == ServerState.PERCEIVING)
         self.session.latest = screen("green", 2)
-        await self.until(lambda: len(self.asked) == 2)
+        await until(lambda: len(self.asked) == 2)
         self.assertIn("Part of it may already be typed. Check the picture", self.asked[1])
         self.assertEqual(stamps, [1, 2])
 
@@ -301,7 +302,8 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
                     await stream.step(self.turn())
                 self.assertEqual([action["type"] for action in stream.reader.actions], ["click"])
                 self.assertEqual(self.sent[0], self.sent[1])
-                self.assertIn("trying once more", logs.output[0])
+                warnings = [record.getMessage() for record in logs.records if record.name != "asyncio"]
+                self.assertIn("trying once more", warnings[0])
 
     async def test_a_second_failure_ends_the_step(self):
         stream = self.stream(ServerDisconnectedError(), ServerDisconnectedError())

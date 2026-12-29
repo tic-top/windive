@@ -23,7 +23,7 @@ internal sealed class TaskLedger : IDisposable
         }
     }
 
-    internal sealed class Refused(string reason, IReadOnlyList<object>? replies = null) : IOException(reason)
+    internal sealed class Refused(string reason, IReadOnlyList<object>? replies = null, Exception? cause = null) : IOException(reason, cause)
     {
         internal string Reason { get; } = reason;
         internal IReadOnlyList<object> Replies { get; } = replies ?? [];
@@ -308,7 +308,7 @@ internal sealed class TaskLedger : IDisposable
     {
         var response = Respond(op, fields);
         if (response["error"]?.GetValue<string>() is not { } reason) return response;
-        throw new Refused(reason, Replies(response));
+        throw new Refused(reason, Replies(response), storage?.Cause);
     }
 
     void CheckWrites()

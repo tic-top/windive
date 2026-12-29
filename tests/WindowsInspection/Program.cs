@@ -496,6 +496,8 @@ Console.WriteLine("PASS telemetry, ready, paused suppression, one refresh, old c
 if (Environment.GetEnvironmentVariable("DOTNET_ROOT") == null)
     Environment.SetEnvironmentVariable("DOTNET_ROOT", new DirectoryInfo(RuntimeEnvironment.GetRuntimeDirectory()).Parent!.Parent!.Parent!.FullName);
 string child = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "WindowsInspection.exe" : "WindowsInspection");
+NativeVideo.Time = new ManualTime();
+using var helperDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
 const string startupFailure = "无法启动屏幕视频";
 try
 {
@@ -524,7 +526,7 @@ catch (IOException error)
     Check(helperFrames == 1 && !error.Message.StartsWith(startupFailure) && !error.Message.Contains(child) &&
           error.Message.Contains("644x480") && error.Message.Contains("exit 1") && error.Message.Contains("0x8000FFFF"));
 }
-using (var stopping = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+using (var stopping = CancellationTokenSource.CreateLinkedTokenSource(helperDeadline.Token))
 {
     helperFrames = 0;
     try
@@ -554,7 +556,7 @@ Console.WriteLine("PASS one helper: startup failure names the cause, later failu
 var pipe = new NativeVideo.Source(bounds, null);
 var packets = new List<bool>();
 int pulses = 0;
-using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+using var timeout = CancellationTokenSource.CreateLinkedTokenSource(helperDeadline.Token);
 await NativeVideo.ReadAsync(child, test.Detail, true, () => true, (_, _, idr, _) => packets.Add(idr), timeout.Token,
                             pipe with { Single = true }, null, null);
 try
@@ -570,7 +572,7 @@ Check(pulses == 1 && packets.SequenceEqual([true, true, false, true]));
 Console.WriteLine("PASS synthetic pipe arguments, single IDR, refresh, and cancellation");
 
 var views = new List<byte[]?>();
-using (var composedTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+using (var composedTimeout = CancellationTokenSource.CreateLinkedTokenSource(helperDeadline.Token))
 {
     try
     {

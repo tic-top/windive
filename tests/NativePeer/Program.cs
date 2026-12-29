@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading.Channels;
 using Concentus;
 using SIPSorcery.Net;
@@ -146,16 +148,28 @@ await Steps.Run("PLI and FIR", async () =>
 
 await Steps.Run("silent remote loss", async () =>
 {
+    var socket = receiver.GetRtpChannel().RtpSocket;
+    var address = (IPEndPoint)socket.LocalEndPoint!;
     var lost = Stopwatch.GetTimestamp();
-    receiver.GetRtpChannel().RtpSocket.Close();
+    socket.Close();
+    using var silent = new UdpClient(address);
+    var unanswered = new List<long>();
+    _ = RecordBindingRequestsAsync(silent, unanswered);
     var change = await iceChanges.Reader.ReadAsync(token);
-    var disconnected = Stopwatch.GetElapsedTime(lost, change.At);
-    Check(!change.Connected && disconnected < TimeSpan.FromSeconds(9), $"Expected ICE disconnected within 9 s, got {change} after {disconnected}.");
+    var disconnectDue = UnansweredDeadline(unanswered, change.At);
+    Check(!change.Connected && Stopwatch.GetElapsedTime(disconnectDue, change.At) < TimeSpan.FromSeconds(1),
+        $"Expected ICE disconnected 5 s after the first unanswered request and after the fifth, got {change} {Stopwatch.GetElapsedTime(disconnectDue, change.At)} after that.");
     Check(!failures.Reader.TryRead(out _), "Transport failed before reporting ICE disconnected.");
     var disconnect = await failures.Reader.ReadAsync(token);
-    var failed = Stopwatch.GetElapsedTime(lost);
-    Check(disconnect is IOException, $"Expected helper disconnect, got {disconnect}.");
-    Check(failed > TimeSpan.FromSeconds(15) && failed < TimeSpan.FromSeconds(19), $"Expected ICE failure 15-19 s after loss, got {failed}.");
+    var failedAt = Stopwatch.GetTimestamp();
+    Check(disconnect is IOException && disconnect.Message.Contains("stderr: Error: \"peer disconnected\"", StringComparison.Ordinal),
+        $"Expected the helper to end on ICE failure, got {disconnect.GetType().Name}: {disconnect.Message}");
+    long failureDue;
+    lock (unanswered) failureDue = unanswered[0] + 15 * Stopwatch.Frequency;
+    var sinceLoss = Stopwatch.GetElapsedTime(lost, failedAt);
+    var late = Stopwatch.GetElapsedTime(failureDue, failedAt);
+    Check(sinceLoss > TimeSpan.FromSeconds(15) && late < TimeSpan.FromSeconds(1),
+        $"Expected ICE failure 15 s after the first unanswered request, got {sinceLoss} after loss and {late} after the 15 s.");
     Check(!iceChanges.Reader.TryRead(out _), "ICE reconnected after silent loss.");
     try { peer.Send("{}"); throw new Exception("Send is still available after disconnect."); }
     catch (InvalidOperationException) { }
@@ -163,7 +177,7 @@ await Steps.Run("silent remote loss", async () =>
 
 await Steps.Run("disposal during signaling", async () =>
 {
-    await using var abandoned = new TailRtcPeer(true, NativeLoopback.Executable);
+    await using var abandoned = new TailRtcPeer(true, NativeLoopback.Executable) { Time = new ManualTime() };
     var signalingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     var startup = abandoned.StartAsync(_ => { signalingStarted.SetResult(); return new TaskCompletionSource<string>().Task; }, token);
     await Task.WhenAny(signalingStarted.Task, startup).WaitAsync(token);
@@ -179,7 +193,7 @@ await Steps.Run("disposal during signaling", async () =>
 
 await Steps.Run("cancellation during signaling", async () =>
 {
-    await using var canceledPeer = new TailRtcPeer(true, NativeLoopback.Executable);
+    await using var canceledPeer = new TailRtcPeer(true, NativeLoopback.Executable) { Time = new ManualTime() };
     using var cancellation = new CancellationTokenSource();
     var cancellationFailures = 0;
     canceledPeer.Failed += _ => Interlocked.Increment(ref cancellationFailures);
@@ -194,7 +208,7 @@ await Steps.Run("cancellation during signaling", async () =>
 
 await Steps.Run("invalid SDP", async () =>
 {
-    await using var broken = new TailRtcPeer(true, NativeLoopback.Executable);
+    await using var broken = new TailRtcPeer(true, NativeLoopback.Executable) { Time = new ManualTime() };
     var invalidFailures = 0;
     broken.Failed += _ => Interlocked.Increment(ref invalidFailures);
     try
@@ -221,7 +235,10 @@ static async Task CheckSlowConnectionAsync(CancellationToken token)
     using var link = new DelayedLink { OneWay = TimeSpan.FromMilliseconds(150) };
     var remote = new NativePeerTransport();
     using var loopback = new NativeLoopback(remote);
-    await using var peer = new TailRtcPeer(true, NativeLoopback.Executable, openInput: () => throw new Exception("Receive-only session opened an input."));
+    await using var peer = new TailRtcPeer(true, NativeLoopback.Executable, openInput: () => throw new Exception("Receive-only session opened an input."))
+    {
+        Time = new ManualTime()
+    };
     var changes = Channel.CreateUnbounded<bool>();
     peer.SlowConnectionChanged += slow => changes.Writer.TryWrite(slow);
     await peer.StartAsync(offer => link.AnswerAsync(offer, loopback.AnswerAsync), token);
@@ -268,7 +285,7 @@ static async Task CheckVoiceStartAsync(CancellationToken token)
         if (exits)
         {
             helper!.Kill();
-            for (var killed = Stopwatch.StartNew(); !waiting.Expired && killed.Elapsed < TimeSpan.FromSeconds(10);) await Task.Delay(5, token);
+            while (!waiting.Expired) await Task.Delay(5, token);
         }
         else
         {
@@ -293,7 +310,8 @@ static async Task CheckVoiceStartAsync(CancellationToken token)
         {
             opens++;
             return input;
-        });
+        })
+        { Time = new ManualTime() };
         connection.PrepareOffer();
         if (outcome == "failure")
         {
@@ -326,13 +344,15 @@ static async Task CheckDuplexAsync(CancellationToken token)
     var remote = new NativePeerTransport(duplexAudio: true);
     var inputs = new List<SyntheticInput>();
     bool deny = false;
+    var time = new ManualTime();
     await using var peer = new TailRtcPeer(true, NativeLoopback.Executable, sendAudio: true, openInput: () =>
     {
         if (deny) throw new IOException("Input unavailable");
         var input = new SyntheticInput();
         inputs.Add(input);
         return input;
-    });
+    })
+    { Time = time };
     using var loopback = new NativeLoopback(remote);
     var outgoing = Channel.CreateUnbounded<(uint Timestamp, byte[] Payload)>();
     var incoming = Channel.CreateUnbounded<byte[]>();
@@ -364,6 +384,7 @@ static async Task CheckDuplexAsync(CancellationToken token)
     uint previous = 0;
     for (int index = 0; index < 6; index++)
     {
+        time.Advance(TimeSpan.FromMilliseconds(20));
         inputs[0].Supply();
         var (timestamp, payload) = await outgoing.Reader.ReadAsync(token);
         Check(index == 0 || unchecked(timestamp - previous) == 960, "Expected 20 ms Opus timestamp increments.");
@@ -384,6 +405,7 @@ static async Task CheckDuplexAsync(CancellationToken token)
     peer.SetMicrophoneEnabled(true);
     await Task.Delay(80, token);
     Check(inputs.Count == 2 && !outgoing.Reader.TryRead(out _), "Resume sent stale audio.");
+    time.Advance(TimeSpan.FromMilliseconds(80));
     inputs[1].Supply();
     var resumed = await outgoing.Reader.ReadAsync(token);
     Check(unchecked(resumed.Timestamp - previous) >= 3 * 960, "Resume lost the audio timestamp gap.");
@@ -404,7 +426,8 @@ static async Task CheckMicrophoneReleaseAsync(CancellationToken token)
         var input = new SyntheticInput();
         Process? helper = null;
         await using var peer = new TailRtcPeer(true, NativeLoopback.Executable, sendAudio: true, openInput: () => input,
-            processLauncher: start => helper = Process.Start(start));
+            processLauncher: start => helper = Process.Start(start))
+        { Time = new ManualTime() };
         using var loopback = new NativeLoopback(remote);
         var failed = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
         peer.Failed += error => failed.TrySetResult(error);
@@ -436,7 +459,7 @@ static async Task CheckInvalidAnswersAsync(CancellationToken token)
     foreach (var change in new[] { ("a=sendrecv", "a=sendonly"), ("opus/48000/2", "PCMU/8000") })
     {
         using var remote = new NativeLoopback(new NativePeerTransport(duplexAudio: true));
-        await using var peer = new TailRtcPeer(true, NativeLoopback.Executable, sendAudio: true);
+        await using var peer = new TailRtcPeer(true, NativeLoopback.Executable, sendAudio: true) { Time = new ManualTime() };
         try
         {
             await peer.StartAsync(async offer =>
@@ -457,7 +480,7 @@ static async Task CheckInvalidAnswersAsync(CancellationToken token)
 
 static async Task CheckPublicLoopbackAsync(CancellationToken token)
 {
-    await using var peer = new TailRtcPeer(true, NativeLoopback.Executable);
+    await using var peer = new TailRtcPeer(true, NativeLoopback.Executable) { Time = new ManualTime() };
     using var loopback = new NativeLoopback();
     var request = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
     var reply = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -473,6 +496,31 @@ static async Task CheckPublicLoopbackAsync(CancellationToken token)
     byte[] annexB = [0, 0, 0, 1, 0x65, .. Enumerable.Repeat((byte)0xab, 4096)];
     Check(peer.TryPush(annexB, Stopwatch.GetTimestamp()), "Initial frame rejected.");
     Check((await frame.Task.WaitAsync(token)).SequenceEqual(annexB), "Public loopback lost or corrupted H.264 fragments.");
+}
+
+static async Task RecordBindingRequestsAsync(UdpClient socket, List<long> unanswered)
+{
+    try
+    {
+        while (true)
+        {
+            var datagram = await socket.ReceiveAsync();
+            if (datagram.Buffer is [0, 1, _, _, 0x21, 0x12, 0xa4, 0x42, ..])
+                lock (unanswered) unanswered.Add(Stopwatch.GetTimestamp());
+        }
+    }
+    catch (ObjectDisposedException) { }
+    catch (SocketException) { }
+}
+
+static long UnansweredDeadline(List<long> unanswered, long at)
+{
+    lock (unanswered)
+    {
+        Check(unanswered.Count > 0 && unanswered[0] < at, "Expected unanswered binding requests before ICE disconnected.");
+        long fifth = unanswered.Where(sent => sent < at).Take(5).Last();
+        return Math.Max(unanswered[0] + 5 * Stopwatch.Frequency, fifth + Stopwatch.Frequency / 10);
+    }
 }
 
 static void Check(bool passed, string message)

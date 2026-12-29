@@ -43,7 +43,7 @@ Numbers compare by value, so `10` equals `10.0`.
 | `new` | `as`, optional `account`/`target`/`retain` | without `target`, a history with no owner; otherwise owned by account/target |
 | `resume` | `as`, `session_id`, `continuation`, `account`, `target` | resumes a saved continuation |
 | `restore` | `as`, `session_id`, `history`, `revision`, `user_text` | restores selected user prompts |
-| `receive` | `on`, `event`, `now`; checks `replies`, `reply_count`, `issue`, `repeat`, `chunk_bytes_each`, `pages`, `stream` (all pages as gzip binary messages) | feeds one server event |
+| `receive` | `on`, `event`, `now`; checks `replies`, `reply_count`, `issue`, `repeat`, `chunk_bytes_each`, `pages`, `stream` (all pages as gzip binary messages; its `stopped_at` names the page whose header-only message, chunk count 0, ends the stream early) | feeds one server event |
 | `chunked` | `on`, `update`, `update_id`, `split`, `now`, `between` | sends `update` as `memory.update` chunks; each must reply `[]` with no issue; runs `between` steps after every chunk but the last |
 | `record` | `on`, `text`, `session_id` | records a sent prompt |
 | `snapshot` | `as`, and `on` or `continuation` | saves a local snapshot |

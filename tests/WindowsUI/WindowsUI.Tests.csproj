@@ -26,6 +26,7 @@
     <Compile Include="../../clients/windows/UI/SetupKeyboardMotion.cs" />
     <Compile Include="../../clients/windows/UI/SetupSkyMotion.cs" />
     <Compile Include="../../clients/windows/Session/VoiceCues.cs" />
+    <Compile Include="../../clients/windows/Probes/ManualClock.cs" />
     <Compile Include="../../clients/windows/Session/PromptHistory.cs" />
     <Compile Include="../../clients/windows/Transport/IRealtimePeer.cs" />
   </ItemGroup>

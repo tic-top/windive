@@ -8,7 +8,7 @@ sealed partial class Realtime
         var shown = ReadStatusMenu();
         var items = new ContextMenuStrip();
         composerItem = items.Items.Add(shown.Composer.Title, null, (_, _) => PerformStatus(ReadStatusMenu().Action));
-        stopItem = items.Items.Add(shown.Stop.Title, null, (_, _) => StopAndHide(StopCause.TrayStop));
+        stopItem = items.Items.Add(shown.Stop.Title, null, (_, _) => StopByUser(() => StopAndHide(StopCause.TrayStop)));
         shortcutMenu = new ToolStripMenuItem("Open shortcut");
         foreach (var shortcut in OpenShortcuts)
             shortcutMenu.DropDownItems.Add(new ToolStripMenuItem(shortcut.Label, null, (_, _) => Shortcuts.Change("open", shortcut)));
@@ -41,7 +41,7 @@ sealed partial class Realtime
         {
             case UICore.ComposerAction.ContinueSetup or UICore.ComposerAction.Show: ShowPanel(); break;
             case UICore.ComposerAction.Hide: HideComposer(); break;
-            case UICore.ComposerAction.StopAndHide: StopAndHide(StopCause.TrayStop); break;
+            case UICore.ComposerAction.StopAndHide: StopByUser(() => StopAndHide(StopCause.TrayStop)); break;
             default: throw new InvalidDataException("Unknown composer menu action");
         }
     }

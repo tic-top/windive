@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-final class ComposerPanel: NSPanel {
+final class ComposerPanel: NSPanel, AnnotationObstacle {
     static let everySpace: NSWindow.CollectionBehavior = [
         .canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary, .fullScreenDisallowsTiling, .canJoinAllApplications
     ]
@@ -19,6 +19,9 @@ final class ComposerPanel: NSPanel {
     var onDrag: (() -> Void)?
     private var pressBorrowed = false
     var onHide: (() -> Void)?
+    static let focusOutset = 2.0
+    var content: () -> CGRect? = { nil }
+    var obstacles: [CGRect] { content().map { [$0] } ?? [] }
 
     override var canBecomeKey: Bool { !borrowsKeyboard }
     override var isKeyWindow: Bool { borrowsKeyboard || super.isKeyWindow }

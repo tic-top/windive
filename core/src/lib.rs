@@ -37,6 +37,7 @@ pub mod ffi_glass;
 pub mod ffi_glass_regions;
 pub mod ffi_ink;
 pub mod ffi_ink_brush;
+pub mod ffi_ink_avoidance;
 pub mod ffi_ink_close;
 pub mod ffi_ink_cursor;
 pub mod ffi_ink_selection;

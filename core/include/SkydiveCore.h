@@ -415,6 +415,19 @@ typedef struct SkydiveInkFade {
     bool settled;
 } SkydiveInkFade;
 SkydiveInkFade skydive_ink_button_fade(double from, bool shown, bool still, double elapsed);
+typedef struct SkydivePlatterSpring {
+    double start;
+    double initial_x;
+    double initial_y;
+    double velocity_x;
+    double velocity_y;
+} SkydivePlatterSpring;
+typedef struct SkydivePlatterOffset {
+    double x;
+    double y;
+    bool settled;
+} SkydivePlatterOffset;
+SkydivePlatterOffset skydive_ink_platter_spring(SkydivePlatterSpring spring, double now);
 typedef struct SkydiveInkRow {
     double x;
     double baseline;
@@ -684,6 +697,12 @@ typedef struct {
 } SkydiveVisualKey;
 typedef struct { double fill, outline, spread, response; } SkydiveVisualKeyLook;
 typedef struct {
+    double stop_x, stop_y, stop_diameter;
+    double esc_x, esc_y, esc_width, esc_height;
+    double pointer_x, pointer_y, pointer_opacity;
+    bool stop_pressed, esc_pressed, esc_hinted;
+} SkydiveVisualStopping;
+typedef struct {
     double position[48], velocity[48], target[48];
     double x, y;
     bool touching, entering, moving;
@@ -705,6 +724,7 @@ SkydiveVisualKeyLook skydive_visual_key_look(bool hinted, bool pressed);
 int32_t skydive_visual_key_of_scan(uint32_t scan, bool extended);
 double skydive_visual_key_moved(double response, double elapsed);
 bool skydive_visual_hint_shown(double seconds, bool reduce_motion);
+SkydiveVisualStopping skydive_visual_stopping(double seconds, bool reduce_motion);
 void skydive_blossom_reset(SkydiveBlossomWall *wall);
 void skydive_blossom_touch(SkydiveBlossomWall *wall, bool touching, double x, double y, bool entering);
 void skydive_blossom_advance(SkydiveBlossomWall *wall, double seconds, bool reduce_motion);
@@ -915,6 +935,7 @@ typedef struct SkydiveFlightThrow {
 typedef struct SkydiveFlightFrame {
     double x, y, width, height, roundness, content, progress, tile, velocity_x, velocity_y, opacity, landing, glass;
     double stretch_x, stretch_y, shown, focus, tile_opacity;
+    double surface_scale_x, surface_scale_y, surface_opacity;
     uint8_t tile_state, outcome;
     bool button, pill;
 } SkydiveFlightFrame;

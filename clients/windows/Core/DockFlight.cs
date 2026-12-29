@@ -52,6 +52,7 @@ sealed class DockFlight : IDisposable
     {
         public double X, Y, Width, Height, Roundness, Content, Progress, Tile, VelocityX, VelocityY, Opacity, Landing, Glass;
         public double StretchX, StretchY, Shown, Focus, TileOpacity;
+        public double SurfaceScaleX, SurfaceScaleY, SurfaceOpacity;
         public TileState TileState;
         public Outcome Outcome;
         [MarshalAs(UnmanagedType.I1)] public bool Button;

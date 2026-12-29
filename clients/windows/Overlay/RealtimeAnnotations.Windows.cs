@@ -11,6 +11,7 @@ sealed partial class RealtimeAnnotations
     System.Windows.Forms.Timer? timer, followTimer;
     AnnotationOverlay? overlay;
     bool listening;
+    readonly HashSet<Form> obstacles = [];
 
     internal Func<IEnumerable<(string Id, Rectangle Bounds)>> Screens { get; set; } =
         () => Screen.AllScreens.Select(screen => (MonitorIdentity.Of(screen.DeviceName), screen.Bounds));
@@ -96,6 +97,30 @@ sealed partial class RealtimeAnnotations
     {
         PlaceScreens();
         DisplaysChanged(Screens().Select(screen => screen.Bounds));
+        PlaceComposers();
+    }
+
+    void ObstacleChanged(object? sender, EventArgs args) => PlaceComposers();
+
+    void WatchObstacles()
+    {
+        foreach (var form in Application.OpenForms.OfType<Form>().Where(form => form is IAnnotationObstacle).ToArray())
+        {
+            if (!obstacles.Add(form)) continue;
+            form.Move += ObstacleChanged;
+            form.Resize += ObstacleChanged;
+            form.VisibleChanged += ObstacleChanged;
+            form.Disposed += (_, _) => obstacles.Remove(form);
+        }
+    }
+
+    partial void PlaceComposers()
+    {
+        if (!presentWindows || !Inked) return;
+        WatchObstacles();
+        Avoid(Screen.FromRectangle(DesktopBounds).WorkingArea, obstacles
+            .Where(form => form.Visible && form.WindowState != FormWindowState.Minimized)
+            .SelectMany(form => ((IAnnotationObstacle)form).Obstacles), !MotionClock.Animated);
     }
 
     partial void AddWindows(ref IInkWindowSource? windows) => windows = new DesktopInkWindows();
@@ -194,6 +219,13 @@ sealed partial class RealtimeAnnotations
         timer = followTimer = null;
         if (listening) SystemEvents.DisplaySettingsChanged -= ScreensChanged;
         listening = false;
+        foreach (var form in obstacles)
+        {
+            form.Move -= ObstacleChanged;
+            form.Resize -= ObstacleChanged;
+            form.VisibleChanged -= ObstacleChanged;
+        }
+        obstacles.Clear();
         closing?.Dispose();
         closing = null;
         overlay?.Dispose();
@@ -332,6 +364,11 @@ sealed class AnnotationOverlay : TopmostForm
         {
             if ((long)size.Width * size.Height > 33_554_432) throw new IOException("Annotation area too large");
             buffer = new LayeredBuffer(size);
+        }
+        if (surface.TakeGlided())
+        {
+            layers?.Dispose();
+            layers = null;
         }
         using (var graphics = buffer.Open())
         {

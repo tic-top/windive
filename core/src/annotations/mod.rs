@@ -5,6 +5,7 @@
 //! screen-local points; the hosts build a CGPath or a GDI+ path from it.
 
 pub mod api;
+pub mod avoidance;
 pub mod backing;
 pub mod board;
 pub mod closing;

@@ -110,6 +110,13 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
         surface.sizingOptions = []
         panel.contentView = surface
         attach(panel)
+        panel.content = { [weak panel, state, controller] in
+            guard let frame = panel?.frame, state.contentHeight > 0 else { return nil }
+            let width = min(state.panelLayout.contentWidth, frame.width)
+            let top = frame.maxY - state.composerLayout.capsuleTop
+            let content = CGRect(x: frame.midX - width / 2, y: top - state.contentHeight, width: width, height: state.contentHeight)
+            return controller.editing ? content.insetBy(dx: -ComposerPanel.focusOutset, dy: -ComposerPanel.focusOutset) : content
+        }
         let mover = ComposerMover(panel: panel) { [state] in state.panelLayout }
         mover.topOffset = { [state] in state.voiceCoach ? ComposerMover.topInset : state.settings.number(.composerTopOffset) }
         let menuBar = ComposerMenuBar { [weak mover] in mover?.place() }
@@ -405,7 +412,7 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
         case .leaveInput:
             state.bar.send(.leaveInput)
             leaveInput()
-        case .stop: controller.stop()
+        case .stop: stopPressed()
         }
     }
 
@@ -466,15 +473,23 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
         returnFocus()
     }
 
+    private func stopPressed() {
+        let live = controller.hasLiveSession
+        controller.stop()
+        if live { setup.send("stopped") }
+    }
+
     private func stopShortcutPressed() {
         controller.clearInk()
         stopAndHide()
     }
 
     private func stopAndHide() {
-        if controller.hasLiveSession { controller.disconnect(.stopShortcut) } else { controller.discardVoice() }
+        let live = controller.hasLiveSession
+        if live { controller.disconnect(.stopShortcut) } else { controller.discardVoice() }
         hidePanel()
         returnFocus()
+        if live { setup.send("stopped") }
     }
 
     private func perform(_ action: ComposerAction) {
@@ -484,7 +499,7 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
         case .escape: panelIntent(.escape)
         case .endVoice: controller.toggleVoice()
         case .toggleMute: controller.toggleMute()
-        case .stop: controller.stop()
+        case .stop: stopPressed()
         case .speak: activateMicrophone()
         case .openLogo: panelIntent(.logo)
         case .openSettings: showSettings()
@@ -514,7 +529,11 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
     private func handleEscape(_ event: NSEvent) {
         guard event.keyCode == UInt16(kVK_Escape), !event.isARepeat,
               event.cgEvent?.getIntegerValueField(.eventSourceUserData) != RealtimeInput.marker else { return }
-        if setupWindow?.isKeyWindow == true { closeSetup(); return }
+        if setupWindow?.isKeyWindow == true,
+           setup.view(capture: state.hasCapture, control: state.control, running: controller.hasLiveSession).escapeCloses {
+            closeSetup()
+            return
+        }
         // The Esc-twice rule is the core's (`core/src/ui/mod.rs` `escape`).
         let live = controller.hasLiveSession
         let press = UICore.escape(active: live, composing: PromptEditor.composing(in: window), drawings: controller.hasInk,
@@ -628,6 +647,7 @@ final class OpenSkydiveApp: NSObject, NSApplicationDelegate {
 
     private func shortcutsChanged() {
         setup.shortcut = shortcuts.label(.open)
+        setup.stopShortcut = shortcuts.stopLabel
         state.stopShortcut = shortcuts.label(.stop)
     }
 

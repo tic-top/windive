@@ -112,17 +112,10 @@ private struct ReactiveKey: View {
     let pressed: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var color: Color {
-        belongs ? Color(red: 0, green: 0.478, blue: 1) : Color(white: 0.466)
-    }
-
     var body: some View {
         let look = VisualMotion.keyLook(hinted: hinted, pressed: pressed)
-        ZStack {
-            key.outline(radius: 3, corner: 11).fill(color).opacity(look.fill).frame(width: key.width, height: key.height)
-            key.outline(radius: 4, corner: 12).stroke(color, lineWidth: 2.5).opacity(look.outline)
-                .frame(width: key.width + look.spread, height: key.height + look.spread)
-        }
+        KeyFace(shape: key.outline(radius: 3, corner: 11), outline: key.outline(radius: 4, corner: 12),
+                width: key.width, height: key.height, look: look, color: belongs ? Color.shortcutKey : Color(white: 0.466))
         .animation(reduceMotion ? nil : .spring(response: look.response, dampingFraction: 0.7), value: look.fill)
         .offset(x: key.x, y: key.y)
     }
@@ -134,4 +127,25 @@ private struct CapsLockLight: View {
         Circle().fill(green).frame(width: 3, height: 3)
             .shadow(color: green.opacity(0.2), radius: 3)
     }
+}
+
+struct KeyFace<Face: Shape, Outline: Shape>: View {
+    let shape: Face
+    let outline: Outline
+    let width: CGFloat
+    let height: CGFloat
+    let look: VisualMotion.KeyLook
+    let color: Color
+
+    var body: some View {
+        ZStack {
+            shape.fill(color).opacity(look.fill).frame(width: width, height: height)
+            outline.stroke(color, lineWidth: 2.5).opacity(look.outline)
+                .frame(width: width + look.spread, height: height + look.spread)
+        }
+    }
+}
+
+extension Color {
+    static let shortcutKey = Color(red: 0, green: 0.478, blue: 1)
 }

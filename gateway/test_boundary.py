@@ -1,6 +1,5 @@
 import asyncio
 import json
-import time
 import unittest
 from unittest.mock import Mock
 
@@ -9,6 +8,7 @@ import official_dsl
 import sglang_session
 from server import Reply, Session
 from test_gateway import FakeResponse, acts, screen
+from waits import until
 
 
 CLICK, TEXT, ENTER, TAB, SLEEP, MOVE, INK = acts("click\ntext hello\nenter\ntab\nsleep100\nmove2,2\npen 1,1 2,2")
@@ -108,18 +108,12 @@ class ReobserveTests(unittest.IsolatedAsyncioTestCase):
         self.session.submit("write")
         return requests, gate
 
-    async def until(self, condition, seconds=5):
-        end = time.monotonic() + seconds
-        while not condition():
-            self.assertLess(time.monotonic(), end)
-            await asyncio.sleep(0.005)
-
     async def settle(self, requests=1):
         def settled():
             if len(self.requests) < requests:
                 return False
             return (self.paused and not self.gate.is_set()) or (self.ended == len(self.requests) and self.session.reply is None)
-        await self.until(settled)
+        await until(settled)
 
     async def reply_of(self, *parts):
         requests, gate = self.converse(list(parts))
@@ -168,7 +162,7 @@ class ReobserveTests(unittest.IsolatedAsyncioTestCase):
         requests, gate = await self.reply_of("move320,240\nclick\nhangup")
         self.assertEqual(self.session.pending_hold, "")
         self.acknowledge()
-        await self.until(self.session.worker.done)
+        await until(self.session.worker.done)
         self.assertNotIn(sglang_session.HELD_NOTICE, "".join(requests))
 
     async def test_sleep_between_the_click_and_the_text_still_waits(self):
@@ -244,7 +238,7 @@ class ReobserveTests(unittest.IsolatedAsyncioTestCase):
     async def test_task_changes_are_not_counted_as_sent_commands(self):
         requests, gate = await self.reply_of("title task1 Note\nmove320,240\nclick\ntext hello")
         self.acknowledge()
-        await asyncio.sleep(0.25)
+        await self.settle(2)
         self.assertIn("Commands sent: 2. Held until the next picture: text (after a click).", requests[1])
 
     async def test_a_takeover_after_the_boundary_is_still_reported(self):

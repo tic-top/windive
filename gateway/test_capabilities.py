@@ -11,8 +11,9 @@ import official_dsl
 import sglang_session
 from capabilities import Capabilities
 from memory import Memory
-from server import HTTP, MEMORY, PEERS, Session, offer, rtc_addresses
+from server import HTTP, MEMORY, PEERS, Reply, ServerState, Session, offer, rtc_addresses
 from test_gateway import FakeResponse, screen
+from waits import HANG_S, until
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -199,12 +200,14 @@ class SessionCase(unittest.IsolatedAsyncioTestCase):
         stuck = patch.dict("os.environ", SD_STUCK_DIR=folder.name)
         stuck.start()
         self.addCleanup(stuck.stop)
-        self.session = Session(None, "macos", abilities=Capabilities.parse(computer, "macos"))
+        self.session = session = Session(None, "macos", abilities=Capabilities.parse(computer, "macos"))
         self.addAsyncCleanup(self.session.close)
         self.session.channel = Mock(readyState="open")
         self.session.latest = screen("green", 1)
         self.session.watch_heartbeat_s = 0.02
-        self.requests = []
+        self.requests = requests = []
+        self.handled = 0
+        self.paused = False
         self.gate = asyncio.Event()
         self.addCleanup(self.gate.set)
         queue = iter(replies[1:])
@@ -213,6 +216,7 @@ class SessionCase(unittest.IsolatedAsyncioTestCase):
             text = ""
             for part in parts:
                 if part is None:
+                    self.paused = True
                     await self.gate.wait()
                     continue
                 text += part
@@ -221,12 +225,22 @@ class SessionCase(unittest.IsolatedAsyncioTestCase):
         def post(url, json, allow_redirects):
             response = FakeResponse({"session_id": json.get("session_id")})
             if url.endswith("/generate"):
-                self.requests.append(json["text"])
+                requests.append(json["text"])
                 response.content_type = "text/event-stream"
-                first = replies[0] if len(self.requests) == 1 else next(queue, "")
+                first = replies[0] if len(requests) == 1 else next(queue, "")
                 response.content = lines(first if isinstance(first, list) else [first])
             return response
 
+        flush = Reply.flush
+
+        def flushed(reply):
+            flush(reply)
+            if reply.session is session:
+                self.handled = len(requests)
+
+        handled = patch.object(Reply, "flush", flushed)
+        handled.start()
+        self.addCleanup(handled.stop)
         self.session.stream = sglang_session.SglangStreamSession(
             Mock(post=post), "macos", abilities=self.session.capabilities, book=self.session.book)
         self.session.submit("work")
@@ -241,11 +255,7 @@ class SessionCase(unittest.IsolatedAsyncioTestCase):
         return [update["command"]["type"] for update in self.updates() if update["op"] == "ready"]
 
     async def settle(self, requests=2):
-        for _ in range(300):
-            await asyncio.sleep(0.01)
-            if len(self.requests) >= requests:
-                await asyncio.sleep(0.03)
-                break
+        await until(lambda: self.handled >= requests or not self.session.busy())
         self.session.interrupt()
 
 
@@ -259,13 +269,13 @@ class RefusedActionTests(SessionCase):
 
     async def test_the_rest_of_the_reply_stops_at_the_refused_action(self):
         self.open(dict(FULL, drawing={"supported": ["canvas"]}), "press a\ntext1 6,5:hi\nmove320,240\nclick")
-        await self.settle()
+        await self.settle(1)
         self.assertEqual(self.commands(), ["computer.press"])
         self.assertIn("text1 was not carried out", self.session.pending_refused)
 
     async def test_a_held_key_is_released_when_the_reply_is_cut(self):
         self.open(dict(FULL, command_extensions=[]), "hold shift\nconfirm 5000 64,48 : Send\nmove320,240\nclick")
-        await self.settle()
+        await self.settle(1)
         self.assertEqual(self.commands(), ["computer.hold", "computer.release"])
         self.assertIn("confirm was not carried out", self.session.pending_refused)
 
@@ -277,14 +287,14 @@ class RefusedActionTests(SessionCase):
 
     async def test_typing_is_previewed_without_any_declaration(self):
         self.open(OLD, ["text Every eve", None, "ning"])
-        await asyncio.sleep(0.05)
+        await until(lambda: self.paused)
         self.assertEqual([update["op"] for update in self.updates()], ["begin", "delta"])
         self.gate.set()
         await self.settle(1)
 
     async def test_empty_capabilities_send_no_desktop_input_and_no_text_preview(self):
         self.open(dict(FULL, capabilities=[]), ["text Every eve", None, "ning"])
-        await asyncio.sleep(0.05)
+        await until(lambda: self.paused)
         self.assertEqual(self.updates(), [])
         self.gate.set()
         await self.settle()
@@ -320,7 +330,7 @@ class RefusedActionTests(SessionCase):
 
     async def test_typing_is_not_previewed_or_executed_when_the_list_lacks_it(self):
         self.open(dict(FULL, desktop_command_allowlist=["computer.press"]), ["text Every eve", None, "ning"])
-        await asyncio.sleep(0.05)
+        await until(lambda: self.paused)
         self.gate.set()
         await self.settle()
         self.assertEqual(self.updates(), [])
@@ -328,7 +338,7 @@ class RefusedActionTests(SessionCase):
 
     async def test_typing_is_previewed_when_the_list_has_it(self):
         self.open(dict(FULL, desktop_command_allowlist=["computer.text"]), ["text Every eve", None, "ning"])
-        await asyncio.sleep(0.05)
+        await until(lambda: self.paused)
         self.assertEqual([update["op"] for update in self.updates()], ["begin", "delta"])
         self.gate.set()
         await self.settle(1)
@@ -365,10 +375,7 @@ class RefusedActionTests(SessionCase):
 
     async def test_commands_the_client_does_not_offer_end_the_session_after_the_limit(self):
         self.open(OLD, *["inspect"] * 8)
-        for _ in range(300):
-            await asyncio.sleep(0.01)
-            if self.session.finished:
-                break
+        await until(lambda: self.session.finished)
         errors = [event["error"] for event in self.events() if event["type"] == "error"]
         self.assertEqual([error["type"] for error in errors], ["model_stuck"])
         self.assertIn("does not offer", errors[0]["message"])
@@ -378,13 +385,20 @@ class RefusedActionTests(SessionCase):
 
     async def test_a_different_reply_between_refusals_resets_the_count(self):
         self.open(OLD, "inspect", "inspect", "", "inspect", "inspect", "", "inspect")
-        await self.settle(7)
+
+        def answered():
+            if self.session.state is ServerState.WATCHING:
+                self.session.latest = screen("red" if self.session.latest.stamp % 2 else "green", self.session.latest.stamp + 1)
+            return self.handled >= 7
+
+        await until(answered)
+        self.session.interrupt()
         self.assertFalse(self.session.finished)
         self.assertEqual([event for event in self.events() if event["type"] == "error"], [])
 
     async def test_the_offered_hangup_still_ends_the_session(self):
         self.open(FULL, "hangup")
-        await asyncio.wait_for(self.session.worker, 1)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         self.assertEqual(self.commands(), ["computer.hangup"])
 
     async def test_a_client_without_hangup_is_never_asked_to_hang_up(self):

@@ -519,11 +519,12 @@ sealed partial class Realtime
 
     static void ProbeVoiceCues()
     {
-        static void Pump(double seconds)
+        static void Until(Func<bool> reached)
         {
-            for (double end = MotionClock.Now + seconds; MotionClock.Now < end; Thread.Sleep(5)) Application.DoEvents();
+            for (var hang = Stopwatch.StartNew(); !reached() && hang.Elapsed < TimeSpan.FromSeconds(10); Thread.Sleep(1))
+                Application.DoEvents();
         }
-        SessionController.ProbeVoiceCues(new RunSettings([]), Pump);
+        SessionController.ProbeVoiceCues(new RunSettings([]), Until);
         if (!NativeSound.HasOutput)
         {
             Console.WriteLine("SKIP voice cue playback: no audio output device");
@@ -862,9 +863,10 @@ sealed partial class Realtime
         Focus(boxes[0]);
         string[] entries = ["December", "4", "2026", "Lunch", "1", "2.00", "Tea", "1", "3.00"];
         for (int index = 0; index < entries.Length; index++) setup.Practise(new UICore.PracticeAction.Edit(fields[index].Id, entries[index]));
-        setup.Practise(new UICore.PracticeAction.Submit());
-        if (((UICore.Practice.Expense)setup.View.Practice!.Page).Invalid != fields[Middle].Id) throw new InvalidDataException("The third item is not the first wrong field");
-        At(Middle, 0.5, "The first wrong field");
+        double before = scroll.At;
+        setup.Practise(new UICore.PracticeAction.Edit(fields[Middle + 1].Id, "x"));
+        if (!((UICore.Practice.Expense)setup.View.Practice!.Page).Fields[Middle + 1].Wrong) throw new InvalidDataException("A wrong quantity is not marked");
+        if (Math.Abs(scroll.At - before) > 0.5) throw new InvalidDataException("A wrong field moved the form: " + Places());
         var box = boxes[0];
         bool blurred = false;
         box.Disposed += (_, _) =>
@@ -1056,7 +1058,14 @@ sealed partial class Realtime
         window.ShowWindow(false);
         window.OutsideClick();
         Check(window.compact, "Voice session did not collapse");
-        window.controller.StopPressed();
+        using (var stopping = new SetupState(null, "stopping"))
+        using (var shown = new SkydiveSetup(stopping))
+        {
+            (setup, window.setupWindow) = (stopping, shown);
+            try { window.Perform(ComposerAction.Stop); }
+            finally { (setup, window.setupWindow) = (null, null); }
+            Check(stopping.View.Step == "ready", "Stop during the stopping page did not move the setup on: " + stopping.View.Step);
+        }
         Check(!window.compact && window.Visible && !window.ContainsFocus && !window.Live && window.controller.Cancellation.IsCancellationRequested,
             "Voice Stop must end the session, open the bar and leave the focus alone");
         window.controller.EndProbeSession();
@@ -1496,8 +1505,24 @@ sealed partial class Realtime
             Check(setup.Send("continueWithoutVoice") && setup.View.Step == "scheduleMeeting", "Setup without voice");
             CheckPractice(setup, window);
             Check(suggested == null, "An exercise sent its request by itself");
-            Check(setup.View.Step == "ready" && setup.View.Actions.Single().Title == "Done" && setup.Send("done") && setup.Complete,
-                "Setup completes");
+            Check(setup.View is { Step: "stopping", Stopping: true, Back: true, EscapeCloses: true } &&
+                setup.View.Actions.Single() is { Id: "continue", Prominent: true } && window.AcceptButton is CapsuleButton { Text: "Continue" },
+                "The last exercise leads to the stopping page");
+            var detail = window.Controls.Cast<Control>().SelectMany(Descendants).OfType<SetupDetail>().Single();
+            Check(detail.Text.Contains(SetupDetail.StopToken) && detail.AccessibleName == setup.View.DetailLabel &&
+                setup.View.DetailLabel!.StartsWith("Click Stop", StringComparison.Ordinal), $"Stopping detail: {detail.AccessibleName}");
+            setup.StopShortcut = "Ctrl+Shift+.";
+            Check(setup.View.Detail!.Contains("press Ctrl+Shift+.", StringComparison.Ordinal), "The stopping page names the stop shortcut");
+            setup.StopShortcut = null;
+            Check(!setup.View.Detail!.Contains("press", StringComparison.Ordinal), "The stopping page names a shortcut that is not held");
+            setup.Session(true, false);
+            Check(!setup.View.EscapeCloses, "Esc closes the setup while a session runs");
+            setup.Session(false, false);
+            int stops = 0;
+            window.StopSession = () => stops++;
+            typeof(Control).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window.AcceptButton, [EventArgs.Empty]);
+            Check(stops == 1 && setup.View.Step == "ready", "Continue on the stopping page stops the session and goes on");
+            Check(setup.View.Actions.Single().Title == "Done" && setup.Send("done") && setup.Complete, "Setup completes");
         }
         bool microphoneAllowed = false;
         using (var setup = new SetupState(null, "microphone", microphoneAllowed: () => microphoneAllowed))

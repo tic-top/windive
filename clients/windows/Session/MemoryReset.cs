@@ -27,7 +27,7 @@ sealed partial class SessionController
             if (owner.Account != null && TaskLocation is { } location && TaskLedger.IsKept(location.Directory))
                 TaskLedger.ClearShared(location, owner.Account, scope);
         }
-        catch (TaskLedger.Refused error) when (error.Reason == "otherWriter") { return UICore.Text("clearMemory.changed"); }
+        catch (TaskLedger.Refused error) when (error.Reason == "otherWriter") { return UICore.Text("notice.otherSession"); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             return UICore.Text("notice.tasksNotCleared");

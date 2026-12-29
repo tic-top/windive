@@ -59,7 +59,8 @@ static class SetupSkyProbe
         {
             ("words", new SetupSky.Hero.Words("Skydive"), null, null),
             ("keyboard", new SetupSky.Hero.Keyboard(), 0, "Ctrl+Alt+Space"),
-            ("arrow", new SetupSky.Hero.Arrow(), 0, null)
+            ("arrow", new SetupSky.Hero.Arrow(), 0, null),
+            ("stopping picture", new SetupSky.Hero.Stopping(), 0.8, null)
         })
         {
             using var view = NewSky();
@@ -72,7 +73,16 @@ static class SetupSkyProbe
             Check(ink is > 300 and < 200_000, $"the {name} covers {ink} pixels");
             Check(bare.Distinct().Count() is var colors && (sky == null ? colors == 1 : colors > 50), $"the sky behind the {name} has {colors} colors");
         }
-        Console.WriteLine("PASS setup sky: words, keyboard and arrow");
+        using (var stopping = NewSky())
+        {
+            stopping.Show(new SetupSky.Hero.Stopping(), 0.8);
+            MotionClock.ProbeTime = 600;
+            int[] still = Draw(stopping);
+            MotionClock.ProbeTime = 601.6;
+            int moved = Differences(still, Draw(stopping));
+            Check(moved > 100, $"the stopping picture changes {moved} pixels in 1.6 s");
+        }
+        Console.WriteLine("PASS setup sky: words, keyboard, arrow and the stopping picture, whose pointer moves");
     }
 
     readonly record struct Ink(int Pixels, int Top, int Bottom);
@@ -167,7 +177,7 @@ static class SetupSkyProbe
 
     static void OpenAndClose()
     {
-        foreach (string step in new[] { "welcome", "shortcut", "account", "microphone", "ready" })
+        foreach (string step in new[] { "welcome", "shortcut", "account", "microphone", "stopping", "ready" })
         {
             using var setup = new SetupState(null, step);
             using var window = new SkydiveSetup(setup) { StartPosition = FormStartPosition.Manual, Location = new Point(-32000, -32000), ShowInTaskbar = false };
@@ -199,6 +209,6 @@ static class SetupSkyProbe
         for (int opening = 0; opening < Openings; opening++) OpenAndClose();
         uint after = Settled();
         Check(before > 0 && after <= before + AllowedGrowth, $"GDI objects grew from {before} to {after} after {Openings} openings");
-        Console.WriteLine($"PASS setup window: {before} GDI objects before and {after} after {Openings} openings of five steps");
+        Console.WriteLine($"PASS setup window: {before} GDI objects before and {after} after {Openings} openings of six steps");
     }
 }

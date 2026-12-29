@@ -11,8 +11,9 @@ from PIL import Image
 import receipts
 import official_dsl
 import sglang_session
-from server import Frame, Session
+from server import Frame, ServerState, Session
 from test_gateway import acts
+from waits import elapse, until
 
 ROOT = Path(__file__).resolve().parents[1]
 RECORDING = ROOT / "tests/replay/fixtures/official-pattern-1"
@@ -310,32 +311,26 @@ class SessionReceiptTests(unittest.IsolatedAsyncioTestCase):
     def dispatch(self, text):
         return [update for action in acts(text) for update in self.session.dispatch(action, self.session.latest)]
 
-    async def until(self, condition, seconds=3):
-        end = time.monotonic() + seconds
-        while not condition():
-            self.assertLess(time.monotonic(), end)
-            await asyncio.sleep(0.005)
-
     async def drive(self, outcome, *, generate=0.3, delay=0.05, replies=("move50,40\nclick",)):
         turns = []
         queue = iter(replies)
 
         async def step(turn, reply):
             turns.append(turn)
-            await asyncio.sleep(0.01)
+            await asyncio.sleep(0)
             for action in acts(next(queue, "")):
                 reply.add(action)
             return generate
 
         self.session.stream = Mock(close=AsyncMock(), closing=set(), hears=True, turns=1, step=step, profile_name="qwen3_omni")
         self.session.submit("go")
-        await self.until(lambda: len(self.commands()) >= 2)
+        await until(lambda: len(self.commands()) >= 2)
         sent = self.commands()
-        await asyncio.sleep(delay)
+        await elapse(delay)
         self.event("computer.command.results", results=[outcome(index, item["command_id"]) for index, item in enumerate(sent)])
-        await asyncio.sleep(0.01)
+        await until(lambda: self.session.state == ServerState.PERCEIVING)
         self.session.latest = screen("blue", 2)
-        await self.until(lambda: len(turns) >= 2)
+        await until(lambda: len(turns) >= 2)
         self.session.interrupt()
         return turns, sent
 

@@ -204,11 +204,13 @@ static class TaskLedgerProbe
             Check(ledger.Tasks.Count == 1);
             ledger.Start();
             Check(ledger.Respond("state")["state"]!["revision"]!.GetValue<int>() == 2);
+            ledger.FinishWrites();
             TaskLedger.Forget(location.Directory);
             Check(!TaskLedger.IsKept(location.Directory));
             ledger.Receive(Update("two", 2, 2));
             ledger.FinishWrites();
-            Refuses("notOpen", () => ledger.Receive(Update("three", 3, 3)));
+            var cleared = Refuses("notOpen", () => ledger.Receive(Update("three", 3, 3)));
+            Check(cleared.InnerException is LedgerStorageException { Reason: "invalidRequest" }, $"the failed write is the cause: {cleared.InnerException}");
             ledger.Start();
             Check(ledger.Tasks.Count == 0);
             ledger.Receive(Update("three", 0, 1));
@@ -251,7 +253,8 @@ static class TaskLedgerProbe
             Execute(file, "CREATE TRIGGER stop BEFORE INSERT ON rows BEGIN SELECT RAISE(ABORT, 'stop'); END");
             Receipt(ledger.Receive(Update("two", 1, 2)), "two", "rejected", 1, "storage_failure");
             ledger.FinishWrites();
-            Refuses("notOpen", () => ledger.Receive(Update("three", 2, 3)));
+            var stopped = Refuses("notOpen", () => ledger.Receive(Update("three", 2, 3)));
+            Check(stopped.InnerException is LedgerStorageException { Reason: "sqlite" }, $"the failed write is the cause: {stopped.InnerException}");
             Execute(file, "DROP TRIGGER stop");
             ledger.Start();
             Check(Revision(ledger) == 1 && ledger.Tasks.Single()!["state"]!.GetValue<string>() == "active", "a failed write is not a crash");

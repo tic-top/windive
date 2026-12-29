@@ -1,7 +1,7 @@
 use super::anchor::{self, Anchor, Edge, TILE_MARGIN};
 use super::clock::{Clock, PillReveal, Release};
 use super::focus::Focus;
-use super::pose::{BLEND_SECONDS, Course, Pose, ghost};
+use super::pose::{BLEND_SECONDS, Course, Pose, Surface, ghost};
 use super::pull::Pull;
 use super::spring::{DOCK, Track};
 use super::{Bounds, Rect, Vector, eased, unit};
@@ -69,6 +69,7 @@ pub enum Outcome {
 pub struct Frame {
     pub pose: Pose,
     pub stretch: Vector,
+    pub surface: Surface,
     pub opacity: f64,
     pub focus: f64,
     pub tile: Option<Tile>,
@@ -554,6 +555,7 @@ impl Flight {
         Frame {
             pose,
             stretch: pose.stretch(),
+            surface: pose.surface(self.resting),
             opacity: 1.0 - seen,
             focus: self.focus.progress(pose.content),
             tile: self.tile,

@@ -530,21 +530,35 @@ impl Runner {
     fn check_stream(&self, spec: &Value, replies: &[Value]) -> Step {
         let mut pages: Vec<Vec<u8>> = Vec::new();
         let mut next = 0;
+        let mut stopped = None;
         for reply in replies {
             let message = reply["binary"].as_str().and_then(base64_decode).ok_or("bad base64")?;
             let (header, chunk) = message.split_at_checked(24).ok_or("short stream header")?;
             let long = |at: usize| u64::from_be_bytes(std::array::from_fn(|byte| header[at + byte]));
             let short = |at: usize| u32::from_be_bytes(std::array::from_fn(|byte| header[at + byte]));
+            let revision = spec["origin_revision"].as_u64().ok_or("origin_revision")?;
+            if stopped.is_some() {
+                return Err("stream continued after a stop".into());
+            }
+            if next == 0 && short(16) == 0 && short(20) == 0 && chunk.is_empty() {
+                if long(0) != revision || long(8) != pages.len() as u64 {
+                    return Err(format!("bad stream stop {:?}", (long(0), long(8))));
+                }
+                stopped = Some(long(8));
+                continue;
+            }
             if next == 0 {
                 pages.push(Vec::new());
             }
             let found = (long(0), long(8), short(16));
-            let revision = spec["origin_revision"].as_u64().ok_or("origin_revision")?;
             if found != (revision, pages.len() as u64 - 1, next) || chunk.is_empty() || chunk.len() > CHUNK_BYTES {
                 return Err(format!("bad stream header {found:?}"));
             }
             pages.last_mut().ok_or("no page")?.extend_from_slice(chunk);
             next = if next + 1 == short(20) { 0 } else { next + 1 };
+        }
+        if stopped != spec.get("stopped_at").and_then(Value::as_u64) {
+            return Err(format!("stream stopped at {stopped:?}, expected {}", spec["stopped_at"]));
         }
         let expected = spec["pages"].as_array().ok_or("pages")?;
         if next != 0 || pages.len() != expected.len() {

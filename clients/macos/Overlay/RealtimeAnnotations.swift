@@ -2,6 +2,15 @@ import AppKit
 import SkydiveCore
 
 @MainActor
+protocol AnnotationObstacle: NSWindow {
+    var obstacles: [CGRect] { get }
+}
+
+extension Notification.Name {
+    static let annotationObstaclesChanged = Notification.Name("OpenSkydive.annotationObstaclesChanged")
+}
+
+@MainActor
 final class RealtimeAnnotations {
     private static let types: Set<String> = [
         "computer.annotations.clear", "computer.canvas.list", "computer.canvas", "computer.box", "computer.fill",
@@ -167,6 +176,7 @@ final class RealtimeAnnotations {
         var drawn: Double?
         var brush: InkBrush?
         var platter: Platter?
+        var offset = CGPoint.zero
     }
 
     struct Platter {
@@ -174,6 +184,11 @@ final class RealtimeAnnotations {
         var frame: CGRect
         let radius: CGFloat
         let tint: CGColor?
+    }
+
+    private struct Glide {
+        let spring: SkydivePlatterSpring
+        let shown: CGPoint
     }
 
     fileprivate struct Region {
@@ -245,7 +260,7 @@ final class RealtimeAnnotations {
                 ink = Layer()
                 if live, !surface.regions.isEmpty {
                     ink.context = bitmap(area)
-                    if let context = ink.context { paintRegions(in: context) }
+                    if let context = ink.context { paintRegions(in: context, bounds: bounds) }
                     ink.image = ink.context?.makeImage()
                 }
             }
@@ -280,7 +295,7 @@ final class RealtimeAnnotations {
                 NSGraphicsContext.saveGraphicsState()
                 defer { NSGraphicsContext.restoreGraphicsState() }
                 NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-                Drawing.draw(region, of: marks, in: context, bounds: bounds, notes: &notes)
+                Drawing.draw(region, of: marks, in: context, bounds: bounds, gliding: false, notes: &notes)
                 regions[region.id] = context.makeImage()
             }
         }
@@ -297,12 +312,20 @@ final class RealtimeAnnotations {
             return alpha
         }
 
-        private func paintRegions(in context: CGContext) {
+        private func paintRegions(in context: CGContext, bounds: CGRect) {
+            let gliding = surface.regions.contains { $0.members.contains { surface.shown($0.key) != .zero } }
+            let marks = gliding ? surface.marksByKey : [:]
             for region in surface.regions where !region.hidden {
-                guard let image = regions[region.id] else { continue }
                 context.saveGState()
                 region.clip(context)
-                paint(image, over: region.rect.offsetBy(dx: region.offset.x, dy: region.offset.y), in: context)
+                if region.members.contains(where: { surface.shown($0.key) != .zero }) {
+                    context.translateBy(x: region.offset.x, y: region.offset.y)
+                    context.beginTransparencyLayer(auxiliaryInfo: nil)
+                    Drawing.draw(region, of: marks, in: context, bounds: bounds, gliding: true, notes: &notes)
+                    context.endTransparencyLayer()
+                } else if let image = regions[region.id] {
+                    paint(image, over: region.rect.offsetBy(dx: region.offset.x, dy: region.offset.y), in: context)
+                }
                 context.restoreGState()
             }
         }
@@ -319,19 +342,21 @@ final class RealtimeAnnotations {
             defer { NSGraphicsContext.restoreGraphicsState() }
             NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
             for mark in marks[Int(step.from)..<Int(step.until)] {
-                Drawing.draw(mark, in: context, bounds: bounds, notes: &notes)
+                Drawing.draw(mark, shifted: surface.displacement(of: mark), in: context, bounds: bounds, notes: &notes)
             }
             layer.image = context.makeImage()
         }
 
         func draw(in context: CGContext, dirty: CGRect, bounds: CGRect) {
-            defer { surface.cursor.draw(in: context) }
+            defer { surface.cursor.draw(in: context, shift: surface.displacement(of:)) }
             paint(shapes.image, over: area, in: context)
-            guard live else { return paintRegions(in: context) }
+            guard live else { return paintRegions(in: context, bounds: bounds) }
             let erases = tail.contains(where: \.erases)
             if erases { context.beginTransparencyLayer(in: dirty, auxiliaryInfo: nil) }
             paint(ink.image, over: area, in: context)
-            for mark in tail { Drawing.draw(mark, in: context, bounds: bounds, playing: true, notes: &notes) }
+            for mark in tail {
+                Drawing.draw(mark, shifted: surface.displacement(of: mark), in: context, bounds: bounds, playing: true, notes: &notes)
+            }
             if erases { context.endTransparencyLayer() }
         }
 
@@ -392,6 +417,8 @@ final class RealtimeAnnotations {
         fileprivate var settled = 0
         fileprivate var glazed = false
         fileprivate let cursor: InkCursor
+        private var glides: [Int: Glide] = [:]
+        private var glided = false
         var size: CGSize
         private let core: InkCore
         private let id: UInt64
@@ -406,7 +433,7 @@ final class RealtimeAnnotations {
         }
 
         var drawing: Bool { marks.contains { $0.drawn != nil } }
-        var playing: Bool { active || cursor.moving || drawing }
+        var playing: Bool { active || cursor.moving || drawing || !glides.isEmpty }
         fileprivate var liveInk: [Mark] { marks.filter { $0.ink && $0.key > settled } }
         fileprivate var marksByKey: [Int: Mark] { Dictionary(uniqueKeysWithValues: marks.map { ($0.key, $0) }) }
 
@@ -418,14 +445,30 @@ final class RealtimeAnnotations {
             for region in regions {
                 if let member = region.members.first(where: { $0.key == key }) { return member.offset.y + region.offset.y }
             }
-            return 0
+            return marks.first { $0.key == key }?.offset.y ?? 0
+        }
+
+        fileprivate func shown(_ key: Int) -> CGPoint { glides[key]?.shown ?? .zero }
+
+        fileprivate func displacement(of mark: Mark) -> CGPoint {
+            let shown = shown(mark.key)
+            return CGPoint(x: mark.offset.x + shown.x, y: mark.offset.y + shown.y)
+        }
+
+        fileprivate func displacement(of key: Int) -> CGPoint {
+            guard let mark = marks.first(where: { $0.key == key }) else { return .zero }
+            guard mark.key <= settled, let region = regions.first(where: { $0.members.contains { $0.key == key } }),
+                  let member = region.members.first(where: { $0.key == key }) else { return displacement(of: mark) }
+            let shown = shown(key)
+            return CGPoint(x: member.offset.x + region.offset.x + shown.x, y: member.offset.y + region.offset.y + shown.y)
         }
 
         @discardableResult
         func play(at time: ContinuousClock.Instant = .now) -> Bool {
             advance(core.frame(id, at: time, playing: &active))
             moveCursor(to: core.seconds(time))
-            return active
+            glide(at: core.seconds(time))
+            return active || !glides.isEmpty
         }
 
         private func moveCursor(to now: Double) {
@@ -444,15 +487,56 @@ final class RealtimeAnnotations {
         fileprivate func brush(_ mark: Mark) -> InkBrush? { InkBrush(core.handle, surface: id, key: UInt64(mark.key)) }
         var platters: [Platter] { marks.compactMap(\.platter) }
 
-        fileprivate func move(_ keys: Set<Int>, by offset: CGPoint, front: Bool) {
-            var transform = CGAffineTransform(translationX: offset.x, y: offset.y)
+        fileprivate func move(_ keys: Set<Int>, by offset: CGPoint, front: Bool, settle: Settle = .kept) {
             for index in marks.indices where keys.contains(marks[index].key) {
-                var mark = marks[index]
-                mark.path = mark.path.copy(using: &transform) ?? mark.path
-                if let frame = mark.platter?.frame { mark.platter?.frame = frame.applying(transform) }
-                marks[index] = mark
+                let key = marks[index].key
+                let shown = glides[key]?.shown ?? .zero
+                var by = offset
+                switch settle {
+                case .kept: break
+                case .jump:
+                    by = CGPoint(x: by.x - shown.x, y: by.y - shown.y)
+                    glides[key] = nil
+                case let .spring(spring):
+                    let initial = CGPoint(x: spring.initial_x, y: spring.initial_y)
+                    by = CGPoint(x: by.x + initial.x - shown.x, y: by.y + initial.y - shown.y)
+                    glides[key] = Glide(spring: spring, shown: initial)
+                }
+                if marks[index].ink {
+                    marks[index].offset = CGPoint(x: marks[index].offset.x + offset.x, y: marks[index].offset.y + offset.y)
+                } else {
+                    translate(index, by: by)
+                }
+                if case .kept = settle {} else { glided = true }
             }
             if front { marks = marks.filter { !keys.contains($0.key) } + marks.filter { keys.contains($0.key) } }
+        }
+
+        private func translate(_ index: Int, by offset: CGPoint) {
+            guard offset != .zero else { return }
+            var transform = CGAffineTransform(translationX: offset.x, y: offset.y)
+            var mark = marks[index]
+            mark.path = mark.path.copy(using: &transform) ?? mark.path
+            if let frame = mark.platter?.frame { mark.platter?.frame = frame.applying(transform) }
+            marks[index] = mark
+        }
+
+        private func glide(at now: Double) {
+            guard !glides.isEmpty else { return }
+            glided = true
+            for (key, glide) in glides {
+                let offset = skydive_ink_platter_spring(glide.spring, now)
+                let shown = offset.settled ? .zero : CGPoint(x: offset.x, y: offset.y)
+                if let index = marks.firstIndex(where: { $0.key == key }), !marks[index].ink {
+                    translate(index, by: CGPoint(x: shown.x - glide.shown.x, y: shown.y - glide.shown.y))
+                }
+                glides[key] = offset.settled ? nil : Glide(spring: glide.spring, shown: shown)
+            }
+        }
+
+        fileprivate func takeGlided() -> Bool {
+            defer { glided = false }
+            return glided
         }
 
         func discard() {
@@ -560,7 +644,7 @@ final class RealtimeAnnotations {
             startPlayback()
             glass?.show(surface.platters)
             outline.show(surface.selection, over: self)
-            guard let layers, layers.area == visibleRect.integral, layers.scale == window?.backingScaleFactor else {
+            guard !surface.takeGlided(), let layers, layers.area == visibleRect.integral, layers.scale == window?.backingScaleFactor else {
                 layers = nil
                 needsDisplay = true
                 return
@@ -611,7 +695,7 @@ final class RealtimeAnnotations {
             context.beginTransparencyLayer(auxiliaryInfo: nil)
             drawInk(surface, in: context, bounds: bounds, playing: true, notes: &notes)
             context.endTransparencyLayer()
-            surface.cursor.draw(in: context)
+            surface.cursor.draw(in: context, shift: surface.displacement(of:))
         }
 
         fileprivate static func drawInk(_ surface: Surface, in context: CGContext, bounds: CGRect,
@@ -622,19 +706,22 @@ final class RealtimeAnnotations {
                 region.clip(context)
                 context.translateBy(x: region.offset.x, y: region.offset.y)
                 context.beginTransparencyLayer(auxiliaryInfo: nil)
-                draw(region, of: marks, in: context, bounds: bounds, notes: &notes)
+                draw(region, of: marks, in: context, bounds: bounds, gliding: true, notes: &notes)
                 context.endTransparencyLayer()
                 context.restoreGState()
             }
-            for mark in surface.liveInk { draw(mark, in: context, bounds: bounds, playing: playing, notes: &notes) }
+            for mark in surface.liveInk {
+                draw(mark, shifted: surface.displacement(of: mark), in: context, bounds: bounds, playing: playing, notes: &notes)
+            }
         }
 
         fileprivate static func draw(_ region: Region, of marks: [Int: Mark], in context: CGContext, bounds: CGRect,
-                                     notes: inout Notes) {
+                                     gliding: Bool, notes: inout Notes) {
             for member in region.members {
                 guard let mark = marks[member.key] else { continue }
+                let shown = gliding ? notes.surface.shown(member.key) : .zero
                 context.saveGState()
-                context.translateBy(x: member.offset.x, y: member.offset.y)
+                context.translateBy(x: member.offset.x + shown.x, y: member.offset.y + shown.y)
                 draw(mark, in: context, bounds: bounds, notes: &notes)
                 context.restoreGState()
                 context.saveGState()
@@ -642,6 +729,14 @@ final class RealtimeAnnotations {
                 context.fill(member.cuts)
                 context.restoreGState()
             }
+        }
+
+        fileprivate static func draw(_ mark: Mark, shifted offset: CGPoint, in context: CGContext, bounds: CGRect,
+                                     playing: Bool = false, notes: inout Notes) {
+            context.saveGState()
+            defer { context.restoreGState() }
+            context.translateBy(x: offset.x, y: offset.y)
+            draw(mark, in: context, bounds: bounds, playing: playing, notes: &notes)
         }
 
         fileprivate static func renderOffscreen(_ mark: Mark, on surface: Surface, size: CGSize) throws {
@@ -748,6 +843,7 @@ final class RealtimeAnnotations {
     private let windows: InkWindowSource?
     private var timer: Timer?
     private var following = false
+    private var placing = false
     private lazy var closing: InkClosing? = presentWindows ? InkClosing(core: core) : nil
     private var canvases: [Int: RealtimeCanvas] = [:]
     private let presentWindows: Bool
@@ -764,6 +860,14 @@ final class RealtimeAnnotations {
         guard presentWindows else { return }
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification,
+                     NSWindow.didChangeOcclusionStateNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(windowChanged), name: name, object: nil)
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(composersChanged),
+                                                          name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(composersChanged), name: .annotationObstaclesChanged,
+                                               object: nil)
         placeDisplays()
     }
 
@@ -857,6 +961,34 @@ final class RealtimeAnnotations {
     @objc private func screensChanged() {
         placeDisplays()
         displaysChanged(to: screens().map(\.bounds))
+        composersChanged()
+    }
+
+    @objc private func windowChanged(_ notification: Notification) {
+        if notification.object is AnnotationObstacle { composersChanged() }
+    }
+
+    @objc private func composersChanged() {
+        guard presentWindows, !desktop.marks.isEmpty, let bounds = desktopBounds,
+              let screen = NSScreen.screens.first(where: { screen in
+                  (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID)
+                      .map(CGDisplayBounds) == bounds
+              }) else { return }
+        let main = CGDisplayBounds(CGMainDisplayID()).height
+        let composers = NSApp.windows.compactMap { $0 as? AnnotationObstacle }
+            .filter { $0.isVisible && $0.isOnActiveSpace && $0.alphaValue > 0 }
+            .flatMap(\.obstacles)
+            .map { Self.windowFrame($0, mainHeight: main) }
+        avoid(visible: Self.windowFrame(screen.visibleFrame, mainHeight: main), composers: composers,
+              reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    func avoid(visible: CGRect, composers: [CGRect], reduced: Bool, at time: ContinuousClock.Instant = .now) {
+        guard !placing else { return }
+        placing = true
+        defer { placing = false }
+        _ = try? call(["op": "composers", "visible": Self.sides(visible), "composers": composers.map(Self.sides),
+                       "now": core.seconds(time), "reduced": reduced])
     }
 
     private func displaysChanged(to displays: [CGRect]) {
@@ -917,7 +1049,7 @@ final class RealtimeAnnotations {
         case rehome(moves: [(from: CGRect, to: CGRect)])
         case forget(rect: CGRect)
         case regions(settled: Int, regions: [Any], measure: [Int])
-        case move(surface: Int?, marks: [Int], by: CGPoint, front: Bool)
+        case move(surface: Int?, marks: [Int], by: CGPoint, front: Bool, settle: Settle)
 
         static let version = 5
         static let kinds = ["draw", "clear", "interrupt", "selection", "copy", "open", "show", "close", "discard",
@@ -979,8 +1111,27 @@ final class RealtimeAnnotations {
                 self = .regions(settled: settled, regions: regions, measure: measure)
             case "move":
                 guard let marks = effect["marks"] as? [Int], let by = RealtimeAnnotations.point(effect["by"]),
-                      let front = effect["front"] as? Bool else { return nil }
-                self = .move(surface: surface, marks: marks, by: by, front: front)
+                      let front = effect["front"] as? Bool, let settle = Settle(core: effect["spring"]) else { return nil }
+                self = .move(surface: surface, marks: marks, by: by, front: front, settle: settle)
+            default: return nil
+            }
+        }
+    }
+
+    enum Settle {
+        case kept
+        case jump
+        case spring(SkydivePlatterSpring)
+
+        init?(core: Any?) {
+            switch core {
+            case nil: self = .kept
+            case is NSNull: self = .jump
+            case let spring as [String: Any]:
+                guard let start = spring["start"] as? Double, let initial = RealtimeAnnotations.point(spring["initial"]),
+                      let velocity = RealtimeAnnotations.point(spring["velocity"]) else { return nil }
+                self = .spring(SkydivePlatterSpring(start: start, initial_x: initial.x, initial_y: initial.y,
+                                                    velocity_x: velocity.x, velocity_y: velocity.y))
             default: return nil
             }
         }
@@ -1057,8 +1208,8 @@ final class RealtimeAnnotations {
             case let .rehome(moves):
                 rehome { bounds in moves.first { $0.from == bounds }?.to }
                 stale.insert(nil)
-            case let .move(target, keys, offset, front):
-                surface(target)?.move(Set(keys), by: offset, front: front)
+            case let .move(target, keys, offset, front, settle):
+                surface(target)?.move(Set(keys), by: offset, front: front, settle: settle)
                 stale.insert(target)
             case let .regions(settled, regions, unmeasured):
                 desktop.settled = settled
@@ -1077,6 +1228,7 @@ final class RealtimeAnnotations {
         if windows != nil, !following { schedule(core.wait(starting: false)) }
         if !following { watchPointer() }
         if reply["changed"] as? Bool == true { onCanvasesChanged?() }
+        if reply["place"] as? Bool == true { composersChanged() }
         if let failure { throw failure }
     }
 
@@ -1523,9 +1675,53 @@ extension RealtimeAnnotations {
         try probeDraft(in: geometry)
         try probeMotion(in: geometry)
         try probeCursor(in: geometry)
+        try probeAvoidance(in: geometry)
         try probeLayers()
         try probeLayers(windows: SyntheticInkWindows())
         try probeLifecycle(in: geometry, literal: literal, command: command)
+    }
+
+    private static func probeAvoidance(in geometry: ScreenGeometry) throws {
+        func check(_ condition: Bool, line: Int = #line) throws {
+            guard condition else { throw OpenSkydiveError.message("Platter avoidance regression (RealtimeAnnotations.swift:\(line))") }
+        }
+        let bounds = geometry.displayBounds
+        let composer = CGRect(x: bounds.minX + 80, y: bounds.minY + 440, width: 400, height: 80)
+        for reduced in [false, true] {
+            let annotations = RealtimeAnnotations(presentWindows: false)
+            try annotations.sample("computer.platter", ["from": [50, 280], "to": [150, 320]], in: geometry)
+            try annotations.sample("computer.label", ["at": [60, 290], "text": "on it"], in: geometry)
+            let surface = annotations.desktop
+            let home = CGRect(x: 100, y: 420, width: 200, height: 60)
+            let away = home.offsetBy(dx: 0, dy: 112)
+            let label = surface.marks.last?.path.currentPoint
+            let start = annotations.core.epoch + .seconds(10)
+            try check(surface.platters.first?.frame == home)
+            annotations.avoid(visible: bounds, composers: [composer], reduced: reduced, at: start)
+            try check(surface.platters.first?.frame == (reduced ? away : home) && surface.playing != reduced)
+            surface.play(at: start + .milliseconds(150))
+            let midway = surface.platters.first?.frame.minY ?? 0
+            try check(reduced ? midway == away.minY : midway > home.minY && midway < away.minY)
+            try check(!surface.play(at: start + .seconds(1)) && !surface.playing)
+            try check(abs((surface.platters.first?.frame.minY ?? 0) - away.minY) < 1e-6)
+            try check(abs((surface.marks.last?.path.currentPoint.y ?? 0) - (label?.y ?? 0) - 112) < 1e-6)
+        }
+        print("PASS platters glide clear of the composer and settle 112 points below it")
+        for reduced in [false, true] {
+            let annotations = RealtimeAnnotations(presentWindows: false)
+            try annotations.sample("computer.ink", ["tool": "pen", "points": ["50,300", "150,300"], "size": 8], in: geometry)
+            let surface = annotations.desktop
+            guard let stroke = surface.marks.first else { return try check(false) }
+            let start = annotations.core.epoch + .seconds(10)
+            annotations.avoid(visible: bounds, composers: [composer], reduced: reduced, at: start)
+            guard let moved = surface.marks.first else { return try check(false) }
+            try check(moved.path == stroke.path && moved.offset.y > 0 && moved.offset.x == 0)
+            let shown = surface.displacement(of: moved.key)
+            try check(reduced ? shown == moved.offset : shown.y < moved.offset.y)
+            _ = surface.play(at: start + .seconds(1))
+            try check(surface.displacement(of: moved.key) == moved.offset && surface.marks.first?.path == stroke.path)
+        }
+        print("PASS ink keeps its path and is drawn at its offset after gliding clear of the composer")
     }
 
     private static func probeDraft(in geometry: ScreenGeometry) throws {
@@ -1970,12 +2166,17 @@ extension RealtimeAnnotations {
             }
         }
         func finish(_ step: String, _ marks: () -> [Mark]) async throws {
-            let deadline = ContinuousClock.now + .seconds(3)
-            while marks().contains(where: { $0.drawn != nil }), ContinuousClock.now < deadline {
+            guard let screen = NSScreen.screens.first else { throw OpenSkydiveError.message("No screen to count frames on") }
+            let frames = DisplayFrames(on: screen)
+            defer { frames.stop() }
+            var polls = 0
+            while marks().contains(where: { $0.drawn != nil }), frames.count < 240, polls < 1500 {
+                polls += 1
                 try await Task.sleep(for: .milliseconds(20))
             }
             guard !marks().isEmpty, marks().allSatisfy({ $0.drawn == nil }) else {
-                throw OpenSkydiveError.message("\(step) never played: \(marks().map { $0.drawn ?? -1 })")
+                throw OpenSkydiveError.message("\(step) never played in \(frames.count) display frames and \(polls) polls: "
+                    + "\(marks().map { $0.drawn ?? -1 })")
             }
             try await Task.sleep(for: .milliseconds(200))
         }

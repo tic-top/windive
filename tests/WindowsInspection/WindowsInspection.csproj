@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="../../clients/windows/Capture/NativeVideo.cs;../../clients/windows/Capture/RealtimeInspection*.cs" />
     <Compile Include="../../clients/windows/Core/DisplayCore.cs" />
+    <Compile Include="../NativePeer/ManualTime.cs" />
   </ItemGroup>
   <Import Project="../SessionCore.targets" />
 </Project>

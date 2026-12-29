@@ -130,6 +130,14 @@ enum TaskLedgerProbe {
         throw OpenSkydiveError.message("Task ledger probe line \(line): expected \(failure)")
     }
 
+    private static func refusesAfterFailedWrite(line: Int = #line, _ work: () throws -> Void) throws -> any Error {
+        do { try work() }
+        catch let refusal as TaskLedger.Refusal where refusal.name == "notOpen" {
+            if let cause = refusal.cause { return cause }
+        }
+        throw OpenSkydiveError.message("Task ledger probe line \(line): expected notOpen after the failed write")
+    }
+
     private static func knownAnswer() throws {
         let url = CoreFixtures.root.appendingPathComponent("tasks/storage-format/known-answer.json")
         guard let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any],
@@ -173,11 +181,13 @@ enum TaskLedgerProbe {
             try ledger?.start()
             let revision = try (ledger?.respond("state")["state"] as? [String: Any])?["revision"] as? Int ?? 0
             try check(revision == 2, "crash recovery revision \(revision)")
+            ledger?.finishWrites()
             try TaskLedger.forget(in: location)
             try check(!TaskLedger.isKept(in: location.directory))
             _ = try ledger?.receive(update("two", base: 2, task: 2))
             ledger?.finishWrites()
-            try refuses(.refused("notOpen")) { _ = try ledger?.receive(update("three", base: 3, task: 3)) }
+            let cause = try refusesAfterFailedWrite { _ = try ledger?.receive(update("three", base: 3, task: 3)) }
+            guard case LedgerStorageError.invalidRequest = cause else { throw OpenSkydiveError.message("the failed write is the cause: \(cause)") }
             ledger = nil
             try check(open(location).tasks.isEmpty)
             let otherKey = TaskLedger.Location(directory: location.directory) { _ in Data(repeating: 44, count: 32) }
@@ -340,7 +350,8 @@ enum TaskLedgerProbe {
             try execute(location, "CREATE TRIGGER stop BEFORE INSERT ON rows BEGIN SELECT RAISE(ABORT, 'stop'); END")
             _ = try ledger?.receive(update("two", base: 1, task: 2))
             ledger?.finishWrites()
-            try refuses(.refused("notOpen")) { _ = try ledger?.receive(update("three", base: 2, task: 3)) }
+            let cause = try refusesAfterFailedWrite { _ = try ledger?.receive(update("three", base: 2, task: 3)) }
+            guard case LedgerStorageError.sqlite = cause else { throw OpenSkydiveError.message("the failed write is the cause: \(cause)") }
             try execute(location, "DROP TRIGGER stop")
             try ledger?.start()
             try check(ledger?.revision == 1 && ledger?.tasks.first?["state"] as? String == "active", "a failed write is not a crash")
@@ -593,6 +604,12 @@ enum TaskLedgerProbe {
         controller.view.updateStatus(working: false, voiceOn: false, voiceStarting: false, muted: false)
         let cancelled = await controller.clearMemory { false }
         try check(cancelled == nil && snapshot(account) == first, "cancelling keeps the memory")
+        var held: TaskLedger? = try ledger(account)
+        let refused = await controller.clearMemory { true }
+        withExtendedLifetime(held) {}
+        held = nil
+        try check(refused == UICore.text("notice.otherSession") && snapshot(account) == first,
+                  "another app's session is named: \(refused ?? "")")
 
         func refuses(_ what: String, _ change: @escaping () -> Void) async throws {
             let failure = await controller.clearMemory { change(); return true }

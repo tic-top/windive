@@ -449,22 +449,27 @@ enum ComposerMotionProbe {
 
     private static func checkVoiceCues() async throws {
         enum Event: String { case start, end, open, close }
-        var events = [(event: Event, at: ContinuousClock.Instant)]()
+        var events = [Event]()
         var recording = false
+        let clock = ManualClock()
+        var sleeping = 0
         let replay = MacSessionReplay()
         replay.onMicrophone = { enabled in
             guard enabled != recording else { return }
             recording = enabled
-            events.append((enabled ? .open : .close, .now))
+            events.append(enabled ? .open : .close)
         }
-        let session = SessionController(overlays: SessionOverlays(simulated: true), voiceCues: VoiceCues { sound in
+        let cues = VoiceCues { sound in
             switch sound {
-            case .start: events.append((.start, .now))
-            case .end: events.append((.end, .now))
+            case .start: events.append(.start)
+            case .end: events.append(.end)
             }
-        })
+        }
+        cues.clock = { clock.now }
+        cues.pause = { await clock.sleep($0) }
+        let session = SessionController(overlays: SessionOverlays(simulated: true), voiceCues: cues)
         func expect(_ expected: [Event], _ step: String) throws {
-            try check(events.map(\.event) == expected, "\(step): \(events.map(\.event.rawValue))")
+            try check(events == expected, "\(step): \(events.map(\.rawValue))")
         }
         func begin() throws {
             events.removeAll()
@@ -475,25 +480,28 @@ enum ComposerMotionProbe {
         func connect() throws {
             try session.handle(["type": "session.created", "session": ["id": "cues"]], expectedSessionID: "cues")
         }
-        func checkOpening(_ step: String) throws {
-            try expect([.start, .open], step)
-            let delay = events[0].at.duration(to: events[1].at)
-            try check(delay >= .milliseconds(250), "\(step): the microphone opened \(delay) after the cue")
+        func elapse(_ seconds: Double) async throws {
+            try await clock.advance(seconds, sleeping: sleeping)
+        }
+        func expectOpening(_ step: String) async throws {
+            try expect([.start], step)
+            sleeping += 1
+            try await elapse(0.249)
+            try expect([.start], "\(step), 249 ms after the cue")
+            try await elapse(0.002)
+            try expect([.start, .open], "\(step), 251 ms after the cue")
         }
 
         try begin()
         try expect([], "a cue before the connection")
         try connect()
-        try expect([.start], "connected")
-        try await wait(0.5)
-        try checkOpening("connected")
+        try await expectOpening("connected")
         events.removeAll()
         session.toggleMute()
         try expect([.close, .end], "muted")
         events.removeAll()
         session.toggleMute()
-        try await wait(0.5)
-        try checkOpening("unmuted")
+        try await expectOpening("unmuted")
         events.removeAll()
         session.stop()
         try expect([.close, .end], "stopped")
@@ -501,8 +509,10 @@ enum ComposerMotionProbe {
 
         try begin()
         try connect()
+        sleeping += 1
+        try await elapse(0)
         session.composerFocusChanged(true)
-        try await wait(0.5)
+        try await elapse(0.5)
         try expect([.start], "typing during the delay")
         session.composerFocusChanged(false)
         try expect([.start, .open], "typing ended after the delay")
@@ -511,18 +521,19 @@ enum ComposerMotionProbe {
 
         try begin()
         try connect()
+        sleeping += 1
+        try await elapse(0)
         session.toggleVoice()
-        try await wait(0.5)
+        try await elapse(0.5)
         try expect([.start, .end], "voice turned off during the delay")
 
         try begin()
         session.composerFocusChanged(true)
         session.composerFocusChanged(false)
-        try await wait(0.3)
+        try await elapse(0.3)
         try expect([], "composer collapsed while connecting")
         try connect()
-        try await wait(0.5)
-        try checkOpening("connected after a collapse")
+        try await expectOpening("connected after a collapse")
         session.finish(nil, cause: .peerFailure)
 
         try begin()

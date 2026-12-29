@@ -87,9 +87,11 @@ internal sealed class TaskStorage : IDisposable
     FileStream? turn;
     Task writes = Task.CompletedTask;
     volatile bool failed;
+    Exception? cause;
     bool disposed;
 
     internal bool HasFailed => failed;
+    internal Exception? Cause => failed ? cause : null;
     internal bool HasReset => File.Exists(ResetMark);
     string ResetMark => file + rule.ResetMarker;
 
@@ -151,6 +153,7 @@ internal sealed class TaskStorage : IDisposable
     internal JsonObject Rows()
     {
         FinishWrites();
+        cause = null;
         failed = false;
         var rows = new JsonObject();
         foreach (var (slot, sealedBytes) in db?.List(contract.Rows.List) ?? [])
@@ -168,7 +171,11 @@ internal sealed class TaskStorage : IDisposable
         {
             if (db is not { } opened || failed) return;
             try { Persist(change, opened); }
-            catch (Exception) { failed = true; }
+            catch (Exception error)
+            {
+                cause = error;
+                failed = true;
+            }
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 

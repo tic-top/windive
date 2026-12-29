@@ -149,6 +149,12 @@ sealed partial class InkCore : IDisposable
     [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
     static extern uint skydive_ink_path(IntPtr handle, ulong surface, ulong key, [Out] double[] points, uint capacity);
 
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    [DllImport("SkydiveCore", CallingConvention = CallingConvention.Cdecl)]
+    static extern PlatterOffset skydive_ink_platter_spring(PlatterSpring spring, double now);
+
+    public PlatterOffset PlatterOffset(PlatterSpring spring, double now) => skydive_ink_platter_spring(spring, now);
+
     readonly InkProgress[] progress = new InkProgress[64];
     double[] points = [];
 

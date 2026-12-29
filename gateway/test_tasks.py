@@ -1,4 +1,3 @@
-import asyncio
 import json
 import time
 import unittest
@@ -10,8 +9,9 @@ from av import VideoFrame
 import harness
 import sglang_session
 import tasks
-from server import Frame, Reply, Session
+from server import Frame, Reply, ServerState, Session
 from test_gateway import acts, official
+from waits import until
 
 
 def screen(stamp):
@@ -286,13 +286,16 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.attach(step=step, profile_name="qwen3_omni")
         return turns
 
+    async def watching(self):
+        await until(lambda: self.session.state == ServerState.WATCHING)
+
     async def test_a_retried_input_is_acknowledged_again_and_runs_once(self):
         turns = self.listen()
         self.event("input.text.append", event_id="e1", submission_id="s1", text="open Safari")
-        await asyncio.sleep(0.1)
+        await self.watching()
         self.event("input.text.append", event_id="e1", submission_id="s1", text="open Safari")
         self.event("input.text.append", event_id="e2", submission_id="s1", text="open Safari")
-        await asyncio.sleep(0.1)
+        await self.watching()
         accepted = [event for event in self.events() if event["type"] == "input.accepted"]
         self.assertEqual([(event["client_event_id"], event["submission_id"]) for event in accepted],
                          [("e1", "s1")] * 2 + [("e2", "s1")])
@@ -316,9 +319,9 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_new_input_after_a_retry_is_not_swallowed(self):
         turns = self.listen()
         self.event("input.text.append", event_id="e1", submission_id="s1", text="first")
-        await asyncio.sleep(0.05)
+        await self.watching()
         self.event("input.text.append", event_id="e2", submission_id="s2", text="second")
-        await asyncio.sleep(0.1)
+        await self.watching()
         self.assertEqual(self.session.book.request(), "second")
         self.assertIn("second", [turn.user_text for turn in turns])
         self.session.interrupt()
@@ -326,12 +329,12 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_stopping_a_task_never_hangs_up(self):
         turns = self.listen("stop task1")
         self.event("input.text.append", event_id="e1", text="open Safari")
-        await asyncio.sleep(0.1)
+        await until(lambda: not self.session.busy())
         self.assertEqual([update["command"] for update in self.updates()],
                          [{"type": "computer.stop"}])
         self.assertFalse(self.session.finished)
         self.assertEqual(self.session.book.open_tasks(), [])
-        self.session.push_audio_pcm(bytes(3200))
+        self.session.push_audio_pcm(bytes(7680))
         self.assertTrue(self.session.audio_buffer or self.session.busy())
         self.session.interrupt()
         self.assertEqual(len(turns), 1)
@@ -339,7 +342,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_stopping_a_task_does_not_wait_for_a_receipt_that_never_comes(self):
         self.listen("request v1 later", "stop task9")
         self.event("input.text.append", event_id="e1", text="one")
-        await asyncio.sleep(0.15)
+        await self.watching()
         self.assertEqual(self.updates(), [])
         self.assertTrue(self.session.acked.is_set())
         self.assertEqual(self.session.book.request(), "later")
@@ -350,7 +353,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.session.book.submit("first")
         self.session.book.submit("second")
         self.session.submit("second", task=self.session.book.active)
-        await asyncio.sleep(0.15)
+        await self.watching()
         self.assertEqual(self.updates(), [])
         self.assertGreaterEqual(len(turns), 2)
         self.assertEqual(turns[0].task_summary, "task2 active: second\ntask1 queued: first")
@@ -360,9 +363,9 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_task_the_model_only_waited_on_comes_back_after_newer_input(self):
         turns = self.listen("", "stop task2")
         self.event("input.text.append", event_id="e1", text="load the report")
-        await asyncio.sleep(0.1)
+        await self.watching()
         self.event("input.text.append", event_id="e2", text="check the mail")
-        await asyncio.sleep(0.15)
+        await self.watching()
         self.assertEqual(self.session.book.tasks[1].state, "active")
         self.assertEqual(self.session.book.tasks[2].state, "done")
         self.assertEqual([update["command"]["type"] for update in self.updates()], [])

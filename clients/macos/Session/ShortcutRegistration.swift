@@ -26,6 +26,7 @@ final class ShortcutRegistration: ObservableObject {
     }
 
     func label(_ id: UICore.SettingID) -> String? { held[id]?.shortcut.label }
+    var stopLabel: String? { problems[.stop] == nil ? stop?.label : nil }
     var registered: [SettingsCore.Shortcut] { recording == nil ? held.values.map(\.shortcut) : [] }
     func setting(for token: UInt32) -> UICore.SettingID? { held.first { $0.value.token == token }?.key }
 

@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+import wave
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -23,6 +24,7 @@ import sglang_session
 import tasks
 from receipts import ReceiptLedger
 from server import Frame, ServerState, Session, difference, ignore_empty_h264_packets, H264Decoder, capture_stamp, offer, remote_audio_sendrecv, HTTP, MEMORY, PEERS, rtc_addresses
+from waits import HANG_S, elapse, until
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -187,7 +189,7 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(transport, dict(body["transport"], sdp=transport["sdp"]))
                 self.assertEqual(answer["session"]["type"], body["session"]["type"])
                 await client.setRemoteDescription(RTCSessionDescription(transport["sdp"], "answer"))
-                event = json.loads(await asyncio.wait_for(message, 5))
+                event = json.loads(await asyncio.wait_for(message, HANG_S))
                 self.assertTrue(event.pop("event_id"))
                 self.assertTrue(answer["session"]["id"])
                 self.assertEqual(event, dict(created, session=dict(created["session"], id=answer["session"]["id"])))
@@ -240,7 +242,7 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                         session.latest = Frame(vframe, time.monotonic(), stamp)
 
                 session.receive(json.dumps(text_row["event"]))
-                await asyncio.sleep(0.06)
+                await until(lambda: any(e["type"] == "computer.commands" for e in sent()))
                 accepted = next(e for e in sent() if e["type"] == "input.accepted")
                 self.assertEqual(accepted["client_event_id"], text_row["event"]["event_id"])
                 batches = [e for e in sent() if e["type"] == "computer.commands"]
@@ -253,15 +255,15 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                     "type": "computer.command.results",
                     "results": [{"command_id": u["command_id"], "status": "succeeded"} for u in batches[0]["updates"]],
                 }))
-                await asyncio.sleep(0.04)
+                await until(lambda: session.state == ServerState.PERCEIVING)
                 self.assertEqual(decide.await_count, 1)
 
                 for idx, (_, vframe, stamp) in enumerate(post_receipt_frames):
                     if stamp:
                         session.latest = Frame(vframe, time.monotonic(), stamp)
                     if idx in (0, 3, 6):
-                        await asyncio.sleep(0.04)
-                await asyncio.sleep(0.12)
+                        await elapse(0.04)
+                await until(lambda: len([e for e in sent() if e["type"] == "computer.commands"]) >= 2)
 
                 batches = [e for e in sent() if e["type"] == "computer.commands"]
                 self.assertGreaterEqual(len(batches), 2)
@@ -342,19 +344,37 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             return FakeResponse({"text": "", "meta_info": {"id": "ra1"}})
 
         self.session.stream = sglang_session.SglangStreamSession(Mock(post=post), "macos")
-        loud_pcm = (b"\x00\x20" * 1600)
+        loud_pcm = b"\x00\x20" * 3840 * 2
         self.session.push_audio_pcm(loud_pcm)
-        await asyncio.sleep(0.05)
+        await until(lambda: len(calls) >= 2)
         self.session.interrupt()
         gen_payload = calls[1][1]
-        self.assertIn("\n\n<audio>", gen_payload["text"])
-        self.assertEqual(len(gen_payload["audio_data"]), 1)
+        self.assertIn("\n\n<audio><audio>", gen_payload["text"])
+        self.assertEqual(len(gen_payload["audio_data"]), 2)
         self.assertTrue(gen_payload["audio_data"][0].startswith("data:audio/wav;base64,"))
         self.assertEqual(self.session.state, ServerState.IDLE)
 
         self.session.audio_buffer.extend(loud_pcm)
         self.event("audio_clear")
-        self.assertEqual(len(self.session.audio_buffer), 0)
+        self.assertEqual((len(self.session.audio_buffer), self.session.heard), (0, b""))
+
+    def test_sound_comes_in_equal_slots_that_carry_two_seconds_before_them(self):
+        sound = b"".join(number.to_bytes(2, "little") for number in range(16000 * 3))
+        slot, context = sglang_session.SLOT_BYTES, sglang_session.CONTEXT_BYTES
+        slots, sent = [], 0
+        for size in (100, 9000, 700, 40000, 4, 30000, 16196):
+            self.session.audio_buffer.extend(sound[sent:sent + size])
+            sent += size
+            if self.session.audio_ready():
+                heard = self.session.listen_now()
+                slots += sglang_session.sound_slots(heard["audio_before"], heard["audio_pcm"])
+        self.assertEqual((len(slots), {len(piece) for piece in slots}), (len(sound) // slot, {context + slot}))
+        whole = bytes(context) + sound
+        self.assertEqual(slots, [whole[number * slot:number * slot + slot + context] for number in range(len(slots))])
+
+    def test_a_partial_slot_is_refused(self):
+        with self.assertRaises(ValueError):
+            sglang_session.sound_slots(b"", bytes(100))
 
     def listen(self, *actions, delay=0.0):
         replies = iter(actions)
@@ -362,7 +382,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
         async def step(turn, reply):
             turns.append(turn)
-            await asyncio.sleep(delay)
+            await elapse(delay)
             for action in acts(next(replies, "")):
                 reply.add(action)
             return delay
@@ -375,8 +395,8 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         packets = [bytes([index, 0]) * 320 for index in range(40)]
         for packet in packets:
             self.session.push_audio_pcm(packet)
-            await asyncio.sleep(0.01)
-        await asyncio.sleep(0.25)
+            await elapse(0.01)
+        await until(lambda: not self.session.busy())
         self.session.interrupt()
         heard = b"".join(turn.audio_pcm for turn in turns) + bytes(self.session.audio_buffer)
         self.assertEqual(heard, b"".join(packets))
@@ -385,8 +405,8 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_listening_never_ends_the_session(self):
         turns = self.listen()
         for _ in range(5):
-            self.session.push_audio_pcm(bytes(2560))
-            await asyncio.sleep(0.03)
+            self.session.push_audio_pcm(bytes(sglang_session.SLOT_BYTES))
+            await until(lambda: not self.session.busy())
         self.assertGreaterEqual(len(turns), 4)
         self.assertFalse(self.session.finished)
         self.session.interrupt()
@@ -399,26 +419,26 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_takeover_blocks_old_frames_until_a_new_one_arrives(self):
         turns = self.listen()
         self.event("computer.input.nack")
-        self.session.push_audio_pcm(bytes(3200))
+        self.session.push_audio_pcm(bytes(sglang_session.SLOT_BYTES))
         self.assertIsNone(self.session.worker)
         self.session.latest = screen("blue", 2)
         self.session.push_audio_pcm(bytes(640))
-        await asyncio.sleep(0.03)
+        await until(lambda: turns)
         self.session.interrupt()
-        self.assertEqual((turns[0].capture_ntp_ms, len(turns[0].audio_pcm)), (2, 3840))
+        self.assertEqual((turns[0].capture_ntp_ms, len(turns[0].audio_pcm)), (2, sglang_session.SLOT_BYTES))
 
     async def test_same_click_is_allowed_after_the_model_chose_silence(self):
         click = "move51,42\nclick"
-        self.listen(click, "", click)
-        self.session.push_audio_pcm(bytes(2560))
-        await asyncio.sleep(0.03)
+        turns = self.listen(click, "", click)
+        self.session.push_audio_pcm(bytes(sglang_session.SLOT_BYTES))
+        await until(self.events)
         self.event("computer.command.results", results=[
             {"command_id": update["command_id"], "status": "succeeded"} for update in self.events()[0]["updates"]])
-        await asyncio.sleep(0.03)
+        await until(lambda: self.session.state == ServerState.PERCEIVING)
         self.session.latest = screen("green", 2)
-        await asyncio.sleep(0.05)
-        self.session.push_audio_pcm(bytes(2560))
-        await asyncio.sleep(0.05)
+        await until(lambda: len(turns) == 2 and not self.session.busy())
+        self.session.push_audio_pcm(bytes(sglang_session.SLOT_BYTES))
+        await until(lambda: len(self.events()) == 2)
         self.session.interrupt()
         self.assertEqual([event["type"] for event in self.events()], ["computer.commands"] * 2)
 
@@ -431,14 +451,14 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.session.stuck_limit = limit
         pulled = self.listen(*actions)
         for index in range(turns):
-            self.session.push_audio_pcm(bytes(2560))
-            await asyncio.sleep(0.02)
+            self.session.push_audio_pcm(bytes(sglang_session.SLOT_BYTES))
+            await elapse(0.02)
             for update in self.updates():
                 if update["op"] == "ready" and update["command_id"] in self.session.pending:
                     self.event("computer.command.results",
                                results=[{"command_id": update["command_id"], "status": "succeeded"}])
             self.session.latest = screen("green", index + 2)
-            await asyncio.sleep(0.02)
+            await elapse(0.02)
         errors = [event["error"] for event in self.events() if event["type"] == "error"]
         return pulled, errors, sorted(Path(directory.name).glob("*"))
 
@@ -462,7 +482,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         requests, errors, _ = await self.answer_a_client(lambda command: self.DONE, *[f"move{n},10\nclick" for n in range(10, 50)])
         self.assertEqual((len(requests), errors), (41, []))
 
-    async def answer_a_client(self, judge, *replies):
+    async def answer_a_client(self, judge, *replies, settled=None):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         settings = patch.dict("os.environ", SD_STUCK_DIR=directory.name)
@@ -481,11 +501,12 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
         self.session.channel.send.side_effect = receive
         requests, _ = self.converse([replies[0]], *replies[1:])
-        for _ in range(200):
-            await asyncio.sleep(0.01)
+
+        def show_a_new_picture_until_settled():
             self.session.latest = screen("green", self.session.latest.stamp + 1)
-            if self.session.finished or len(requests) > len(replies):
-                break
+            return self.session.finished or len(requests) > len(replies) or settled and settled(requests)
+
+        await until(show_a_new_picture_until_settled, poll_s=0.01)
         errors = [event["error"] for event in self.events() if event["type"] == "error"]
         saved = [json.loads(path.read_text()) for path in Path(directory.name).glob("*/report.json")]
         self.session.interrupt()
@@ -545,11 +566,13 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory() as directory, patch.dict("os.environ", SD_STUCK_DIR=directory):
             self.session.stream = sglang_session.SglangStreamSession(Mock(post=post), "macos")
-            for _ in range(500):
+
+            def speak_until_ended():
                 if self.session.finished and not self.session.busy():
-                    break
-                self.session.push_audio_pcm(bytes(2560))
-                await asyncio.sleep(0.01)
+                    return True
+                self.session.push_audio_pcm(bytes(sglang_session.SLOT_BYTES))
+
+            await until(speak_until_ended, poll_s=0.01)
             errors = [event["error"] for event in self.events() if event["type"] == "error"]
             self.assertEqual([error["type"] for error in errors], ["model_stuck"])
             report = json.loads(next(Path(directory).glob("*/report.json")).read_text())
@@ -588,7 +611,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_long_text_is_sent_while_it_is_generated(self):
         gate = self.stream("text Every eve", "ning Mara\nenter\n", "text One", " night", None, " fog came\nhangup")
-        await asyncio.sleep(0.05)
+        await until(lambda: len(self.updates()) >= 8)
         self.assertFalse(self.session.worker.done())
         early = self.updates()
         self.assertEqual([update["op"] for update in early],
@@ -597,7 +620,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(early[3]["command"], {"type": "computer.text", "text": "Every evening Mara"})
         self.assertEqual({update["command_id"] for update in early[:4]}, {early[0]["command_id"]})
         gate.set()
-        await asyncio.wait_for(self.session.worker, 1)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         ready = [update["command"] for update in self.updates() if update["op"] == "ready"]
         self.assertEqual([command["type"] for command in ready],
                          ["computer.text", "computer.press", "computer.text", "computer.hangup"])
@@ -609,7 +632,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_server_commands_never_reach_the_client(self):
         self.stream("write notes/a.md x\nmove300,200\nclick\npatch *** Begin Patch\n*** Add File: /b.md\n+y\n", "*** End Patch\nhangup")
-        await asyncio.wait_for(self.session.worker, 1)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         ready = [update["command"]["type"] for update in self.updates() if update["op"] == "ready"]
         self.assertNotIn("begin", [update["op"] for update in self.updates()])
         self.assertEqual(ready, ["computer.move", "computer.click", "computer.hangup"])
@@ -619,7 +642,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.stream("request v1 Rename the report\nmove300,200\nclick\nstop v1 success\nhangup")
         self.assertIs(self.session.stream.harness.book, self.session.book)
         self.session.transcript("Rename the report", True)
-        await asyncio.wait_for(self.session.worker, 1)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         book = self.session.book
         self.assertEqual([(task.id, task.source, task.voice, task.state, task.success) for task in book.tasks.values()],
                          [(1, "typed", "", "paused", False), (2, "spoken_summary", "v1", "done", True)])
@@ -631,7 +654,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_spoken_request_and_its_action_share_one_reply_and_the_last_stop_ends_the_turn(self):
         self.stream("request v1 Open the report\nhold shift\nmove+0,+20\nstop v1 success\nstop task1\nmove1,1\n", "text late\nclick")
-        await asyncio.sleep(0.1)
+        await until(lambda: self.updates() and self.session.reply is None)
         self.event("computer.command.results", results=[{"command_id": name, "status": "succeeded"} for name in list(self.session.pending)])
         self.session.interrupt()
         ready = [update["command"] for update in self.updates() if update["op"] == "ready"]
@@ -643,7 +666,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_harness_text_line_that_fails_to_parse_takes_back_its_preview(self):
         self.stream("text " + "a" * 3000, "b" * 2000 + "\nhangup")
-        await asyncio.sleep(0.1)
+        await until(lambda: self.session.stream.turns == 1 and self.session.state == ServerState.PERCEIVING)
         self.session.interrupt()
         updates = self.updates()
         self.assertEqual([update["op"] for update in updates if update["op"] != "delta"][:2], ["begin", "cancelled"])
@@ -652,7 +675,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_harness_replies_reach_the_client_as_official_wire_commands(self):
         self.stream("move10,+5\nclick right\nscroll-120,4\nenter\npress é\nspotlight\ntext1 red 20,30:Look\nconfirm cancel\nsleep12.5\nhangup")
-        await asyncio.wait_for(self.session.worker, 1)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         ready = [update["command"] for update in self.updates() if update["op"] == "ready"]
         self.assertEqual(ready, [
             {"type": "computer.move", "x": {"absolute": 10}, "y": {"relative": 5}},
@@ -685,7 +708,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_streamed_updates_are_accepted_by_the_client_core(self):
         self.stream("text Look", "ing now\ntext1 320,240:Here\ntext a", "b\nhangup")
-        await asyncio.wait_for(self.session.worker, 1)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         updates = self.updates()
         previews = [core_previews(updates[:end]) for end in range(1, len(updates) + 1)]
         self.assertTrue(all(len(items) <= 1 for items in previews))
@@ -695,10 +718,10 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_typing_that_fills_the_screen_does_not_cancel_itself(self):
         gate = self.stream("text Every eve", None, "ning Mara\n")
-        await asyncio.sleep(0.05)
+        await until(lambda: len(self.updates()) == 2)
         self.session.latest = screen("white", 2)
         gate.set()
-        await asyncio.sleep(0.05)
+        await until(lambda: self.session.reply is None)
         self.session.interrupt()
         updates = self.updates()
         self.assertNotIn("cancelled", [update["op"] for update in updates])
@@ -708,7 +731,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_model_is_told_at_once_which_line_was_unreadable(self):
         self.session.quiet_wake_s = self.session.watch_heartbeat_s = 30
         requests, _ = self.converse(["I will open it now.\nmove10,20\nclick"], "tab")
-        await asyncio.sleep(0.15)
+        await until(self.ready_types)
         self.session.interrupt()
         self.assertEqual(self.ready_types(), ["computer.press"])
         self.assertIn("I will open it now. was not carried out: unknown command 'I'", requests[1][1])
@@ -719,66 +742,75 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         late = screen("green", 2, received=receipt + 0.01)
         late.captured = receipt - 0.05
         self.session.latest = late
-        chosen = asyncio.create_task(self.session.select(previous, receipt))
-        await asyncio.sleep(0.1)
-        self.assertFalse(chosen.done())
-        self.session.latest = screen("blue", 3)
-        self.session.latest.captured = receipt + 0.05
-        self.assertEqual((await asyncio.wait_for(chosen, 1)).stamp, 3)
+        newer = screen("blue", 3, received=receipt + 0.1)
+        newer.captured = receipt + 0.05
+
+        async def advance(seconds):
+            clock.monotonic.return_value += seconds
+            if clock.monotonic.return_value >= receipt + 0.1:
+                self.session.latest = newer
+
+        with patch("server.time") as clock, patch("server.asyncio") as loop:
+            clock.monotonic.return_value = receipt
+            loop.sleep = advance
+            self.assertEqual((await self.session.select(previous, receipt)).stamp, 3)
 
     async def test_words_reach_the_model_in_the_order_they_came(self):
         requests, _ = self.converse([""], "")
-        await asyncio.sleep(0.05)
+        await until(lambda: self.session.state == ServerState.WATCHING)
         self.session.interruptible = False
         self.session.transcript("wait a moment", True)
         self.event("input.text.append", event_id="a", text="forget it")
         self.session.transcript("thanks", True)
-        await asyncio.sleep(0.4)
-        said = "\n".join(asked for _, asked in requests[1:])
+
+        def everything_said():
+            said = "\n".join(asked for _, asked in requests[1:])
+            return all(words in said for words in ("wait a moment", "forget it", "thanks")) and said
+
+        said = await until(everything_said)
         self.assertRegex(said, r"User said: wait a moment\nUser \(task\d+\): forget it\nUser said: thanks")
 
     async def test_moving_the_mouse_does_not_stop_the_typing(self):
         gate = self.stream("text Every eve", None, "ning")
-        await asyncio.sleep(0.05)
+        await until(lambda: len(self.updates()) == 2)
         self.event("computer.input.nack", nack="NACK user-input scope=pointer since=1.000000 latest=1.000000", held_modifiers=[])
-        await asyncio.sleep(0.05)
         gate.set()
-        await asyncio.sleep(0.05)
+        await until(lambda: self.session.reply is None)
         self.assertEqual([update["op"] for update in self.updates()], ["begin", "delta", "delta", "ready"])
         self.assertIn("scope=pointer", self.session.pending_nack)
 
     async def test_after_the_mouse_moved_only_the_typing_goes_out(self):
         gate = self.stream("text Every eve", None, "ning\nconfirm 5000 5,6 : send")
-        await asyncio.sleep(0.05)
+        await until(lambda: len(self.updates()) == 2)
         self.event("computer.input.nack", nack="NACK user-input scope=pointer since=1.000000 latest=1.000000", held_modifiers=[])
         gate.set()
-        await asyncio.sleep(0.05)
+        held = await until(lambda: self.session.reply is None and self.session.pending_hold)
         self.assertEqual([update["command"]["type"] for update in self.updates() if update["op"] == "ready"], ["computer.text"])
-        self.assertIn("confirm (the user did something first)", self.session.reply.held_summary() if self.session.reply else self.session.pending_hold)
+        self.assertIn("confirm (the user did something first)", held)
 
     async def test_goodbye_counts_even_when_the_screen_just_changed(self):
         gate = self.stream("han", None, "gup")
-        await asyncio.sleep(0.05)
+        await until(lambda: self.session.stream.reader and self.session.stream.reader.text.endswith("han"))
         self.session.latest = screen("white", 2)
         gate.set()
-        await asyncio.sleep(0.05)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         self.assertEqual([update["command"]["type"] for update in self.updates()], ["computer.hangup"])
         self.assertTrue(self.session.finished)
 
     async def test_a_reply_dropped_because_the_screen_changed_is_reported(self):
         requests, gate = self.converse(["move5,6", None, "\nclick"], "")
-        await asyncio.sleep(0.05)
+        await until(lambda: self.session.stream.reader and self.session.stream.reader.text.endswith("move5,6"))
         self.session.latest = screen("white", 2)
         gate.set()
-        await asyncio.sleep(0.1)
+        await until(lambda: len(requests) >= 2)
         self.assertIn("Commands sent: 0. Held until the next picture: move (the screen changed first).", requests[1][1])
 
     async def test_takeover_withdraws_a_half_written_text(self):
         gate = self.stream("text Every eve", None, "ning")
-        await asyncio.sleep(0.05)
+        await until(lambda: len(self.updates()) == 2)
         self.event("computer.input.nack")
         gate.set()
-        await asyncio.sleep(0.05)
+        await until(lambda: self.updates()[-1]["op"] == "cancelled")
         self.assertEqual([update["op"] for update in self.updates()], ["begin", "delta", "cancelled"])
         self.assertIsNone(self.session.draft)
 
@@ -811,16 +843,17 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_typed_message_interrupts_the_reply_and_keeps_the_memory(self):
         requests, gate = self.converse(["tab\ntext Every eve", None, "ning Mara\nmove1,0\nclick"], "move320,240\nclick")
-        await asyncio.sleep(0.05)
+        await until(lambda: len(self.updates()) == 3)
         self.event("input.text.append", event_id="e", text="stop, click the middle")
         self.assertEqual([update["op"] for update in self.updates()], ["ready", "begin", "delta", "cancelled"])
         self.event("computer.command.results", results=[
             {"command_id": self.updates()[0]["command_id"], "status": "succeeded"}])
         self.session.latest = screen("green", 2)
-        await asyncio.sleep(0.05)
+        await until(lambda: self.session.state == ServerState.THINKING)
+        await elapse(0.05)
         self.assertEqual(len(requests), 1)
         gate.set()
-        await asyncio.sleep(0.4)
+        await until(lambda: len(self.updates()) >= 6)
         self.assertEqual(len({session for session, _ in requests}), 1)
         self.assertIn("stop, click the middle", requests[1][1])
         self.assertIn("Commands sent: 1.", requests[1][1])
@@ -832,7 +865,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_typed_request_names_its_task_and_a_success_is_said_once(self):
         judge = lambda command: self.REFUSED if command["type"] == "computer.press" else self.DONE | {"timestamp": 5.0}
-        requests, _, _ = await self.answer_a_client(judge, "move64,48\nclick\ntab", "")
+        requests, _, _ = await self.answer_a_client(judge, "move64,48\nclick\ntab", "", settled=lambda requests: len(requests) >= 2)
         self.assertIn("\nUser (task1): write", requests[0][1].replace("\n\n", "\n"))
         self.assertRegex(requests[1][1], r"\nConfirmed commands: move \d+\.\d{6}, click \d+\.\d{6}\n")
         self.assertRegex(requests[1][1], r"\nCommand results: press failed execution_failed \(sent \d+\.\d{3}\)\n")
@@ -864,7 +897,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.session.latest = screen("green", 1)
         self.session.interruptible = interruptible
         requests, gate = self.converse(["confirm 3000 320,240 : Send"], "tab")
-        await asyncio.sleep(0.05)
+        await until(self.updates)
         confirm = self.updates()[0]["command_id"]
         self.session.latest = screen("green", 2)
         refreshes = []
@@ -876,7 +909,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.session.request_video_refresh = refresh
         result = {"command_id": confirm, "status": status} | ({} if status == "succeeded" else {"code": "review_cancelled"})
         self.event("computer.command.results", results=[result])
-        await asyncio.sleep(0.7)
+        await until(lambda: any(update["command"]["type"] == "computer.press" for update in self.updates()))
         press = [update for update in self.updates() if update["command"]["type"] == "computer.press"]
         return refreshes, [update["input_video_capture_ntp_ms"] for update in press], requests
 
@@ -901,11 +934,11 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(refreshes), 0)
         self.session.nack_watermark = time.monotonic()
         later = asyncio.create_task(self.session.select(previous, time.monotonic()))
-        await asyncio.sleep(0.4)
+        await until(lambda: refreshes)
         self.assertFalse(later.done())
         self.assertEqual(len(refreshes), 1)
         self.session.latest = screen("green", 3)
-        self.assertEqual((await asyncio.wait_for(later, 1)).stamp, 3)
+        self.assertEqual((await asyncio.wait_for(later, HANG_S)).stamp, 3)
 
     async def test_every_confirm_receipt_raises_the_picture_watermark(self):
         for status, issued in (("interrupted", "computer.confirm"), ("skipped", "computer.confirm"),
@@ -938,7 +971,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 self.session.channel = Mock(readyState="open")
                 self.session.latest = screen("green", 1)
                 requests, gate = self.converse(["confirm 3000 320,240 : Send"], "tab")
-                await asyncio.sleep(0.05)
+                await until(self.updates)
                 confirm = self.updates()[0]["command_id"]
                 self.session.latest = screen("green", 2)
                 refreshes = []
@@ -950,11 +983,11 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 self.session.request_video_refresh = refresh
                 result = {"command_id": confirm, "status": status} | ({} if status == "succeeded" else {"code": "review_cancelled"})
                 self.event("computer.command.results", results=[result])
-                await asyncio.sleep(0.05)
+                await elapse(0.05)
                 self.event("input.text.append", event_id="e", text="check again")
-                await asyncio.sleep(0.38)
+                await elapse(0.38)
                 self.assertEqual(self.session.latest.stamp, 3 if refreshes else 2)
-                await asyncio.sleep(0.4)
+                await until(lambda: any(update["command"]["type"] == "computer.press" for update in self.updates()))
                 press = [u for u in self.updates() if u["command"]["type"] == "computer.press"]
                 self.assertEqual(len(refreshes), 1)
                 self.assertEqual([u["input_video_capture_ntp_ms"] for u in press], [3])
@@ -967,14 +1000,16 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Send inspect alone", requests[1][1])
 
     async def test_nothing_after_an_inspect_is_sent(self):
-        await self.answer_a_client(lambda command: self.DONE, "inspect\nmove64,48\nclick", "tab")
+        requests, _, _ = await self.answer_a_client(lambda command: self.DONE, "inspect\nmove64,48\nclick", "tab",
+                                                    settled=lambda requests: self.session.state == ServerState.INSPECTING)
         self.assertEqual(self.ready_types(), ["computer.inspect"])
+        self.assertEqual(len(requests), 1)
 
     async def test_text_after_a_confirm_is_never_previewed(self):
         gate = self.stream("confirm 3000 320,240 : Send\ntext hel", None, "lo there\n")
-        await asyncio.sleep(0.05)
+        await until(lambda: self.session.stream.reader and self.session.stream.reader.text.endswith("text hel"))
         gate.set()
-        await asyncio.sleep(0.05)
+        await until(self.updates)
         self.assertEqual([update["op"] for update in self.updates()], ["ready"])
         self.assertEqual(self.ready_types(), ["computer.confirm"])
         self.assertIsNone(self.session.draft)
@@ -992,61 +1027,61 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             return post(url, json, allow_redirects)
 
         self.session.stream.http.post = record
-        await asyncio.sleep(0.02)
+        await until(lambda: requests)
         self.event("input.text.append", event_id="e", text="again")
-        await asyncio.sleep(0.4)
+        await until(lambda: self.session.state == ServerState.THINKING)
         closing = asyncio.create_task(self.session.close())
-        await asyncio.sleep(0.02)
+        await elapse(0.02)
         gate.set()
-        await asyncio.wait_for(closing, 1)
+        await asyncio.wait_for(closing, HANG_S)
         self.assertEqual(opened, [])
         self.assertEqual(self.updates(), [])
 
     async def test_unsent_reply_is_reported_as_not_carried_out(self):
         requests, gate = self.converse([None, "move1,0\nclick"])
-        await asyncio.sleep(0.02)
+        await until(lambda: requests)
         self.event("input.text.append", event_id="e", text="wait")
         gate.set()
-        await asyncio.sleep(0.4)
+        await until(lambda: len(requests) >= 2)
         self.assertIn("Commands sent: 0.", requests[1][1])
         self.assertEqual(self.updates(), [])
 
     async def test_takeover_resumes_from_a_new_picture_without_a_microphone(self):
         requests, gate = self.converse([None, "move1,0\nclick"], "move320,240\nclick")
-        await asyncio.sleep(0.02)
+        await until(lambda: requests)
         self.event("computer.input.nack", nack="NACK user-input")
         gate.set()
-        await asyncio.sleep(0.1)
+        await elapse(0.1)
         self.assertEqual(len(requests), 1)
         self.session.latest = screen("blue", 2)
-        await asyncio.sleep(0.2)
+        await until(lambda: len(self.updates()) >= 2)
         self.assertEqual(len({session for session, _ in requests}), 1)
         self.assertIn("NACK user-input", requests[1][1])
         self.assertEqual([update["input_video_capture_ntp_ms"] for update in self.updates()], [2, 2])
 
     async def test_takeover_after_the_task_ended_does_not_restart_it(self):
         requests, _ = self.converse(["hangup"])
-        await asyncio.sleep(0.05)
+        await until(self.session.worker.done)
         self.event("computer.input.nack")
         self.session.latest = screen("blue", 2)
-        await asyncio.sleep(0.1)
+        await elapse(0.1)
         self.assertEqual(len(requests), 1)
 
     @patch.dict("os.environ", SD_INTERRUPT="0")
     async def test_official_replies_are_never_interrupted(self):
         self.session.interruptible = Session(None, "macos").interruptible
         requests, gate = self.converse(["text Every eve", None, "ning"], "move320,240\nclick")
-        await asyncio.sleep(0.05)
+        await until(lambda: len(self.updates()) == 2)
         self.event("input.text.append", event_id="e", text="first")
         self.event("input.text.append", event_id="e", text="second")
         gate.set()
-        await asyncio.sleep(0.05)
+        await until(lambda: len(self.updates()) >= 4)
         self.assertEqual([update["op"] for update in self.updates()], ["begin", "delta", "delta", "ready"])
         self.event("computer.input.nack", nack="NACK user-input")
         self.event("computer.command.results", results=[
             {"command_id": self.updates()[0]["command_id"], "status": "skipped", "code": "user_input"}])
         self.session.latest = screen("blue", 2)
-        await asyncio.sleep(0.2)
+        await until(lambda: len(requests) >= 2)
         self.assertEqual(len({session for session, _ in requests}), 1)
         self.assertRegex(requests[1][1], r"User \(task\d+\): first\nUser \(task\d+\): second")
         self.assertIn("NACK user-input", requests[1][1])
@@ -1056,27 +1091,27 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_official_message_wakes_a_waiting_model(self):
         self.session.interruptible = Session(None, "macos").interruptible
         requests, _ = self.converse([""])
-        await asyncio.sleep(0.05)
+        await until(lambda: self.session.state == ServerState.WATCHING)
         self.event("input.text.append", event_id="e", text="now")
-        await asyncio.sleep(0.1)
+        await until(lambda: len(requests) == 2)
         self.assertEqual(len(requests), 2)
         self.assertIn("now", requests[1][1])
 
     async def test_hangup_ends_listening(self):
         self.stream("han", "gup")
-        await asyncio.wait_for(self.session.worker, 1)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         self.assertEqual([update["command"] for update in self.updates()], [{"type": "computer.hangup"}])
-        self.session.push_audio_pcm(bytes(3200))
+        self.session.push_audio_pcm(bytes(sglang_session.SLOT_BYTES))
         self.assertFalse(self.session.busy())
         self.assertFalse(self.session.audio_buffer)
 
     async def test_queued_request_prevents_an_outdated_hangup(self):
         self.session.interruptible = False
         requests, gate = self.converse(["han", None, "gup"], "")
-        await asyncio.sleep(0.05)
+        await until(lambda: self.session.stream.reader and self.session.stream.reader.text.endswith("han"))
         self.event("input.text.append", event_id="e", text="actually keep listening")
         gate.set()
-        await asyncio.sleep(0.05)
+        await until(lambda: len(requests) >= 2)
         self.assertFalse(self.session.finished)
         self.assertEqual(self.updates(), [])
         self.assertEqual(len(requests), 2)
@@ -1104,7 +1139,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.session.interrupt()
         self.session.latest = screen("green", 2)
         self.session.worker = self.session.spawn(self.session.run())
-        await asyncio.sleep(0.4)
+        await until(lambda: turns)
         self.session.interrupt()
         self.assertEqual(turns[0].succeeded, (True, True, True, False, True, False))
 
@@ -1112,7 +1147,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_ack_and_next_frame(self, decide):
         decide.side_effect = says("move51,42\nclick", "hangup")
         self.event("input.text.append", text="click", event_id="test")
-        await asyncio.sleep(0.05)
+        await until(lambda: len(self.events()) == 2)
         accepted, batch = self.events()
         self.assertEqual(accepted["client_event_id"], "test")
         move, click = batch["updates"]
@@ -1122,10 +1157,10 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.session.acked.is_set())
             self.event("computer.command.results", results=[
                 {"command_id": update["command_id"], "status": "succeeded"}])
-        await asyncio.sleep(0.05)
+        await until(lambda: self.session.state == ServerState.PERCEIVING)
         self.assertEqual(decide.await_count, 1)
         self.session.latest = screen("blue", 2)
-        await asyncio.wait_for(self.session.worker, 2)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         self.assertEqual(self.events()[-1]["updates"][0]["input_video_capture_ntp_ms"], 2)
         self.assertEqual([message["role"] for message in decide.await_args.args[0]], ["user", "assistant"] * 2)
 
@@ -1133,22 +1168,22 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_frame_arriving_with_the_receipt_is_newer_than_the_watermark(self, decide):
         decide.side_effect = says("move51,42\nclick", "hangup")
         self.session.submit("click")
-        await asyncio.sleep(0.03)
+        await until(self.events)
         self.event("computer.command.results", results=[
             {"command_id": update["command_id"], "status": "succeeded"} for update in self.events()[0]["updates"]])
         self.session.latest = screen("blue", 2)
-        await asyncio.wait_for(self.session.worker, 0.2)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         self.assertEqual(self.events()[-1]["updates"][0]["input_video_capture_ntp_ms"], 2)
 
     @patch("magpie.MagpieSession.ask", new_callable=AsyncMock)
     async def test_action_frame_sent_before_the_receipt_is_used_when_the_screen_stays_still(self, decide):
         decide.side_effect = says("move51,42\nclick", "hangup")
         self.session.submit("click")
-        await asyncio.sleep(0.03)
+        await until(self.events)
         self.session.latest = screen("blue", 2)
         self.event("computer.command.results", results=[
             {"command_id": update["command_id"], "status": "succeeded"} for update in self.events()[0]["updates"]])
-        await asyncio.wait_for(self.session.worker, 1)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         self.assertEqual(self.events()[-1]["updates"][0]["input_video_capture_ntp_ms"], 2)
 
     async def test_unchanged_after_receipt_requests_one_video_refresh(self):
@@ -1158,24 +1193,24 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         audio = Mock(track=Mock(kind="audio"))
         with patch.object(self.session.peer, "getReceivers", return_value=[audio, video]):
             pending = self.session.spawn(self.session.select(previous, previous.received))
-            await asyncio.sleep(0.35)
+            await until(lambda: video._send_rtcp_pli.await_count)
             video._send_rtcp_pli.assert_awaited_once_with(27)
             audio.getSynchronizationSources.assert_not_called()
             self.session.latest = screen("green", 2)
-            self.assertEqual((await asyncio.wait_for(pending, 1)).stamp, 2)
+            self.assertEqual((await asyncio.wait_for(pending, HANG_S)).stamp, 2)
 
     @patch("magpie.MagpieSession.ask", new_callable=AsyncMock)
     async def test_moving_the_mouse_does_not_lose_what_is_being_said(self, decide):
         decide.side_effect = says("move10,20\nclick", forever=True)
         self.session.transcript("click", False)
-        await asyncio.sleep(0.55)
+        await until(lambda: self.session.reply and self.session.reply.actions)
         decide.assert_awaited_once()
         self.assertEqual(self.events(), [])
         self.event("computer.input.nack")
         self.assertEqual(self.events(), [])
         self.session.transcript("click here", True)
         self.session.latest = screen("white", 2)
-        await asyncio.sleep(0.1)
+        await until(self.events)
         self.assertIn("User said: click here", str(decide.await_args))
         self.assertEqual([update["command"]["type"] for event in self.events() for update in event.get("updates", ())], ["computer.move", "computer.click"])
 
@@ -1187,7 +1222,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
         decide.side_effect = change
         self.session.submit("click")
-        await asyncio.sleep(0.1)
+        await until(self.events)
         self.assertEqual({update["input_video_capture_ntp_ms"] for update in self.events()[0]["updates"]}, {2})
         self.session.interrupt()
 
@@ -1196,9 +1231,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         decide.side_effect = says("hangup", forever=True)
         self.session.peer.addTransceiver("video", direction="recvonly")
         self.event("input.text.append", text="resume", event_id="focus")
-        await asyncio.sleep(0.05)
+        await until(lambda: self.session.state == ServerState.PERCEIVING)
         self.session.latest = screen("blue", 2)
-        await asyncio.wait_for(self.session.worker, 1)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         self.assertEqual(self.events()[-1]["updates"][0]["input_video_capture_ntp_ms"], 2)
 
     async def test_a_picture_taken_before_the_click_landed_is_not_used(self):
@@ -1227,7 +1262,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.session.latest = screen("green", 10, received=time.monotonic() - 10.0)
         decide.side_effect = says("hangup", forever=True)
         self.event("input.text.append", text="describe", event_id="static-1")
-        await asyncio.wait_for(self.session.worker, 2)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         self.assertEqual(self.session.state, ServerState.IDLE)
         self.assertEqual(self.events()[-1]["updates"][0]["input_video_capture_ntp_ms"], 10)
 
@@ -1236,11 +1271,11 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.session.watch_heartbeat_s = 10.0
         decide.side_effect = says("", "hangup")
         self.event("input.text.append", text="play this game", event_id="game-1")
-        await asyncio.sleep(0.08)
+        await until(lambda: self.session.state == ServerState.WATCHING)
         self.assertEqual(self.session.state, ServerState.WATCHING)
         self.assertEqual(decide.await_count, 1)
         self.session.latest = screen("white", 2)
-        await asyncio.wait_for(self.session.worker, 2)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         self.assertEqual(decide.await_count, 2)
         self.assertEqual(self.session.state, ServerState.IDLE)
         self.assertEqual(self.events()[-1]["updates"][0]["input_video_capture_ntp_ms"], 2)
@@ -1249,48 +1284,42 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_inspect_state_emits_started_and_passes_hd_frame(self, decide):
         decide.side_effect = says("inspect", "hangup")
         self.event("input.text.append", text="read small text", event_id="insp-1")
-        await asyncio.sleep(0.06)
+        await until(lambda: self.events()[-1]["type"] == "computer.commands")
         inspect_cmd = self.events()[-1]["updates"][0]
         self.assertEqual(inspect_cmd["command"], {"type": "computer.inspect"})
         self.event("computer.command.results", results=[
             {"command_id": inspect_cmd["command_id"], "status": "succeeded"}
         ])
-        await asyncio.sleep(0.06)
+        await until(lambda: self.session.state == ServerState.INSPECTING)
         self.assertEqual(self.session.state, ServerState.INSPECTING)
         self.session.latest = screen("blue", 99, size=(1280, 960))
-        await asyncio.wait_for(self.session.worker, 2)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         kinds = [e["type"] for e in self.events()]
         self.assertIn("computer.inspect.started", kinds)
         started = next(e for e in self.events() if e["type"] == "computer.inspect.started")
         self.assertEqual(started["input_video_capture_ntp_ms"], 99)
         self.assertEqual(self.session.state, ServerState.IDLE)
 
-    async def settle(self, limit=4.0):
-        deadline = time.monotonic() + limit
-        while self.session.busy() and time.monotonic() < deadline:
-            await asyncio.sleep(0.005)
-        self.assertFalse(self.session.busy())
+    async def settle(self):
+        await until(lambda: not self.session.busy())
 
     def inspect_client(self, hd_stamp=99, hd_size=(1280, 960), submit=True):
         session = self.session
         outcome = {}
 
         async def run():
-            while not any(e["type"] == "computer.commands" for e in self.events()):
-                await asyncio.sleep(0.005)
+            await until(lambda: any(e["type"] == "computer.commands" for e in self.events()))
             command = next(e for e in self.events() if e["type"] == "computer.commands")["updates"][0]
             outcome["command_id"] = command["command_id"]
             if submit:
                 session.latest = screen("blue", hd_stamp, size=hd_size)
-            deadline = time.monotonic() + 2.0
-            while time.monotonic() < deadline:
+
+            def shown():
                 started = [e for e in self.events() if e["type"] == "computer.inspect.started"]
-                if started and started[-1]["input_video_capture_ntp_ms"] == hd_stamp:
-                    outcome["status"] = "succeeded"
-                    break
-                await asyncio.sleep(0.005)
-            else:
-                outcome["status"] = "failed"
+                return bool(started) and started[-1]["input_video_capture_ntp_ms"] == hd_stamp
+
+            await until(lambda: shown() or session.inspect_base_size is None)
+            outcome["status"] = "succeeded" if shown() else "failed"
             self.event("computer.command.results", results=[
                 {"command_id": command["command_id"], "status": outcome["status"]}
             ])
@@ -1308,7 +1337,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         decide.side_effect = decision
         outcome, client = self.inspect_client()
         self.event("input.text.append", text="read small text", event_id="insp-strict")
-        await asyncio.wait_for(self.session.worker, 4)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         await client
         self.assertEqual(outcome["status"], "succeeded")
         started = [e for e in self.events() if e["type"] == "computer.inspect.started"]
@@ -1335,7 +1364,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
         self.session.send = send
         self.event("input.text.append", text="read small text", event_id="insp-overwrite")
-        await asyncio.wait_for(self.session.worker, 4)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         await client
         self.assertEqual(outcome["status"], "succeeded")
         self.assertEqual(images, [(640, 480), (1280, 960)])
@@ -1345,9 +1374,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         decide.side_effect = says("inspect", "hangup")
         outcome, client = self.inspect_client()
         self.event("input.text.append", text="read small text", event_id="insp-once")
-        await asyncio.wait_for(self.session.worker, 4)
+        await asyncio.wait_for(self.session.worker, HANG_S)
         await client
-        await asyncio.sleep(0.1)
+        await elapse(0.1)
         started = [e for e in self.events() if e["type"] == "computer.inspect.started"]
         self.assertEqual(len(started), 1)
 
@@ -1381,15 +1410,12 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_nack_during_inspect_drops_pending_detail_frame(self, decide):
         decide.side_effect = says("inspect", "hangup")
         self.event("input.text.append", text="read small text", event_id="insp-nack")
-        while not any(e["type"] == "computer.commands" for e in self.events()):
-            await asyncio.sleep(0.005)
-        while self.session.state != ServerState.INSPECTING:
-            await asyncio.sleep(0.005)
+        await until(lambda: self.session.state == ServerState.INSPECTING)
         self.assertIsNotNone(self.session.inspect_base_size)
         self.session.receive(json.dumps({"type": "computer.input.nack", "kind": "all"}))
         self.assertIsNone(self.session.inspect_base_size)
         self.session.latest = screen("blue", 99, size=(1280, 960))
-        await asyncio.sleep(0.1)
+        await elapse(0.1)
         self.assertFalse([e for e in self.events() if e["type"] == "computer.inspect.started"])
         self.assertIsNone(self.session.inspect_frame)
 
@@ -1397,14 +1423,13 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_failed_inspect_result_stops_waiting_for_detail_frame(self, decide):
         decide.side_effect = says("inspect", "hangup")
         self.event("input.text.append", text="read small text", event_id="insp-failed")
-        while not any(e["type"] == "computer.commands" for e in self.events()):
-            await asyncio.sleep(0.005)
+        await until(lambda: any(e["type"] == "computer.commands" for e in self.events()))
         command = next(e for e in self.events() if e["type"] == "computer.commands")["updates"][0]
         self.event("computer.command.results", results=[
             {"command_id": command["command_id"], "status": "failed", "code": "inspection_timeout"}
         ])
         self.session.latest = screen("green", 50)
-        await self.settle(1.0)
+        await self.settle()
         self.assertEqual(decide.await_count, 2)
         self.assertIsNone(self.session.inspect_command_id)
         self.assertIsNone(self.session.inspect_base_size)
@@ -1436,17 +1461,15 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 patch("sglang_session.parse_view_sei", return_value=None):
             reader = asyncio.create_task(self.session.consume(Track()))
             feed("green", 5, (640, 480))
-            await asyncio.sleep(0.02)
+            await until(lambda: self.session.latest.stamp == 5)
             self.event("input.text.append", text="read small text", event_id="insp-track")
-            while not any(e["type"] == "computer.commands" for e in self.events()):
-                await asyncio.sleep(0.005)
+            await until(lambda: any(e["type"] == "computer.commands" for e in self.events()))
             command = next(e for e in self.events() if e["type"] == "computer.commands")["updates"][0]
             feed("green", 6, (640, 480))
             feed("green", 7, (1280, 960))
             feed("green", 8, (640, 480))
             feed("green", 9, (1280, 960))
-            while not any(e["type"] == "computer.inspect.started" for e in self.events()):
-                await asyncio.sleep(0.005)
+            await until(lambda: any(e["type"] == "computer.inspect.started" for e in self.events()))
             self.event("computer.command.results", results=[
                 {"command_id": command["command_id"], "status": "succeeded"}
             ])
@@ -1537,7 +1560,7 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(stream.close)
         image = Image.new("RGB", (80, 60), "green")
         turn = sglang_session.TurnInput(0, 0, [], [], image=image, image_size=image.size, capture_ntp_ms=7,
-                                        audio_pcm=bytes(2560))
+                                        audio_pcm=bytes(sglang_session.SLOT_BYTES))
         for _ in range(2):
             await stream.step(turn)
             self.assertEqual(first(stream)["commands"][0]["x"], {"absolute": 40})
@@ -1558,17 +1581,16 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
         stream = sglang_session.SglangStreamSession(Mock(post=post), "macos")
         self.addAsyncCleanup(stream.close)
         image = Image.new("RGB", (1024, 576), "green")
-        pcm = b"\x00\x20\x00\x10" * 8000
+        pcm = b"\x00\x20\x00\x10" * 1920 * 4
         turn = sglang_session.TurnInput(0, 0, [], [], image=image, image_size=image.size, audio_pcm=pcm)
         await stream.step(turn)
         await stream._prefill_session("other", None, "test", turn)
         self.assertEqual(len(sent), 2)
         for payload in sent:
-            encoded = payload["audio_data"][0]
-            self.assertLess(len(encoded), len(pcm) // 2)
-            with av.open(io.BytesIO(base64.b64decode(encoded.split(",")[1]))) as container:
-                self.assertEqual(container.streams.audio[0].codec_context.name, "opus")
-                self.assertEqual(sum(frame.samples for frame in container.decode(audio=0)), 48000)
+            self.assertEqual(len(payload["audio_data"]), 4)
+            for encoded in payload["audio_data"]:
+                with wave.open(io.BytesIO(base64.b64decode(encoded.split(",")[1]))) as sound:
+                    self.assertEqual((sound.getframerate(), sound.getnframes()), (16000, 35840))
             raw = base64.b64decode(payload["image_data"][0].split(",")[1])
             with Image.open(io.BytesIO(raw)) as decoded:
                 self.assertEqual(decoded.size, image.size)
@@ -1595,12 +1617,12 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(stream.close)
         turn = sglang_session.TurnInput(0, 0, [], [])
         pending = asyncio.create_task(stream.step(turn))
-        await asyncio.wait_for(started.wait(), 1)
+        await asyncio.wait_for(started.wait(), HANG_S)
         pending.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await pending
         following = asyncio.create_task(stream.step(turn))
-        await asyncio.sleep(0.01)
+        await elapse(0.01)
         self.assertEqual(len(requests), 1)
         finish.set()
         await following
@@ -1632,11 +1654,11 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(stream.close)
         turn = lambda text: sglang_session.TurnInput(0, 0, [], [], user_text=text)
         pending = asyncio.create_task(stream.step(turn("mango"), Mock()))
-        await asyncio.sleep(0.02)
+        await until(lambda: requests)
         pending.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await pending
-        await asyncio.sleep(0.05)
+        await elapse(0.05)
         self.assertNotIn("abort_request", events)
         skipped = asyncio.create_task(stream.step(turn("violin"), Mock()))
         await asyncio.sleep(0)
@@ -1672,7 +1694,7 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(stream.close)
         turn = sglang_session.TurnInput(0, 0, [], [])
         pending = asyncio.create_task(stream.step(turn))
-        await asyncio.wait_for(started.wait(), 1)
+        await asyncio.wait_for(started.wait(), HANG_S)
         pending.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await pending
@@ -1700,7 +1722,7 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
 
         stream = sglang_session.SglangStreamSession(Mock(post=post), "macos")
         pending = asyncio.create_task(stream.step(sglang_session.TurnInput(0, 0, [], [])))
-        await asyncio.wait_for(started.wait(), 1)
+        await asyncio.wait_for(started.wait(), HANG_S)
         session = stream.session_id
         pending.cancel()
         with self.assertRaises(asyncio.CancelledError):
@@ -1708,7 +1730,7 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
         await stream.close()
         self.assertEqual(closed, [])
         finish.set()
-        await asyncio.wait_for(asyncio.gather(*stream.closing), 1)
+        await asyncio.wait_for(asyncio.gather(*stream.closing), HANG_S)
         self.assertEqual(closed, [session])
 
     async def test_unreadable_reply_waits_and_logs_the_reply(self):
@@ -1878,8 +1900,7 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
         stream, prompts = self.compacting(slow)
         await stream.step(self.compacting_turn(1, user_text="Open A"))
         running = asyncio.create_task(stream.step(self.compacting_turn(2, user_text="Open B", succeeded=(True,))))
-        while not stream.ready_session:
-            await asyncio.sleep(0.01)
+        await until(lambda: stream.ready_session)
         slow.set()
         await running
         await stream.step(self.compacting_turn(3, succeeded=(True,)))
@@ -1893,13 +1914,14 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_failed_or_abandoned_compaction_closes_its_session_and_is_retried(self):
         for abandoned in (True, False):
             stream, _ = self.compacting()
-            closed, close_id, prefill, blocked = [], stream._close_id, stream._prefill_session, asyncio.Event()
+            closed, close_id, prefill, blocked, prefilling = [], stream._close_id, stream._prefill_session, asyncio.Event(), []
 
             async def recorded(sid):
                 closed.append(sid)
                 await close_id(sid)
 
             async def broken(*arguments):
+                prefilling.append(arguments)
                 if abandoned:
                     await blocked.wait()
                 raise RuntimeError("prefill")
@@ -1907,7 +1929,7 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
             stream._close_id, stream._prefill_session = recorded, broken
             await stream.step(self.compacting_turn(1, user_text="Open A"))
             await stream.step(self.compacting_turn(2, succeeded=(True,)))
-            await asyncio.sleep(0.01)
+            await until(lambda: prefilling and (abandoned or closed))
             if abandoned:
                 await stream.close()
                 self.assertEqual(sorted(closed), ["sg_1", "sg_2"])
@@ -2018,7 +2040,7 @@ class SglangSessionTests(unittest.IsolatedAsyncioTestCase):
             monotonic_s=1.0, frame_time_s=0.95,
             held_modifiers=[], confirmed_commands=[],
             image=img, image_size=(1000, 600), capture_ntp_ms=10,
-            audio_pcm=b"\x00\x10" * 160,
+            audio_pcm=bytes(sglang_session.SLOT_BYTES),
         )
         await stream.step(turn)
         action = first(stream)
@@ -2430,7 +2452,7 @@ class HarnessStreamTests(unittest.IsolatedAsyncioTestCase):
     def test_nothing_the_model_reads_carries_a_label_of_our_own(self):
         stream, _ = self.harness_stream([])
         stream.harness.execute("request v1 Water the plants")
-        turn = self.turn(1, user_text="Go", speech_text="and hurry", words=("User said: and hurry", "User (task2): Go"), audio_pcm=bytes(3200), interrupted_summary="Commands sent: 1.",
+        turn = self.turn(1, user_text="Go", speech_text="and hurry", words=("User said: and hurry", "User (task2): Go"), audio_pcm=bytes(sglang_session.SLOT_BYTES), interrupted_summary="Commands sent: 1.",
                          held_summary="Commands sent: 2.", refused_summary="frob was not carried out: unknown command 'frob'", cut_summary="cut",
                          task_summary="task2 active: Go", harness_summary=stream.harness.drain(), nack_summary="NACK user-input scope=all since=1 latest=1")
         for text in (stream.build_chunk(turn, False), stream.reset_body()):
@@ -2476,9 +2498,9 @@ class HarnessStreamTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_catch_up_drops_old_pictures_and_sound(self):
         stream, prompts = self.harness_stream(["move5,6", "write b.md Open B\nmove1,2", "", ""])
-        await stream.step(self.turn(1, user_text="Open A", audio_pcm=bytes(3200)))
+        await stream.step(self.turn(1, user_text="Open A", audio_pcm=bytes(sglang_session.SLOT_BYTES)))
         stream.estimated_tokens = 80000
-        await stream.step(self.turn(2, succeeded=(True,), audio_pcm=bytes(3200)))
+        await stream.step(self.turn(2, succeeded=(True,), audio_pcm=bytes(sglang_session.SLOT_BYTES)))
         self.assertIsNotNone(stream.compaction_task)
         await stream.compaction_task
         await stream.step(self.turn(3))

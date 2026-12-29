@@ -115,6 +115,8 @@ internal static partial class NativeVideo
     /// </summary>
     public static bool AgentPointer { get => agentPointer; set => agentPointer = value; }
 
+    internal static TimeProvider Time { get; set; } = TimeProvider.System;
+
     /// One encoded picture from the helper: Annex B, QPC capture time, IDR, and with thumbnails the
     /// 10-byte SVIEW payload the helper built for the pointer position it composed.
     internal delegate void Frame(byte[] data, long stamp, bool idr, byte[]? view);
@@ -224,7 +226,8 @@ internal static partial class NativeVideo
         bool hidden = false;
         int frames = 0;
         bool exchangingFrame = false;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var clock = new CancellationTokenSource(Timeout.InfiniteTimeSpan, Time);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, clock.Token);
         using var interrupt = timeout.Token.Register(() =>
         {
             try { if (!process.HasExited) process.Kill(); }
@@ -236,7 +239,7 @@ internal static partial class NativeVideo
             while (true)
             {
                 token.ThrowIfCancellationRequested();
-                timeout.CancelAfter(previous == 0 ? 10000 : 3000);
+                clock.CancelAfter(previous == 0 ? 10000 : 3000);
                 int current = Volatile.Read(ref requests);
                 bool next = card && blue();
                 bool fresh = refresh?.Invoke() == true;
@@ -286,7 +289,7 @@ internal static partial class NativeVideo
                 exchangingFrame = true;
                 await output.ReadExactlyAsync(data, timeout.Token).ConfigureAwait(false);
                 exchangingFrame = false;
-                timeout.CancelAfter(Timeout.Infinite);
+                clock.CancelAfter(Timeout.Infinite);
                 var packet = annex.Normalize(data, out bool idr);
                 token.ThrowIfCancellationRequested();
                 byte[]? view = header.Length == 22 && header[12] != 0 ? header[12..22] : null;

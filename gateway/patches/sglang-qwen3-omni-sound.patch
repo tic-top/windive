@@ -1,6 +1,28 @@
 --- a/python/sglang/srt/models/qwen3_omni_moe.py
 +++ b/python/sglang/srt/models/qwen3_omni_moe.py
-@@ -491,30 +491,19 @@
+@@ -21,6 +21,7 @@
+ import torch
+ import torch.nn as nn
+ import torch.nn.functional as F
++from transformers.models.qwen3_omni_moe import processing_qwen3_omni_moe
+ from transformers import PreTrainedModel
+ from transformers.activations import ACT2FN
+ from transformers.modeling_outputs import BaseModelOutput
+@@ -467,6 +468,13 @@
+         return self.patch_embed.proj.weight.device
+ 
+ 
++EARLIER_FRAMES, EARLIER_TOKENS = 200, 26
++_all_sound_tokens = processing_qwen3_omni_moe._get_feat_extract_output_lengths
++processing_qwen3_omni_moe._get_feat_extract_output_lengths = (
++    lambda frames, *window: _all_sound_tokens(frames - EARLIER_FRAMES, *window)
++)
++
++
+ class Qwen3OmniMoeThinkerForConditionalGeneration(Qwen3VLMoeForConditionalGeneration):
+     config: Qwen3OmniMoeThinkerConfig
+ 
+@@ -491,37 +499,29 @@
          )
  
      def get_audio_feature(self, items: List[MultimodalDataItem]):
@@ -42,3 +64,15 @@
          audio_outputs = self.audio_tower(
              input_features,
              feature_lens=feature_lens,
+         )
+-        audio_features = audio_outputs.last_hidden_state
++        audio_features = audio_outputs.last_hidden_state.flatten(0, -2)
++        sizes = _get_feat_extract_output_lengths(feature_lens).tolist()
+ 
+-        return audio_features
++        return torch.cat(
++            [sound[EARLIER_TOKENS:] for sound in audio_features.split(sizes)]
++        )
+ 
+ 
+ class Qwen3OmniMoeForConditionalGeneration(PreTrainedModel):

@@ -117,10 +117,12 @@ final class TaskStorage: @unchecked Sendable {
     private let file: URL
     private let queue = DispatchQueue(label: "openskydive.tasks", qos: .userInitiated)
     private let broken = OSAllocatedUnfairLock(initialState: false)
+    private let failure = OSAllocatedUnfairLock<(any Error)?>(initialState: nil)
     private var db: LedgerSQLite?
     private var turn: LockFile?
 
     var hasFailed: Bool { broken.withLock { $0 } }
+    var cause: (any Error)? { hasFailed ? failure.withLock { $0 } : nil }
     var hasReset: Bool { FileManager.default.fileExists(atPath: resetMark.path) }
     private var resetMark: URL { URL(fileURLWithPath: file.path + rule.resetMarker) }
 
@@ -161,6 +163,7 @@ final class TaskStorage: @unchecked Sendable {
 
     func rows() throws -> [String: String] {
         try queue.sync {
+            failure.withLock { $0 = nil }
             broken.withLock { $0 = false }
             var rows = [String: String]()
             for (slot, sealed) in try db?.list(contract.rows.list) ?? [] {
@@ -178,7 +181,10 @@ final class TaskStorage: @unchecked Sendable {
         queue.async { [self] in
             guard let db, !hasFailed else { return }
             do { try persist(change, in: db) }
-            catch { broken.withLock { $0 = true } }
+            catch {
+                failure.withLock { $0 = error }
+                broken.withLock { $0 = true }
+            }
         }
     }
 

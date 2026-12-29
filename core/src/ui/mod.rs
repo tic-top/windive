@@ -545,11 +545,8 @@ pub fn call(ui: Option<&mut Ui>, request: &Value) -> Value {
                         requesting: optional(request, "requesting")?.map(|name| {
                             setup::Permission::parse(name).ok_or_else(|| bad(format!("no permission {name}")))
                         }).transpose()?,
-                        shortcut: match optional(request, "shortcut")? {
-                            Some(label) => setup::OpenShortcut::Held(label.to_owned()),
-                            None if request.get("shortcut").is_some() => setup::OpenShortcut::Unavailable,
-                            None => setup::OpenShortcut::Unknown,
-                        },
+                        shortcut: held(request, "shortcut")?,
+                        stop_shortcut: held(request, "stopShortcut")?,
                         running: flag(request, "running")?,
                         composer_hidden: flag(request, "composerHidden")?,
                         account_notice: optional(request, "accountNotice")?.map(str::to_owned),
@@ -572,6 +569,14 @@ pub fn call(ui: Option<&mut Ui>, request: &Value) -> Value {
         (Ok(view), None) => json!({"ok": view}),
         (Err(Error { code, message }), _) => json!({"error": code, "message": message}),
     }
+}
+
+fn held(request: &Value, key: &str) -> Result<setup::OpenShortcut, Error> {
+    Ok(match optional(request, key)? {
+        Some(label) => setup::OpenShortcut::Held(label.to_owned()),
+        None if request.get(key).is_some() => setup::OpenShortcut::Unavailable,
+        None => setup::OpenShortcut::Unknown,
+    })
 }
 
 /// Replays one fixture (`tests/fixtures/ui`): `steps` of `{on?, request,

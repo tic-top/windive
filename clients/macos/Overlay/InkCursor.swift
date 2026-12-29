@@ -51,10 +51,14 @@ final class InkCursor {
 
     func stop() { sprites.removeAll() }
 
-    func draw(in context: CGContext) {
+    func draw(in context: CGContext, shift: (Int) -> CGPoint = { _ in .zero }) {
         for var sprite in sprites {
             context.saveGState()
             context.setBlendMode(.normal)
+            if sprite.platter {
+                let by = shift(Int(sprite.mark))
+                context.translateBy(x: by.x, y: by.y)
+            }
             if sprite.flying, sprite.platter { drawPlatter(sprite, in: context) }
             if sprite.bridged { drawBridge(&sprite, in: context) }
             drawDot(sprite, in: context)

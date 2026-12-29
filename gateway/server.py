@@ -33,7 +33,6 @@ import voice
 from boundary import DESCRIPTIONS, reobserve_reason
 
 AUDIO_RATE = 16000
-AUDIO_TOKEN_BYTES = AUDIO_RATE * 2 * 80 // 1000
 AUDIO_MAX_BYTES = AUDIO_RATE * 2 * 30
 STUCK_TURNS_SAVED = 60
 TASK_ONLY_REPLIES = 6
@@ -364,6 +363,7 @@ class Session:
         self.refusal = None
         self.refused_replies = Counter()
         self.audio_buffer = bytearray()
+        self.heard = b""
         backend = BACKENDS[os.getenv("SD_BACKEND", "chat").lower()]
         self.stream = backend(http, platform, abilities=self.capabilities, book=self.book, memory=memory, context=context)
         self.quiet_wake_s = float(os.getenv("SD_QUIET_WAKE_S", backend.quiet_wake_s))
@@ -495,13 +495,23 @@ class Session:
             self.worker = self.spawn(self.run())
 
     def audio_ready(self):
-        return len(self.audio_buffer) >= AUDIO_TOKEN_BYTES
+        return len(self.audio_buffer) >= sglang_session.SLOT_BYTES
+
+    def forget_sound(self):
+        self.audio_buffer.clear()
+        self.heard = b""
+
+    def listen_now(self):
+        before, new = self.heard, self.drain_audio_pcm()
+        self.heard = (before + new)[-sglang_session.CONTEXT_BYTES:]
+        return {"audio_before": before, "audio_pcm": new}
 
     def drain_audio_pcm(self):
         if not self.audio_ready():
             return b""
-        data = bytes(self.audio_buffer)
-        self.audio_buffer.clear()
+        size = len(self.audio_buffer) // sglang_session.SLOT_BYTES * sglang_session.SLOT_BYTES
+        data = bytes(self.audio_buffer[:size])
+        del self.audio_buffer[:size]
         return data
 
     def submit(self, text, final=True, source="text", task=None):
@@ -640,7 +650,7 @@ class Session:
             elif kind == "audio_clear":
                 speaking = self.speech is not None
                 self.drop_speech()
-                self.audio_buffer.clear()
+                self.forget_sound()
                 if speaking:
                     self.interrupt()
                     self.go_on()
@@ -933,7 +943,7 @@ class Session:
             if command["type"] == "computer.hangup":
                 self.finished = True
                 self.book.end("hangup")
-                self.audio_buffer.clear()
+                self.forget_sound()
             streamed = self.draft and command["type"] == "computer.text"
             command_id = self.draft if streamed else uuid.uuid4().hex
             if streamed:
@@ -1032,7 +1042,7 @@ class Session:
                     view_info=frame.view_info,
                     is_inspect=is_inspect,
                     unchanged=unchanged,
-                    audio_pcm=self.drain_audio_pcm(),
+                    **self.listen_now(),
                     succeeded=self.receipts.succeeded(self.unreported),
                     task_summary=self.book.notice(include=self.stream.turns != 0),
                 )
