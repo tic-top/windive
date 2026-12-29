@@ -18,6 +18,7 @@
 
 use serde_json::{Value, json};
 
+use super::avoidance::{Composers, Placement, PlatterSpring};
 use super::board::{Board, Frame, Out, Palette, Refusal};
 use super::closing::Pointer;
 use super::marker::{Marker, cover, layer, levels, shade, spread};
@@ -156,6 +157,50 @@ fn ink_marker(request: &Value) -> Option<Value> {
     Some(json!({"ok": shades}))
 }
 
+fn platter_spring(request: &Value) -> Option<Value> {
+    let spring = request.get("spring")?;
+    let (initial, velocity) = (point(spring.get("initial")?)?, point(spring.get("velocity")?)?);
+    let spring = PlatterSpring {
+        start: number(spring.get("start"))?,
+        initial_x: initial.0,
+        initial_y: initial.1,
+        velocity_x: velocity.0,
+        velocity_y: velocity.1,
+    };
+    let offset = spring.offset(number(request.get("now"))?);
+    Some(json!({"ok": {"offset": pair((offset.x, offset.y)), "settled": offset.settled}}))
+}
+
+fn indices(value: Option<&Value>, count: usize) -> Option<Vec<bool>> {
+    let mut set = vec![false; count];
+    for index in value.map_or(Some(Vec::new()), |value| value.as_array().cloned())? {
+        if let Some(slot) = set.get_mut(usize::try_from(unsigned(Some(&index))?).ok()?) {
+            *slot = true;
+        }
+    }
+    Some(set)
+}
+
+fn platter_offsets(request: &Value) -> Option<Value> {
+    let placement = request.get("placement")?;
+    let placement = Placement {
+        viewport: rect(placement.get("viewport")?)?,
+        composers: placement.get("composers")?.as_array()?.iter().map(rect).collect::<Option<_>>()?,
+        gap: number(placement.get("gap"))?,
+    };
+    let rects: Vec<Rect> = request.get("rects")?.as_array()?.iter().map(rect).collect::<Option<_>>()?;
+    let sound = |rect: &Rect| rect.finite() && rect.width >= 0.0 && rect.height >= 0.0;
+    if !(placement.gap.is_finite() && placement.gap >= 0.0)
+        || !sound(&placement.viewport)
+        || !placement.composers.iter().chain(&rects).all(sound)
+    {
+        return None;
+    }
+    let (linked, forced) = (indices(request.get("linked"), rects.len())?, indices(request.get("forced"), rects.len())?);
+    let offsets = super::avoidance::offsets(&placement, &rects, &linked, &forced);
+    Some(json!({"ok": offsets.into_iter().map(pair).collect::<Vec<_>>()}))
+}
+
 fn stateless(request: &Value) -> Value {
     let reply = |result: Result<Value, super::Unsupported>| match result {
         Ok(value) => json!({"ok": value}),
@@ -185,6 +230,8 @@ fn stateless(request: &Value) -> Value {
         Some("inkSmooth") => ink_smooth(request).unwrap_or_else(bad),
         Some("inkPen") => ink_pen(request).unwrap_or_else(bad),
         Some("inkMarker") => ink_marker(request).unwrap_or_else(bad),
+        Some("platterSpring") => platter_spring(request).unwrap_or_else(bad),
+        Some("platterOffsets") => platter_offsets(request).unwrap_or_else(bad),
         Some("fixtureTranscript") => match request.get("fixture") {
             Some(fixture) => match crate::commands::fixture::replay::<Board>(fixture, call) {
                 Ok(calls) => json!({"ok": calls}),
@@ -235,6 +282,9 @@ fn effects(out: Out) -> serde_json::Map<String, Value> {
     reply.insert("effects".into(), Value::Array(out.effects));
     if let Some(output) = out.output {
         reply.insert("output".into(), output);
+    }
+    if out.place {
+        reply.insert("place".into(), json!(true));
     }
     reply
 }
@@ -301,6 +351,16 @@ fn session(board: &mut Board, request: &Value) -> Option<Value> {
             board.places(places.collect::<Option<_>>()?, &mut out);
         }
         "select" => board.select(rect(request.get("rect")?)?, &mut out),
+        "composers" => {
+            let rects = request.get("composers")?.as_array()?.iter().map(rect).collect::<Option<Vec<_>>>()?;
+            let visible = rect(request.get("visible")?)?;
+            let reduced = request.get("reduced")?.as_bool()?;
+            let now = number(request.get("now")).filter(|now| now.is_finite())?;
+            if !visible.finite() || !rects.iter().all(Rect::finite) {
+                return None;
+            }
+            board.composers(Composers { visible, rects, reduced }, now, &mut out);
+        }
         "regions" => {}
         "hover" => {
             let obstacles = match request.get("obstacles") {
@@ -408,7 +468,7 @@ fn button_fade(request: &Value) -> Option<Value> {
     Some(json!({"ok": {"opacity": round(fade.opacity), "scale": round(fade.scale), "settled": fade.settled}}))
 }
 
-const SESSION_OPS: [&str; 39] = [
+const SESSION_OPS: [&str; 40] = [
     "perform",
     "preview",
     "show",
@@ -434,6 +494,7 @@ const SESSION_OPS: [&str; 39] = [
     "counts",
     "state",
     "select",
+    "composers",
     "regions",
     "extent",
     "watch",

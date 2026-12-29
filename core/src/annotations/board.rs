@@ -4,6 +4,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::avoidance::{Avoidance, Composers};
 use super::backing::Backing;
 use super::closing::{self, Closer, Closing, Moved, Pointer, Target};
 use super::cursor::Cursors;
@@ -92,6 +93,7 @@ pub struct Out {
     pub effects: Vec<Value>,
     pub changed: bool,
     pub output: Option<Value>,
+    pub place: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -113,6 +115,7 @@ pub(super) struct Mark {
     pub wet: bool,
     pub times: Option<(f64, f64)>,
     pub shift: (f64, f64),
+    pub offset: (f64, f64),
     pub value: Map<String, Value>,
 }
 
@@ -371,7 +374,7 @@ impl Surface {
             if mark.after.is_none_or(|after| !removed.contains(&after)) {
                 continue;
             }
-            let (dx, dy) = self.regions.displacement(mark.key);
+            let (dx, dy) = self.regions.displacement(mark.key).unwrap_or(mark.offset);
             if ink::follows(&value, &mark.value, (-dx, -dy)) {
                 mark.after = Some(key);
                 mark.value.insert("after".into(), json!(key));
@@ -416,6 +419,7 @@ impl Surface {
             wet: false,
             times: None,
             shift,
+            offset: (0.0, 0.0),
             value,
         };
         self.marks.insert(place.unwrap_or(self.marks.len()), mark);
@@ -446,7 +450,7 @@ impl Surface {
         self.marks.iter().find(|mark| mark.key == key)?.stroke.clone()
     }
 
-    fn displace(&mut self, moved: &Moved) {
+    pub(super) fn displace(&mut self, moved: &Moved) {
         for mark in self.marks.iter_mut().filter(|mark| moved.keys.contains(&mark.key)) {
             translate(&mut mark.value, moved.by);
             mark.reach = Reach::of(&mark.value);
@@ -768,6 +772,7 @@ pub struct Board {
     desktop_paused: bool,
     canvas_paused: bool,
     reduced: bool,
+    avoidance: Avoidance,
 }
 
 impl Board {
@@ -1053,6 +1058,7 @@ impl Board {
     }
 
     pub fn flush(&mut self, out: &mut Out) {
+        out.place = self.desktop_frame.is_some() && self.avoidance.wanted(&self.desktop, self.closing.dragging());
         let regions = &mut self.desktop.regions;
         if !regions.dropped.is_empty() {
             let remove = std::mem::take(&mut regions.dropped);
@@ -1150,7 +1156,18 @@ impl Board {
         Some(())
     }
 
+    pub fn composers(&mut self, composers: Composers, now: f64, out: &mut Out) {
+        let frame = self.desktop_frame.map(|frame| (frame.bounds, frame.density));
+        let dragging = self.closing.dragging();
+        self.avoidance.place(&mut self.desktop, composers, frame.filter(|_| !dragging), now, |moved, spring| {
+            out.effects.push(json!({"op": "move", "surface": Value::Null, "marks": moved.keys,
+                                    "by": [moved.by.0, moved.by.1], "front": false,
+                                    "spring": spring.map(|spring| spring.json())}));
+        });
+    }
+
     pub fn clear_desktop(&mut self, out: &mut Out) {
+        self.avoidance.forget();
         self.closing.stop();
         self.drafting.draft = None;
         self.desktop = Surface::default();

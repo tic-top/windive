@@ -73,6 +73,6 @@ fn contact(eraser: &Mark, point: Point, half: f64) -> Option<Point> {
 pub(super) fn touches(eraser: &Mark, mark: &Mark, by: Point, covers: &[Rect]) -> bool {
     samples(mark, |(x, y), half| {
         contact(eraser, (x + by.0, y + by.1), half)
-            .is_some_and(|point| !covers.iter().any(|cover| contains(*cover, point)))
+            .is_some_and(|(x, y)| !covers.iter().any(|cover| contains(*cover, (x + eraser.offset.0, y + eraser.offset.1))))
     })
 }

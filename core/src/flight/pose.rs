@@ -194,6 +194,19 @@ impl Pose {
         let reach = STRETCH_GAIN * if reach < longest { reach } else { longest };
         self.velocity.scaled(reach / if speed < 1.0 { 1.0 } else { speed })
     }
+
+    pub fn surface(&self, resting: Rect) -> Surface {
+        Surface {
+            scale: Vector { x: self.width / resting.width.max(1.0), y: self.height / resting.height.max(1.0) },
+            opacity: self.content * self.opacity,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Surface {
+    pub scale: Vector,
+    pub opacity: f64,
 }
 
 pub fn ghost(clock: &Clock, distance: f64) -> f64 {

@@ -1,8 +1,7 @@
 sealed class OnboardingExpenseForm : PracticePage
 {
-    const int RowHeight = 62, Section = 26;
+    const int RowHeight = 49, Section = 26;
     readonly Label heading, required, progress;
-    readonly PracticeActionButton submit = new();
     readonly Panel body = new() { BackColor = PracticeInk.Paper };
     readonly PracticeScroll scroll;
     readonly Label dateHeading, itemsHeading, paymentHeading;
@@ -21,9 +20,8 @@ sealed class OnboardingExpenseForm : PracticePage
         (dateHeading, itemsHeading, paymentHeading) = (Caption(bold: true), Caption(bold: true), Caption(bold: true));
         body.Controls.AddRange([dateHeading, itemsHeading, paymentHeading]);
         scroll = new(body);
-        submit.Click += (_, _) => perform(new UICore.PracticeAction.Submit());
         body.Layout += (_, _) => Arrange();
-        Controls.AddRange([receipt, heading, required, scroll, progress, submit]);
+        Controls.AddRange([receipt, heading, required, scroll, progress]);
     }
 
     void Reveal(int row, double? anchor) => scroll.Shift(new UICore.Scrollbar.Move.Show(RowTop(row), RowTop(row) + RowHeight, anchor));
@@ -33,8 +31,6 @@ sealed class OnboardingExpenseForm : PracticePage
 
     internal override void Show(UICore.Practice.IPage shown)
     {
-        string? before = page?.Invalid;
-        bool submitted = page?.Submitted ?? false;
         page = (UICore.Practice.Expense)shown;
         if (entries.Count == 0)
         {
@@ -49,23 +45,15 @@ sealed class OnboardingExpenseForm : PracticePage
             scroll.Fill(RowTop(Rows - 1) + RowHeight + 8);
             _ = new ReceiptCover(scroll, Rows - 2);
         }
-        for (int index = 0; index < entries.Count; index++) entries[index].Show(page.Fields[index], page.Submitted);
+        for (int index = 0; index < entries.Count; index++) entries[index].Show(page.Fields[index]);
         heading.Text = page.Heading;
         required.Text = page.Required;
         (dateHeading.Text, itemsHeading.Text, paymentHeading.Text) = (page.DateHeading, page.ItemsHeading, page.PaymentHeading);
         progress.Text = page.Progress;
-        submit.Show(page.Submit);
         receipt.Show(page.Receipt);
         Arrange();
         PerformLayout();
         Invalidate();
-        if (page.Invalid is { } invalid && invalid != before)
-        {
-            int index = Array.FindIndex(page.Fields, field => field.Id == invalid);
-            Reveal(index / 3, 0.5);
-            entries[index].Box.Focus();
-        }
-        else if (page.Submitted && !submitted) submit.Focus();
     }
 
     void Arrange()
@@ -83,13 +71,12 @@ sealed class OnboardingExpenseForm : PracticePage
     {
         base.OnLayout(e);
         if (scroll == null) return;
-        int edge = Px(14), left = Px(200), head = Px(38), foot = Px(50), tall = Px(34), wide = submit.Wide;
+        int edge = Px(14), left = Px(200), head = Px(38), foot = Px(50);
         receipt.SetBounds(0, 0, left, Height);
         heading.SetBounds(left + edge, 0, (Width - left) / 2, head);
         required.SetBounds(Width - edge - Px(120), 0, Px(120), head);
         scroll.SetBounds(left + 1, head + 1, Width - left - 1, Math.Max(0, Height - head - foot - 2));
-        submit.SetBounds(Width - edge - wide, Height - foot + (foot - tall) / 2, wide, tall);
-        progress.SetBounds(left + edge, Height - foot + Px(6), Math.Max(0, submit.Left - left - 2 * edge), Px(24));
+        progress.SetBounds(left + edge, Height - foot + Px(6), Math.Max(0, Width - left - 2 * edge), Px(24));
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -108,9 +95,8 @@ sealed class OnboardingExpenseForm : PracticePage
     sealed class Entry : Panel
     {
         readonly Label label = new() { AutoEllipsis = true, UseMnemonic = false, ForeColor = PracticeInk.Faint, Font = new Font("Segoe UI", 7.5f) };
-        readonly Label error = new() { AutoEllipsis = true, UseMnemonic = false, ForeColor = PracticeInk.Wrong, Font = new Font("Segoe UI", 8) };
         internal TextBox Box { get; } = new() { BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 9) };
-        bool showing;
+        bool showing, wrong;
 
         public Entry(UICore.Practice.Field field, Action<UICore.PracticeAction> perform)
         {
@@ -121,18 +107,16 @@ sealed class OnboardingExpenseForm : PracticePage
             Box.LostFocus += (_, _) => perform(new UICore.PracticeAction.Leave(field.Id));
             Box.GotFocus += (_, _) => Invalidate();
             Box.LostFocus += (_, _) => Invalidate();
-            Controls.AddRange([label, Box, error]);
+            Controls.AddRange([label, Box]);
         }
 
-        internal void Show(UICore.Practice.Field field, bool submitted)
+        internal void Show(UICore.Practice.Field field)
         {
             showing = true;
             if (Box.Text != field.Text) Box.Text = field.Text;
             showing = false;
-            Box.ReadOnly = submitted;
-            Box.AccessibleDescription = field.Error;
-            if (error.Text == (field.Error ?? "")) return;
-            error.Text = field.Error ?? "";
+            if (wrong == field.Wrong) return;
+            wrong = field.Wrong;
             Invalidate();
         }
 
@@ -142,14 +126,13 @@ sealed class OnboardingExpenseForm : PracticePage
             int unit = LogicalToDeviceUnits(1);
             label.SetBounds(0, 0, Width, 15 * unit);
             Box.SetBounds(unit, 16 * unit, Width - 2 * unit, Box.PreferredHeight);
-            error.SetBounds(0, Box.Bottom + 2 * unit, Width, 18 * unit);
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (error.Text.Length == 0 && !Box.Focused) return;
-            using var border = new Pen(error.Text.Length > 0 ? PracticeInk.Wrong : SystemColors.Highlight, LogicalToDeviceUnits(1));
+            if (!wrong && !Box.Focused) return;
+            using var border = new Pen(Box.Focused ? SystemColors.Highlight : PracticeInk.Wrong, LogicalToDeviceUnits(1));
             var around = Rectangle.Inflate(Box.Bounds, 1, 1);
             e.Graphics.DrawRectangle(border, around.X, around.Y, around.Width - 1, around.Height - 1);
         }

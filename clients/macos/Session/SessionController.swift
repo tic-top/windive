@@ -44,7 +44,7 @@ final class SessionController {
     private var reconnectTimer: Task<Void, Never>?
     private var reconnectTickNs: UInt64?
     private var ending: ConnectionEnding?
-    private var editing = false
+    private(set) var editing = false
     private(set) var waiting = false
     private(set) var diagnostics = SessionDiagnostics()
     private var diagnosticsSending = false

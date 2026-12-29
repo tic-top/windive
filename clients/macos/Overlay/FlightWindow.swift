@@ -15,7 +15,6 @@ final class FlightWindow {
     private let panel: NSPanel
     private let bar = CAShapeLayer()
     private let content = CALayer()
-    private let clip = CAShapeLayer()
     private let blossom = CAShapeLayer()
     private let pointer = CAShapeLayer()
     private let picture = CALayer()
@@ -39,7 +38,6 @@ final class FlightWindow {
         content.contents = image
         content.contentsScale = scale
         content.bounds = CGRect(origin: .zero, size: size)
-        content.mask = clip
         bar.fillColor = CGColor(gray: dark ? 0.2 : 0.96, alpha: 0.94)
         blossom.fillColor = Self.pigment
         blossom.strokeColor = CGColor(gray: 1, alpha: 0.65)
@@ -54,6 +52,10 @@ final class FlightWindow {
 
     var shown: (bar: Float, content: Float, blossom: Float, picture: Float) {
         (bar.opacity, content.opacity, blossom.opacity, picture.opacity)
+    }
+
+    var composer: (transform: CGAffineTransform, center: CGPoint) {
+        (content.affineTransform(), content.position)
     }
 
     func start(_ tick: @escaping (Refresh) -> Void) -> Refresh {
@@ -91,11 +93,9 @@ final class FlightWindow {
         let corner = min(radius, 20 + 8 * core.roundness)
         bar.path = CGPath(roundedRect: place, cornerWidth: corner, cornerHeight: corner, transform: nil)
         bar.opacity = Float(shown * (1 - core.roundness))
-        content.position = CGPoint(x: place.midX, y: place.maxY - content.bounds.height / 2)
-        clip.path = CGPath(roundedRect: CGRect(x: content.bounds.midX - place.width / 2, y: content.bounds.maxY - place.height,
-                                               width: place.width, height: place.height),
-                           cornerWidth: corner, cornerHeight: corner, transform: nil)
-        content.opacity = Float(shown * core.content)
+        content.position = CGPoint(x: place.midX, y: place.midY)
+        content.setAffineTransform(CGAffineTransform(scaleX: core.surface_scale_x, y: core.surface_scale_y))
+        content.opacity = Float(core.surface_opacity)
         blossom.path = Blossom().path(in: place).cgPath
         let artwork = shown * core.landing * core.roundness
         blossom.opacity = Float(artwork * min(1, Self.glassGain * core.glass))

@@ -14,14 +14,17 @@ sealed partial class InkCursor
     static partial void Still(ref bool reduced) =>
         reduced = SystemParametersInfo(GetClientAreaAnimation, 0, out bool animated, 0) && !animated;
 
-    public void Draw(Graphics graphics)
+    public void Draw(Graphics graphics, Func<long, PointF>? shift = null)
     {
         graphics.CompositingMode = CompositingMode.SourceOver;
         foreach (var sprite in Sprites)
         {
+            var state = graphics.Save();
+            if (sprite.Platter && shift?.Invoke((long)sprite.Mark) is { IsEmpty: false } by) graphics.TranslateTransform(by.X, by.Y);
             if (sprite.Flying && sprite.Platter) DrawPlatter(graphics, sprite);
             if (sprite.Bridged) DrawBridge(graphics, sprite);
             DrawDot(graphics, sprite);
+            graphics.Restore(state);
         }
     }
 

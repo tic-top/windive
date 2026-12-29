@@ -78,7 +78,10 @@ struct Composer: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.top, view.layout.capsuleTop)
         .onChange(of: state.compact) { _, compact in if compact { focusChanged(false) } }
-        .onChange(of: focused) { _, value in controller.composerFocusChanged(value) }
+        .onChange(of: focused) { _, value in
+            controller.composerFocusChanged(value)
+            NotificationCenter.default.post(name: .annotationObstaclesChanged, object: nil)
+        }
         .background { ReturningFocus.Watch(focus: returningFocus) }
         .onChange(of: blooming) { bloomed, _ in if bloomed { self.bloomed = .now } }
         .task(id: state.voiceOn && state.microphoneEnabled) {

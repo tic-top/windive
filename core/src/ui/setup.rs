@@ -17,6 +17,7 @@ use crate::session_info::Platform;
 use crate::settings::shortcut::default as default_shortcut;
 
 const PERMISSION_POLL_MS: u32 = 350;
+const STOPPING_SKY: f64 = 0.8;
 
 fn action_width(id: &str) -> Option<f64> {
     match id {
@@ -36,6 +37,7 @@ pub enum Step {
     Account,
     Microphone,
     Practice(Exercise),
+    Stopping,
     Ready,
     Complete,
 }
@@ -45,7 +47,7 @@ const ORDER: [Step; 7] =
 
 impl Step {
     pub fn parse(name: &str) -> Option<Self> {
-        ORDER.into_iter().chain(Exercise::ALL.map(Self::Practice)).find(|step| step.name() == name)
+        ORDER.into_iter().chain(Exercise::ALL.map(Self::Practice)).chain([Self::Stopping]).find(|step| step.name() == name)
     }
 
     pub fn name(self) -> &'static str {
@@ -56,6 +58,7 @@ impl Step {
             Self::Account => "account",
             Self::Microphone => "microphone",
             Self::Practice(exercise) => exercise.name(),
+            Self::Stopping => "stopping",
             Self::Ready => "ready",
             Self::Complete => "complete",
         }
@@ -73,6 +76,7 @@ pub struct Facts {
     pub microphone_denied: bool,
     pub requesting: Option<Permission>,
     pub shortcut: OpenShortcut,
+    pub stop_shortcut: OpenShortcut,
     pub running: bool,
     pub composer_hidden: bool,
     pub account_notice: Option<String>,
@@ -136,6 +140,7 @@ pub enum Event {
     MicrophoneAllowed,
     PermissionsChecked,
     Launched,
+    Stopped,
 }
 
 impl Event {
@@ -153,6 +158,7 @@ impl Event {
             "microphoneAllowed" => Self::MicrophoneAllowed,
             "permissionsChecked" => Self::PermissionsChecked,
             "launched" => Self::Launched,
+            "stopped" => Self::Stopped,
             _ => return None,
         })
     }
@@ -182,6 +188,10 @@ impl Setup {
                 step
             }
             Step::Practice(_) => Step::Microphone,
+            Step::Stopping => {
+                setup.practice = Some(setup.offered.clone());
+                step
+            }
             _ => setup.forward_from(step),
         };
         setup.enter(target);
@@ -216,6 +226,7 @@ impl Setup {
             }
             (Step::Practice(exercise), Event::Skip) => Some(self.after_practice(exercise)),
             (Step::Practice(exercise), Event::Advance) if self.achieved() => Some(self.after_practice(exercise)),
+            (Step::Stopping, Event::Continue | Event::Stopped) => Some(Step::Ready),
             (Step::Ready, Event::Done | Event::Closed) => Some(Step::Complete),
             (step, Event::Back) => self.back_from(step),
             _ => None,
@@ -231,7 +242,8 @@ impl Setup {
     }
 
     fn reverses_to(&self, target: Step) -> bool {
-        matches!(self.step, Step::Microphone | Step::Practice(_) | Step::Ready) && self.previous(self.step) == Some(target)
+        matches!(self.step, Step::Microphone | Step::Practice(_) | Step::Stopping | Step::Ready)
+            && self.previous(self.step) == Some(target)
     }
 
     fn previous(&self, step: Step) -> Option<Step> {
@@ -243,12 +255,13 @@ impl Setup {
             Step::Practice(exercise) => Some(
                 self.practice.as_ref().and_then(|practice| practice.before(exercise)).map_or(Step::Microphone, Step::Practice),
             ),
-            Step::Ready => self.practice.as_ref().map(|practice| Step::Practice(practice.last())),
+            Step::Stopping => self.practice.as_ref().map(|practice| Step::Practice(practice.last())),
+            Step::Ready => self.practice.as_ref().map(|_| Step::Stopping),
         }
     }
 
     fn after_practice(&self, exercise: Exercise) -> Step {
-        self.practice.as_ref().and_then(|practice| practice.after(exercise)).map_or(Step::Ready, Step::Practice)
+        self.practice.as_ref().and_then(|practice| practice.after(exercise)).map_or(Step::Stopping, Step::Practice)
     }
 
     fn achieved(&self) -> bool {
@@ -264,6 +277,7 @@ impl Setup {
             Step::Welcome | Step::Permissions | Step::Account => None,
             Step::Shortcut | Step::Microphone => Some(0.0),
             Step::Practice(exercise) => self.practice.as_ref().and_then(|practice| practice.progress(exercise)),
+            Step::Stopping => Some(STOPPING_SKY),
             Step::Ready | Step::Complete => Some(1.0),
         }
     }
@@ -281,6 +295,7 @@ impl Setup {
                 self.resume = Step::Microphone;
                 self.page = self.practice.as_ref().map(|practice| practice.page(exercise));
             }
+            Step::Stopping => self.resume = Step::Microphone,
             _ => {}
         }
     }
@@ -297,7 +312,7 @@ impl Setup {
             Step::Permissions => {
                 (self.permitted() && !self.reviewing_permissions).then(|| self.after_permissions())
             }
-            Step::Shortcut | Step::Account | Step::Microphone | Step::Practice(_) | Step::Ready => {
+            Step::Shortcut | Step::Account | Step::Microphone | Step::Practice(_) | Step::Stopping | Step::Ready => {
                 (!self.permitted()).then_some(Step::Permissions)
             }
             Step::Complete => (launched && !self.permitted()).then_some(Step::Permissions),
@@ -316,7 +331,7 @@ impl Setup {
 
     fn saved(&self) -> Step {
         match (self.resume, self.step) {
-            (Step::Microphone, Step::Practice(_)) => Step::Microphone,
+            (Step::Microphone, Step::Practice(_) | Step::Stopping) => Step::Microphone,
             (Step::Microphone, step) => step,
             (resume, _) => resume,
         }
@@ -350,13 +365,13 @@ impl Setup {
         } = self.facts;
         let windows = self.platform == Platform::Windows;
         let step = self.step;
-        let shortcut = match &self.facts.shortcut {
+        let held = |shortcut: &OpenShortcut, id: &str| match shortcut {
             OpenShortcut::Held(label) => Some(label.clone()),
             OpenShortcut::Unavailable => None,
-            OpenShortcut::Unknown => {
-                default_shortcut(self.platform, "open").map(|shortcut| shortcut.label(self.platform))
-            }
+            OpenShortcut::Unknown => default_shortcut(self.platform, id).map(|shortcut| shortcut.label(self.platform)),
         };
+        let shortcut = held(&self.facts.shortcut, "open");
+        let stop_shortcut = held(&self.facts.stop_shortcut, "stop");
         let phrase = match step {
             Step::Practice(exercise) => self.practice.as_ref().map(|practice| practice.exercise_phrase(exercise)),
             Step::Ready => Some(self.practice.as_ref().unwrap_or(&self.offered).finish_phrase()),
@@ -375,7 +390,12 @@ impl Setup {
             Step::Practice(_) => {
                 text(if running { "setup.practice.say" } else { "setup.practice.try" }, &[("phrase", json!(phrase))])
             }
+            Step::Stopping => text("setup.stopping.heading", &[]),
             Step::Ready | Step::Complete => text("setup.ready.heading", &[]),
+        };
+        let stopping = |form: &str| match &stop_shortcut {
+            Some(keys) => text(&format!("setup.stopping.{form}.shortcut"), &[("shortcut", json!(keys))]),
+            None => text(&format!("setup.stopping.{form}"), &[]),
         };
         let detail = match step {
             Step::Welcome => Some(text("setup.welcome.detail", &[])),
@@ -383,6 +403,7 @@ impl Setup {
             Step::Shortcut => shortcut.is_some().then(|| text("setup.shortcut.detail", &[])),
             Step::Account => Some(text("setup.account.detail", &[])),
             Step::Practice(exercise) => Some(text(&format!("setup.practice.{}.detail", exercise.name()), &[])),
+            Step::Stopping => Some(stopping("detail")),
             Step::Ready if running => Some(text("setup.ready.detail", &[("phrase", json!(phrase))])),
             // macOS asks through the system prompt; Windows has a privacy switch instead.
             Step::Microphone if windows => Some(text("windows.microphone.detail", &[])),
@@ -400,7 +421,7 @@ impl Setup {
                 "prominent": matches!(id, "continue" | "done"), "width": action_width(id)});
         let action = |id: &str, enabled: bool| titled(id, &format!("setup.action.{id}"), enabled);
         let actions = match step {
-            Step::Welcome | Step::Shortcut => vec![action("continue", true)],
+            Step::Welcome | Step::Shortcut | Step::Stopping => vec![action("continue", true)],
             Step::Permissions => vec![action("continue", capture && control)],
             Step::Account => vec![action("checkAgain", !checking_account), action("openChatGPT", true)],
             Step::Microphone if windows && microphone_denied => vec![
@@ -438,6 +459,14 @@ impl Setup {
         } else {
             vec![]
         };
+        let destination = if self.requires_account { "official" } else { "gateway" };
+        let disclosure = match step {
+            Step::Permissions => Some("screen"),
+            Step::Welcome if windows => Some("screen"),
+            Step::Microphone => Some("microphone"),
+            _ => None,
+        }
+        .map(|kind| text(&format!("setup.disclosure.{kind}.{destination}"), &[]));
         let achieved = self.achieved();
         let practice = self.page.as_ref().map(|page| {
             json!({
@@ -457,6 +486,8 @@ impl Setup {
             "saved": self.saved().name(),
             "heading": heading,
             "detail": detail,
+            "detailLabel": (step == Step::Stopping).then(|| stopping("label")),
+            "disclosure": disclosure,
             "note": note,
             "back": self.back_from(step).is_some(),
             // The open shortcut the shortcut step shows (Onboarding.swift:189-193).
@@ -465,7 +496,9 @@ impl Setup {
             "actions": actions,
             "permissions": permissions,
             "voiceCoach": step == Step::Microphone,
-            "composer": matches!(step, Step::Microphone | Step::Practice(_) | Step::Ready),
+            "composer": matches!(step, Step::Microphone | Step::Practice(_) | Step::Stopping | Step::Ready),
+            "stopping": step == Step::Stopping,
+            "escapeCloses": !running,
             "practice": practice,
             "sky": self.sky(),
             "returning": self.returning,
@@ -584,15 +617,44 @@ mod tests {
                 assert!(!setup.apply(Event::Advance), "{exercise:?} is not achieved");
                 assert!(setup.apply(Event::Skip));
             }
+            assert_eq!((setup.step, setup.saved()), (Step::Stopping, Step::Microphone));
+            assert!(setup.apply(Event::Continue));
             assert_eq!((setup.step, setup.saved()), (Step::Ready, Step::Ready));
+            assert!(setup.apply(Event::Back));
+            assert!(setup.returning);
+            assert_eq!((setup.step, setup.saved()), (Step::Stopping, Step::Microphone));
             assert!(setup.apply(Event::Back));
             assert!(setup.returning);
             assert_eq!((setup.step, setup.saved()), (Step::Practice(Exercise::ExpenseForm), Step::Microphone));
             assert!(setup.apply(Event::Skip));
+            assert!(setup.apply(Event::Stopped));
             assert!(setup.apply(Event::Closed));
             assert_eq!(setup.step, Step::Complete);
         }
         let mut ready = Setup::open(Platform::MacOS, Some("ready"), true, None);
         assert!(!ready.apply(Event::Back), "no practice to return to");
+    }
+
+    #[test]
+    fn stopping_follows_the_last_exercise_and_only_a_stop_or_continue_leaves_it() {
+        let mut setup = Setup::open(Platform::MacOS, Some("microphone"), true, None);
+        assert!(setup.apply(Event::MicrophoneAllowed));
+        for _ in 0..3 {
+            assert!(setup.apply(Event::Skip));
+        }
+        assert_eq!(setup.step, Step::Stopping);
+        for event in [Event::Skip, Event::Advance, Event::Done, Event::Closed, Event::Shortcut] {
+            assert!(!setup.apply(event), "{}", setup.step.name());
+        }
+        assert!(!permissions(&mut setup, true, Event::PermissionsChecked));
+        setup.facts = Facts { capture: true, control: true, ..Facts::default() };
+        assert!(setup.apply(Event::Stopped));
+        assert_eq!(setup.step, Step::Ready);
+        assert!(!setup.apply(Event::Stopped), "a stop elsewhere changes nothing");
+
+        let mut opened = Setup::open(Platform::Windows, Some("stopping"), false, None);
+        assert_eq!((opened.step, opened.saved()), (Step::Stopping, Step::Microphone));
+        assert!(opened.apply(Event::Back));
+        assert_eq!(opened.step, Step::Practice(Exercise::ExpenseForm));
     }
 }

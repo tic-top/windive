@@ -294,6 +294,18 @@ class OfficialPromptTests(unittest.TestCase):
         self.assertTrue(prompt.startswith("Custom rules.\nSession capabilities (data):\n```json\n{\n  \"capabilities\""))
 
 
+class PictureOrderTests(unittest.TestCase):
+    def test_the_picture_comes_before_every_word_of_its_turn(self):
+        stream = sglang_session.SglangStreamSession(None, "macos", profile="qwen3_omni")
+        turn = sglang_session.TurnInput(monotonic_s=5.0, frame_time_s=4.9, held_modifiers=[], confirmed_commands=[], image=object(), image_size=(1024, 576),
+                                        words=["User (task1): open Notes"], audio_pcm=bytes(sglang_session.SLOT_BYTES))
+        for first in (True, False):
+            said = stream.build_chunk(turn, first).rpartition("<|im_start|>user\n")[2]
+            self.assertTrue(said.startswith(sglang_session.QWEN_IMAGE + "\n\n"), said[:80])
+            self.assertEqual(said.count(sglang_session.QWEN_IMAGE), 1)
+            self.assertLess(said.index("User (task1)"), said.index("<|audio_start|>"))
+
+
 class ThousandTests(unittest.TestCase):
     size = 1024, 576
     lines = ("move512,288", "move 1023,575 200", "move512,+20", "confirm 5000 200,300 : send 3,4 mails", "canvas a 100,100,600,400 : Plan 1,2",

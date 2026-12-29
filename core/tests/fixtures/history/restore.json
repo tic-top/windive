@@ -1161,6 +1161,218 @@
   },
   {
    "op": "restore",
+   "as": "limited",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "newer"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "limited",
+   "event": {
+    "$let": "confirmed"
+   }
+  },
+  {
+   "op": "receive",
+   "on": "limited",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "stream": "gzip-binary-v1",
+      "max_bytes": "135123"
+     }
+    ]
+   },
+   "now": 3,
+   "error": "invalidRequest"
+  },
+  {
+   "op": "receive",
+   "on": "limited",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "stream": "gzip-binary-v1",
+      "max_bytes": 1.5
+     }
+    ]
+   },
+   "now": 3,
+   "error": "invalidRequest"
+  },
+  {
+   "op": "receive",
+   "on": "limited",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "stream": "gzip-binary-v1",
+      "max_bytes": 135123
+     }
+    ]
+   },
+   "now": 3,
+   "stream": {
+    "origin_revision": 7,
+    "item_keys": 7,
+    "pages": [
+     [
+      {
+       "id": "session3/window0/item000002",
+       "text": {
+        "$let": "text"
+       },
+       "kind": "user_text",
+       "task_ids": [
+        1
+       ],
+       "expires_at": 10
+      }
+     ]
+    ],
+    "stopped_at": 1
+   }
+  },
+  {
+   "op": "restore",
+   "as": "roomy",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "newer"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "roomy",
+   "event": {
+    "$let": "confirmed"
+   }
+  },
+  {
+   "op": "receive",
+   "on": "roomy",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "stream": "gzip-binary-v1",
+      "max_bytes": 200000
+     }
+    ]
+   },
+   "now": 3,
+   "stream": {
+    "origin_revision": 7,
+    "item_keys": 7,
+    "pages": [
+     [
+      {
+       "id": "session3/window0/item000002",
+       "text": {
+        "$let": "text"
+       },
+       "kind": "user_text",
+       "task_ids": [
+        1
+       ],
+       "expires_at": 10
+      }
+     ],
+     [
+      {
+       "id": "session3/window0/item000001",
+       "text": {
+        "$let": "text"
+       },
+       "kind": "user_text",
+       "task_ids": [
+        1
+       ],
+       "expires_at": 11
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "op": "restore",
+   "as": "tight",
+   "session_id": "peer",
+   "history": {
+    "$let": "fields"
+   },
+   "revision": 7,
+   "user_text": [
+    {
+     "$let": "older"
+    },
+    {
+     "$let": "newer"
+    }
+   ]
+  },
+  {
+   "op": "receive",
+   "on": "tight",
+   "event": {
+    "$let": "confirmed"
+   }
+  },
+  {
+   "op": "receive",
+   "on": "tight",
+   "event": {
+    "$merge": [
+     {
+      "$let": "request"
+     },
+     {
+      "stream": "gzip-binary-v1",
+      "max_bytes": -1
+     }
+    ]
+   },
+   "now": 3,
+   "stream": {
+    "origin_revision": 7,
+    "item_keys": 7,
+    "pages": [],
+    "stopped_at": 0
+   }
+  },
+  {
+   "op": "restore",
    "as": "interrupted",
    "session_id": "peer",
    "history": {

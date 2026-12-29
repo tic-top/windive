@@ -366,7 +366,11 @@ impl Store {
         if other_alive || self.epoch.is_some() {
             return Err(Failure::OtherWriter);
         }
-        let ((), persist) = self.write(|data| retention::clear_shared(data, update))?;
+        let ((), persist) = self.write(|data| {
+            data.head.session.id = None;
+            data.head.session.confirmed = false;
+            retention::clear_shared(data, update)
+        })?;
         Ok(Outcome { persist, ..Outcome::default() })
     }
 

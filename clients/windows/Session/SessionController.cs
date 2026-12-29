@@ -183,7 +183,7 @@ sealed partial class SessionController : IDisposable
     }
 
     internal SessionController(string[] args, RealtimeHistory.Continuation? previous, bool probe,
-        RunSettings settings, ISessionHost host, RealtimeAnnotations? kept = null)
+        RunSettings settings, ISessionHost host, RealtimeAnnotations? kept = null, TimeProvider? voiceClock = null)
     {
         this.host = host;
         annotations = kept ?? new RealtimeAnnotations();
@@ -196,7 +196,7 @@ sealed partial class SessionController : IDisposable
         ListenToUsage();
         sound = probe ? _ => { } : NativeSound.Play;
         VoiceCues = new VoiceCues(played => sound(played),
-            error => Post(() => Stop(StopCause.ControlError, false, error.Message, failure: error)));
+            error => Post(() => Stop(StopCause.ControlError, false, error.Message, failure: error)), voiceClock);
         Runner = new CommandRunner(this, host);
         pattern = args.SequenceEqual(["--realtime", "--pattern"]);
         // `--realtime` alone opens the window with an empty task, like the macOS composer;

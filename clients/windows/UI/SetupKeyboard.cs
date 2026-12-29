@@ -5,7 +5,8 @@ sealed class SetupKeyboard : IMessageFilter, IDisposable
     const int KeyDown = 0x100, KeyUp = 0x101, SystemKeyDown = 0x104, SystemKeyUp = 0x105, Extended = 1 << 24;
     const float Corner = 3, OutlineCorner = 4, OuterCorner = 11, OutlineWidth = 2.5f, LightSize = 3, LightInset = 5;
     const ushort BottomLeft = 63, BottomRight = 124;
-    static readonly Color Shortcut = Color.FromArgb(0, 122, 255), Other = Color.FromArgb(119, 119, 119), LightColor = Color.FromArgb(171, 255, 0);
+    internal static readonly Color Shortcut = Color.FromArgb(0, 122, 255);
+    static readonly Color Other = Color.FromArgb(119, 119, 119), LightColor = Color.FromArgb(171, 255, 0);
 
     readonly Control owner;
     readonly SetupKeyboardMotion motion = new();
@@ -45,7 +46,6 @@ sealed class SetupKeyboard : IMessageFilter, IDisposable
     internal void Paint(Graphics g, double now, double opacity)
     {
         using var centred = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        using var cap = new SolidBrush(Faded(Color.White, 0.14 * opacity));
         using var ink = new SolidBrush(Faded(Color.White, 0.9 * opacity));
         foreach (var key in VisualMotion.Keys)
         {
@@ -53,17 +53,8 @@ sealed class SetupKeyboard : IMessageFilter, IDisposable
             var color = motion.Belongs(key.Code) ? Shortcut : Other;
             var area = Area(key, 0);
             using (var shape = Rounded(area, Corner, OuterCorner, key.Code))
-            using (var glow = new SolidBrush(Faded(color, look.Fill * opacity)))
-            {
-                g.FillPath(cap, shape);
-                if (key.Code != SetupKeyboardMotion.CapsLock) g.FillPath(glow, shape);
-            }
-            if (look.Outline > 0 && key.Code != SetupKeyboardMotion.CapsLock)
-            {
-                using var shape = Rounded(Area(key, look.Spread), OutlineCorner, OuterCorner + 1, key.Code);
-                using var pen = new Pen(Faded(color, look.Outline * opacity), OutlineWidth);
-                g.DrawPath(pen, shape);
-            }
+            using (var outline = Rounded(Area(key, look.Spread), OutlineCorner, OuterCorner + 1, key.Code))
+                PaintCap(g, shape, outline, look, color, opacity, key.Code != SetupKeyboardMotion.CapsLock);
             g.DrawString(SetupKeyboardMotion.Labels[key.Code], label, ink, area, centred);
         }
         if (!locked) return;
@@ -71,6 +62,21 @@ sealed class SetupKeyboard : IMessageFilter, IDisposable
         var caps = Area(VisualMotion.Keys.First(key => key.Code == SetupKeyboardMotion.CapsLock), 0);
         g.FillEllipse(light, caps.Left + LightInset - LightSize / 2, caps.Top + LightInset - LightSize / 2, LightSize, LightSize);
     }
+
+    internal static void PaintCap(Graphics g, GraphicsPath shape, GraphicsPath outline, VisualMotion.KeyLook look, Color color,
+        double opacity, bool lights = true)
+    {
+        using (var cap = new SolidBrush(Faded(Color.White, 0.14 * opacity)))
+            g.FillPath(cap, shape);
+        if (!lights) return;
+        using (var glow = new SolidBrush(Faded(color, look.Fill * opacity)))
+            g.FillPath(glow, shape);
+        if (look.Outline <= 0) return;
+        using var pen = new Pen(Faded(color, look.Outline * opacity), OutlineWidth);
+        g.DrawPath(pen, outline);
+    }
+
+    internal static GraphicsPath Rounded(RectangleF area, float corner) => Rounded(area, corner, corner, 0);
 
     static RectangleF Area(VisualMotion.Key key, double spread)
     {

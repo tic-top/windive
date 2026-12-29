@@ -9,10 +9,10 @@ static class ReservationChecks
     static readonly JsonObject Body = new() { ["session"] = new JsonObject { ["type"] = "skydive" } };
     static ReservationCore.Offer Offer => new("http://127.0.0.1/realtime/sd", null, null, Body);
 
-    static TailRtcPeer Open(bool reserving) => new(true, NativeLoopback.Executable, sendAudio: true,
+    static TailRtcPeer Open(bool reserving, ManualTime time) => new(true, NativeLoopback.Executable, sendAudio: true,
         openInput: () => throw new Exception("Reservation opened an input."))
     {
-        Reserving = reserving, OfferLifetime = reserving ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(8),
+        Time = time, Reserving = reserving, OfferLifetime = reserving ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(8),
         Limits = (10, reserving ? ApplicationCore.Startup.ReservedChannelSeconds : ApplicationCore.Startup.ChannelSeconds)
     };
 
@@ -30,7 +30,8 @@ static class ReservationChecks
     {
         using var service = new NativeLoopback(new NativePeerTransport(duplexAudio: true));
         using var dead = refusal is { } code ? new DeadEnd(code) : null;
-        var environment = new ConnectionReservation.Environment(() => true, () => false, () => Open(true), async (peer, stop) =>
+        var time = new ManualTime();
+        var environment = new ConnectionReservation.Environment(() => true, () => false, () => Open(true, time), async (peer, stop) =>
         {
             var native = (TailRtcPeer)peer;
             native.PrepareOffer();
@@ -45,7 +46,7 @@ static class ReservationChecks
 
         var claim = await reservation.Take(Offer, token) ?? throw new Exception("The reservation was not usable.");
         using var ordinary = new NativeLoopback(new NativePeerTransport(duplexAudio: true));
-        await using var line = new PeerLine(Open(false));
+        await using var line = new PeerLine(Open(false, time));
         List<string?> sessions = [];
         var opened = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var peer = new ReservedPeer(claim, line, () => Task.CompletedTask, sessions.Add);
@@ -53,16 +54,21 @@ static class ReservationChecks
         service.Opened += () => service.Send("\"reserved\"");
         ordinary.Opened += () => ordinary.Send("\"ordinary\"");
         int posted = 0;
-        long started = Stopwatch.GetTimestamp();
-        await peer.StartAsync(offer => { posted++; return ordinary.AnswerAsync(offer); }, token);
-        var elapsed = Stopwatch.GetElapsedTime(started);
-        var greeting = await opened.Task.WaitAsync(TimeSpan.FromSeconds(3), token);
+        var start = peer.StartAsync(offer => { posted++; return ordinary.AnswerAsync(offer); }, token);
+        if (refusal == 0)
+        {
+            var silence = TimeSpan.FromSeconds(ApplicationCore.Startup.ReservedChannelSeconds);
+            while (!time.Armed(silence) && !start.IsCompleted) await Task.Delay(5, token);
+            if (start.IsCompleted || posted != 0) throw new Exception("0: fell back before the reserved line was silent.");
+            time.Advance(silence);
+        }
+        await start;
+        var greeting = await opened.Task.WaitAsync(token);
         bool fallback = refusal != null;
         if (greeting != (fallback ? "\"ordinary\"" : "\"reserved\"") || posted != (fallback ? 1 : 0))
             throw new Exception($"{refusal}: {greeting} after {posted} requests.");
         if (!sessions.SequenceEqual(fallback ? new string?[] { "reserved", null } : ["reserved"]))
             throw new Exception($"{refusal}: sessions {string.Join(", ", sessions)}.");
-        if (refusal == 0 ? elapsed.TotalSeconds is < 5 or > 8 : elapsed.TotalSeconds > 4) throw new Exception($"{refusal}: opened after {elapsed}.");
         if (!reservation.IsEmpty) throw new Exception("The reservation was not cleared.");
         peer.Send("\"hello\"");
     }
@@ -76,13 +82,12 @@ static class ReservationChecks
                 if (!start.ArgumentList.Contains("--reserve")) throw new Exception("Missing --reserve.");
                 return helper = Process.Start(start);
             })
-        { Reserving = true, OfferLifetime = Timeout.InfiniteTimeSpan };
+        { Time = new ManualTime(), Reserving = true, OfferLifetime = Timeout.InfiniteTimeSpan };
         peer.PrepareOffer();
         await peer.Offer.WaitAsync(token);
         if (peer.Expired) throw new Exception("A reserved offer expired.");
         helper!.StandardInput.Close();
-        for (var watch = Stopwatch.StartNew(); !peer.Expired; await Task.Delay(5, token))
-            if (watch.Elapsed > TimeSpan.FromSeconds(3)) throw new Exception("The helper outlived its client.");
+        while (!peer.Expired) await Task.Delay(5, token);
     }
 
     sealed class DeadEnd : IDisposable

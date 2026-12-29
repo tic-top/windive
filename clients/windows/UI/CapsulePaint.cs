@@ -51,6 +51,33 @@ static class CapsulePaint
         g.SmoothingMode = smoothing;
     }
 
+    internal static void StopSymbol(Graphics g, RectangleF area, double opacity = 1, Color? edge = null)
+    {
+        float side = Math.Min(area.Width, area.Height), square = side * 0.375f, corner = side * 0.16f;
+        float x = area.X + (area.Width - side) / 2, y = area.Y + (area.Height - side) / 2;
+        var smoothing = g.SmoothingMode;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var face = new SolidBrush(Faded(Color.White, opacity)))
+            g.FillEllipse(face, x, y, side, side);
+        if (edge is { } ring)
+        {
+            using var pen = new Pen(Faded(ring, opacity), Math.Max(1, side / 16));
+            g.DrawEllipse(pen, x, y, side, side);
+        }
+        float left = x + (side - square) / 2, top = y + (side - square) / 2;
+        using (var shape = new GraphicsPath())
+        using (var fill = new SolidBrush(Faded(Color.FromArgb(184, 184, 185), opacity)))
+        {
+            shape.AddArc(left, top, corner, corner, 180, 90);
+            shape.AddArc(left + square - corner, top, corner, corner, 270, 90);
+            shape.AddArc(left + square - corner, top + square - corner, corner, corner, 0, 90);
+            shape.AddArc(left, top + square - corner, corner, corner, 90, 90);
+            shape.CloseFigure();
+            g.FillPath(fill, shape);
+        }
+        g.SmoothingMode = smoothing;
+    }
+
     static Color Faded(Color color, double opacity) => Color.FromArgb((int)Math.Round(255 * Math.Clamp(opacity, 0, 1)), color);
 
     internal static Color Mixed(Color ink, Color back, double opacity)

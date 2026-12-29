@@ -99,7 +99,7 @@ row while System Settings is in front. `sidebarClick` takes a released click,
 The exercises live on the setup handle. `open` accepts `practice`, the settings the
 original gets from its server (`screens`, `phrases`, `calendar_variant`,
 `expense_item_count`); absent or invalid settings mean the default three. `practice`
-takes an `action`: `edit` {`field`, `text`}, `leave` {`field`} and `submit` for the form,
+takes an `action`: `edit` {`field`, `text`} and `leave` {`field`} for the form,
 `day` {`second`}, `select` {`y` in minutes}, `nudge` {`later`} and `schedule` for the
 calendar, `drag` {`edge`, `x`, `width`}, `nudge` {`edge`, `later`} and `save` for the
 podcast, `toggle` {`row`} and `remove` for the ledger. The view's `practice` holds the

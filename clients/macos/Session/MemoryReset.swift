@@ -18,7 +18,7 @@ extension SessionController {
                 try TaskLedger.clearShared(in: taskLocation, accountID: account, target: target)
             }
         } catch TaskLedger.Failure.otherSession {
-            return UICore.text("clearMemory.changed")
+            return UICore.text("notice.otherSession")
         } catch {
             return UICore.text("notice.tasksNotCleared")
         }

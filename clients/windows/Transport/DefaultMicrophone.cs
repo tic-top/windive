@@ -29,6 +29,7 @@ sealed class DefaultMicrophone(Func<INativeAudioInput> openInput, IMicrophoneDev
     CancellationTokenRegistration cancellation;
     bool ready, enabled, disposed;
 
+    internal TimeProvider Time { get; set; } = TimeProvider.System;
     public bool Enabled { get { lock (gate) return enabled; } }
     public double Level { get { lock (gate) return stream?.Level ?? 0; } }
 
@@ -105,7 +106,7 @@ sealed class DefaultMicrophone(Func<INativeAudioInput> openInput, IMicrophoneDev
             case MicrophoneCore.ActionType.Start:
                 Close();
                 revision = action.Revision;
-                try { stream = new(openInput, Pump, lastPacketAt); }
+                try { stream = new(openInput, Pump, lastPacketAt, Time); }
                 catch (Exception error)
                 {
                     cause = error;

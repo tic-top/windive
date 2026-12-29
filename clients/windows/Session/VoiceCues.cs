@@ -1,12 +1,11 @@
-using System.Diagnostics;
-
-sealed class VoiceCues(Action<ApplicationCore.VoiceSound> sound, Action<Exception> failed)
+sealed class VoiceCues(Action<ApplicationCore.VoiceSound> sound, Action<Exception> failed, TimeProvider? clock = null)
 {
+    readonly TimeProvider time = clock ?? TimeProvider.System;
     IRealtimePeer? microphone;
     long microphoneStartsAt;
     CancellationTokenSource? opening;
 
-    double Remaining => (microphoneStartsAt - Stopwatch.GetTimestamp()) * 1000.0 / Stopwatch.Frequency;
+    TimeSpan Remaining => time.GetElapsedTime(time.GetTimestamp(), microphoneStartsAt);
 
     internal void Play(ApplicationCore.VoiceCue? cue)
     {
@@ -14,7 +13,7 @@ sealed class VoiceCues(Action<ApplicationCore.VoiceSound> sound, Action<Exceptio
         switch (cue.Sound)
         {
             case ApplicationCore.VoiceSound.Start:
-                microphoneStartsAt = Stopwatch.GetTimestamp() + (long)Math.Ceiling(cue.MicrophoneDelay * Stopwatch.Frequency);
+                microphoneStartsAt = time.GetTimestamp() + (long)Math.Ceiling(cue.MicrophoneDelay * time.TimestampFrequency);
                 break;
             case ApplicationCore.VoiceSound.End:
                 try { SetMicrophone(false, microphone); }
@@ -30,7 +29,7 @@ sealed class VoiceCues(Action<ApplicationCore.VoiceSound> sound, Action<Exceptio
         opening?.Cancel();
         opening = null;
         microphone = peer;
-        if (enabled && peer != null && Remaining > 0) _ = OpenAsync(peer, (opening = new()).Token);
+        if (enabled && peer != null && Remaining > TimeSpan.Zero) _ = OpenAsync(peer, (opening = new()).Token);
         else peer?.SetMicrophoneEnabled(enabled);
     }
 
@@ -38,7 +37,7 @@ sealed class VoiceCues(Action<ApplicationCore.VoiceSound> sound, Action<Exceptio
     {
         try
         {
-            while (Remaining is > 0 and var wait) await Task.Delay((int)Math.Ceiling(wait), token);
+            for (var wait = Remaining; wait > TimeSpan.Zero; wait = Remaining) await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(wait.TotalMilliseconds)), time, token);
             token.ThrowIfCancellationRequested();
             peer.SetMicrophoneEnabled(true);
         }

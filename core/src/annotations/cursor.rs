@@ -380,18 +380,26 @@ pub struct Cursors {
     pub reduced: bool,
     pub haste: Option<f64>,
     wholes: Vec<(u64, Rect)>,
+    openings: Vec<(u64, Rect)>,
     dirty: Option<Rect>,
+    drawn: [Option<u64>; 2],
+    shifts: [Option<u64>; 4],
 }
 
 impl Cursors {
     pub fn reserve(&mut self, labels: usize) {
         self.wholes.reserve(labels);
+        self.openings.reserve(labels);
     }
 
     pub fn describe(&mut self, note: Note, now: f64) {
         match self.wholes.iter_mut().find(|(key, _)| *key == note.key) {
             Some((_, whole)) => *whole = note.whole,
             None => self.wholes.push((note.key, note.whole)),
+        }
+        let body = note.layout.body;
+        if body.width > 0.0 && body.height > 0.0 && self.opening(note.key).is_none() {
+            self.openings.push((note.key, body));
         }
         let (haste, reduced) = (self.haste.is_some(), self.reduced);
         for cursor in &mut self.cursors {
@@ -405,8 +413,13 @@ impl Cursors {
         one.max_x() <= other.x || other.max_x() <= one.x || one.max_y() <= other.y || other.max_y() <= one.y
     }
 
+    pub fn opening(&self, key: u64) -> Option<Rect> {
+        self.openings.iter().find(|(known, _)| *known == key).map(|(_, body)| *body)
+    }
+
     pub fn keep(&mut self, mut known: impl FnMut(u64) -> bool) {
         self.wholes.retain(|(key, _)| known(*key));
+        self.openings.retain(|(key, _)| known(*key));
     }
 
     pub fn sprite(&mut self, index: usize, now: f64) -> Option<Sprite> {
@@ -416,13 +429,28 @@ impl Cursors {
         for rect in [before, sprite.map(|sprite| sprite.extent)].into_iter().flatten() {
             self.dirty = Some(self.dirty.map_or(rect, |dirty| union(dirty, rect)));
         }
+        let label = sprite.filter(|sprite| sprite.platter).map(|sprite| sprite.mark);
+        let drew = std::mem::replace(&mut self.drawn[index], label);
+        self.shift(drew);
+        self.shift(label);
         sprite
+    }
+
+    fn shift(&mut self, key: Option<u64>) {
+        if key.is_none() || self.shifts.contains(&key) {
+            return;
+        }
+        if let Some(slot) = self.shifts.iter_mut().find(|slot| slot.is_none()) {
+            *slot = key;
+        }
     }
 
     pub fn drop(&mut self, index: usize) {
         if let Some(extent) = std::mem::take(&mut self.cursors[index]).extent {
             self.dirty = Some(self.dirty.map_or(extent, |dirty| union(dirty, extent)));
         }
+        let drew = self.drawn[index].take();
+        self.shift(drew);
     }
 
     pub fn clear(&mut self) {
@@ -430,14 +458,15 @@ impl Cursors {
         self.drop(1);
         self.haste = None;
         self.wholes.clear();
+        self.openings.clear();
     }
 
     pub fn alive(&self, now: f64) -> bool {
         self.cursors.iter().any(|cursor| cursor.alive(now))
     }
 
-    pub fn dirty(&mut self) -> Option<Rect> {
-        self.dirty.take()
+    pub fn dirty(&mut self) -> Option<(Rect, [Option<u64>; 4])> {
+        Some((self.dirty.take()?, std::mem::take(&mut self.shifts)))
     }
 }
 

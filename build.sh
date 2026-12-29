@@ -116,7 +116,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>SUScheduledCheckInterval</key><integer>21600</integer>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSMicrophoneUsageDescription</key><string>Share your voice with Skydive when you turn on the microphone.</string>
+    <key>NSMicrophoneUsageDescription</key><string>OpenSkydive uses your mic for voice control. If it can hear a private conversation, get everyone’s permission first.</string>
 </dict>
 </plist>
 PLIST

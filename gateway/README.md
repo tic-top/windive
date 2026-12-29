@@ -45,12 +45,13 @@ SD_BACKEND=sglang SD_SGLANG_URL=http://127.0.0.1:30000 uv run --directory gatewa
 SGLang 1.0.0 需要打两个补丁，在它的源码目录运行：
 
 ```bash
-patch -p1 < /path/to/gateway/patches/sglang-qwen3-omni-audio-batch.patch
+patch -p1 < /path/to/gateway/patches/sglang-qwen3-omni-sound.patch
+patch -p1 < /path/to/gateway/patches/sglang-qwen3-omni-sound-positions.patch
 patch -p1 < /path/to/gateway/patches/sglang-interrupted-reply.patch
 ```
 
-- 第一个用于 Qwen3-Omni。它把同一批里各会话的声音直接拼接，长度不同就会报错并退出整个服务。
-- 第二个用于打断。流式会话的回答被中止时，它会重复释放缓存，之后其他请求的答案也会变差。补丁让已写出内容的回答按正常结束处理。
+- 前两个用于 Qwen3-Omni，必须一起打：各会话长度不同的声音能拼成一批，每段声音编码后去掉开头 2 秒前文的 26 个词元，词元数和位置只按新声音算。没打补丁的服务会把前文当成新声音。
+- 第三个用于打断。流式会话的回答被中止时，它会重复释放缓存，之后其他请求的答案也会变差。补丁让已写出内容的回答按正常结束处理。
 
 保留默认的 `SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_IDLE`，关掉它只会掩盖缓存错误。
 
@@ -63,7 +64,8 @@ patch -p1 < /path/to/gateway/patches/sglang-interrupted-reply.patch
 两个后端都使用官方 Skydive 的提示词和命令写法，另有一组只在网关执行的命令，让一次连接跨多个上下文窗口继续做事。程序里的动作名就是官方的命令 ID，没有另一套名字。原来的 `json`、`compact`、`extended` 写法和聊天后端的 JSON 动作都已删除，只学过这些写法的模型不能再接入。
 
 - 提示词：私有文件 `official_prompt.md` 存在时原样使用，只把 `Session capabilities (data)` 的 JSON 换成当前客户端的能力（`capabilities`、`inspect`、`command_extensions`、`keyboard.keys`、`keyboard.symbolic_hotkeys`、`drawing`、`timing`、`task_state_enabled`、`desktop_command_allowlist`），Windows 客户端再改写描述桌面的那一句。`keyboard.keys` 是常用键名加客户端声明的特殊键。设 `SD_SYSTEM_PROMPT_FILE` 时改用该文件；两者都没有时用 `official_prompt.py` 里自写的简版提示词，命令写法相同。
-- 坐标：默认照官方写画面像素。`SD_COORDINATES=thousand` 时提示词改为横竖都写 0 到 1000 的整数，网关按当前画面换算成像素再检查和下发，客户端收到的不变；回显给模型的仍是它自己写的数。千问底座天生这样写：510 道真实截图题里，要求它写像素，按 0 到 1000 读能点中 47.1%，按像素读只有 0.6%。只用于按这种写法训练的模型。
+- 画面放在每轮的最前面，再写时间、任务和用户的话，声音在最后。
+- 坐标：默认照官方写画面像素。`SD_COORDINATES=thousand` 时提示词改为横竖都写 0 到 1000 的整数，网关按当前画面换算成像素再检查和下发，客户端收到的不变；回显给模型的仍是它自己写的数。千问底座天生这样写。只用于按这种写法训练的模型。
 - 桌面命令（`official_dsl.py`）：`moveX,Y [SPEED]`（不带符号是画面像素，带 `+`/`-` 是相对的桌面点，两轴可混用，绝对值不超过 32768）、`click[ BUTTON]`、`drag[ BUTTON]`、`scrollDY[,DX]`、单独一行的键名或系统快捷名、`press CHAR`、`text TEXT`、`hold KEY|CHAR`、`release`、`sleep[MS]`、`wait TIMESTAMP`、`inspect`、`hangup`、`confirm MS X,Y : ACTION`、`confirm cancel`，以及 `text1`、`bg`、`pen`–`pen7`、`eraser`/`erase`、`selection`、`angle`、`clear`、`canvas`、`canvas-list` 画图命令。每行直接对应一条客户端命令（`computer.move` 的 `absolute`/`relative`、`computer.press` 的 `key`/`character`、`computer.ink` 的 `tool`/`gesture`、`computer.confirm.cancel` 等），能力和 `desktop_command_allowlist` 按官方命令 ID 检查。`wait` 的时间按回执对齐的客户端时钟换算成 `computer.wait`，尚未对齐时改发等长的 `computer.sleep`。
 - 空回答等于看下一帧，不算读不懂。旧写法的 `wait`、`finish`、`<SILENT>` 和 JSON 都读不懂。
 - 观察：每轮依次给出 `Monotonic time`、`Frame time`、`Held modifiers`、`Confirmed commands`（附上客户端报告的单调秒）、`Display N cursor M (x,y)` 和客户端原样发来的 `NACK user-input scope=K since=S latest=L`。 随后是用户的话 `User (task1): …`（语音转写为 `User said: …`，都用原话；几句话一起到时按先后各占一行，打字的各带自己的任务编号）、服务端命令的输出、没有执行的命令和原因，最后是声音和画面。除了提示词和客户端程序里有依据的这些行，其余只写普通句子，不加自造的方括号标签；官方怎样排列用户原话和服务端命令的输出没有证据。
@@ -96,7 +98,7 @@ patch -p1 < /path/to/gateway/patches/sglang-interrupted-reply.patch
 
 默认用 SenseVoice 本地识别。原始音频留在本机，转写文字随截图发给 Magpie。更换模式前先停掉当前网关。
 
-- `SD_ASR=native` 不经任何外部 ASR，直接用 PyAV 将 WebRTC Opus 实时重采样为 16 kHz 单声道 PCM 存入环形缓冲，连接期间不检测人声，也不判断是否说完：模型一空下来就取走上次之后的全部音频，静音也送，由模型决定动作或返回空回答。每次至少 80 ms（一个音频 token），最多保留 30 秒。需要 `SD_BACKEND=sglang`。收到 `audio_clear` 立即清空缓冲。
+- `SD_ASR=native` 不经任何外部 ASR，直接用 PyAV 将 WebRTC Opus 实时重采样为 16 kHz 单声道 PCM 存入环形缓冲，连接期间不检测人声，也不判断是否说完：模型一空下来就取走上次之后的全部整格声音，静音也送，由模型决定动作或返回空回答。一格固定 240 ms（3 个音频词元），不满一格的留到下次，模型忙久了就一次送几格，最多保留 30 秒。每格都带着它前面的 2 秒一起送，模型服务编码后只留新的 240 ms，所以格式不随网速和模型快慢变，编码时又看得到前文。需要 `SD_BACKEND=sglang`。收到 `audio_clear` 立即清空缓冲。
 - `SD_ASR=sensevoice` 使用网关自身锁定的 `sherpa-onnx-node` 在本机转写，约每 1.5 秒更新一次中间结果。首次安装时执行下方下载命令。
 
 ```bash

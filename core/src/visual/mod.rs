@@ -8,6 +8,7 @@ pub mod keyframes;
 pub mod onboarding;
 pub mod receipt;
 pub mod sky;
+pub mod stopping;
 
 fn mix(from: f64, to: f64, fraction: f64) -> f64 {
     from + (to - from) * fraction

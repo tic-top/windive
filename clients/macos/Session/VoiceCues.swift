@@ -5,16 +5,18 @@ import Foundation
 final class VoiceCues {
     private let sound: (ApplicationCore.VoiceSound) -> Void
     private weak var microphone: SkydiveRealtimePeer?
-    private var microphoneStartsAt: ContinuousClock.Instant?
+    private var microphoneStartsAt: Double?
     private var opening: Task<Void, Never>?
     var failed: (Error) -> Void = { _ in }
+    var clock = { ProcessInfo.processInfo.systemUptime }
+    var pause: (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
 
     init(sound: @escaping (ApplicationCore.VoiceSound) -> Void = { _ in }) { self.sound = sound }
 
     func play(_ cue: ApplicationCore.VoiceCue?) {
         guard let cue else { return }
         switch cue.sound {
-        case .start: microphoneStartsAt = .now + .seconds(cue.microphoneDelay)
+        case .start: microphoneStartsAt = clock() + cue.microphoneDelay
         case .end: setMicrophone(false, on: microphone)
         }
         sound(cue.sound)
@@ -36,12 +38,15 @@ final class VoiceCues {
             return
         }
         guard let startsAt = microphoneStartsAt else { return }
-        guard startsAt > .now else {
+        guard startsAt > clock() else {
             apply(true, to: peer)
             return
         }
+        let clock = clock, pause = pause
         opening = Task { [weak self, weak peer] in
-            do { try await Task.sleep(until: startsAt, clock: .continuous) } catch { return }
+            do {
+                while !Task.isCancelled, case let wait = startsAt - clock(), wait > 0 { try await pause(wait) }
+            } catch { return }
             guard !Task.isCancelled else { return }
             self?.apply(true, to: peer)
         }

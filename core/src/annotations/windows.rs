@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde_json::{Value, json};
 
 use super::board::{Mark, Surface};
@@ -58,7 +60,7 @@ impl Region {
         self.hidden || self.covers.iter().any(|cover| encloses(*cover, self.placed()))
     }
 
-    fn apart(&self, area: Rect) -> bool {
+    pub(super) fn apart(&self, area: Rect) -> bool {
         self.hidden || !self.covers.is_empty() || !encloses(area, self.placed())
     }
 
@@ -121,6 +123,15 @@ pub(super) fn union(a: Rect, b: Rect) -> Rect {
 
 pub(super) fn grown(rect: Rect, by: f64) -> Rect {
     Rect::new(rect.x - by, rect.y - by, rect.width + 2.0 * by, rect.height + 2.0 * by)
+}
+
+pub(super) fn integral(rect: Rect) -> Rect {
+    let (left, top) = (rect.x.floor(), rect.y.floor());
+    Rect::new(left, top, rect.max_x().ceil() - left, rect.max_y().ceil() - top)
+}
+
+pub(super) fn meets(a: Rect, b: Rect) -> bool {
+    !(a.max_x() <= b.x || b.max_x() <= a.x || a.max_y() <= b.y || b.max_y() <= a.y)
 }
 
 fn close(a: Rect, b: Rect) -> bool {
@@ -229,14 +240,11 @@ pub(super) struct Regions {
 }
 
 impl Regions {
-    pub fn displacement(&self, key: u64) -> (f64, f64) {
-        self.list
-            .iter()
-            .find_map(|region| {
-                let member = region.members.iter().find(|member| member.key == key)?;
-                Some((member.dx + region.offset.0, member.dy + region.offset.1))
-            })
-            .unwrap_or_default()
+    pub fn displacement(&self, key: u64) -> Option<(f64, f64)> {
+        self.list.iter().find_map(|region| {
+            let member = region.members.iter().find(|member| member.key == key)?;
+            Some((member.dx + region.offset.0, member.dy + region.offset.1))
+        })
     }
 
     pub fn holds(&self, key: u64) -> bool {
@@ -310,6 +318,11 @@ fn beneath(
 }
 
 impl Surface {
+    pub fn displacement(&self, key: u64) -> (f64, f64) {
+        let own = || self.marks.iter().find(|mark| mark.key == key).map(|mark| mark.offset);
+        self.regions.displacement(key).or_else(own).unwrap_or_default()
+    }
+
     pub fn live(&self) -> bool {
         self.marks.iter().any(|mark| mark.ink && mark.key > self.regions.settled)
     }
@@ -341,14 +354,50 @@ impl Surface {
             return;
         }
         let Some(index) = self.regions.list.iter().position(|region| region.holds(key)) else { return };
-        let region = &self.regions.list[index];
-        let drawn = self.marks.iter().filter(|mark| !mark.erases && region.holds(mark.key));
-        let rect = drawn.filter_map(Mark::bounds).reduce(union).and_then(|rect| pixels(rect, self.area()));
-        if let Some(rect) = rect.filter(|rect| *rect != region.rect) {
+        if let Some(rect) = self.framed(&self.regions.list[index]).filter(|rect| *rect != self.regions.list[index].rect) {
             self.regions.list[index].rect = rect;
             self.regions.list[index].id = self.regions.next();
             self.regions.changed = true;
             self.stale[1] = Stale::Rebuild;
+        }
+    }
+
+    fn framed(&self, region: &Region) -> Option<Rect> {
+        let marks: HashMap<u64, &Mark> =
+            self.marks.iter().filter(|mark| !mark.erases).map(|mark| (mark.key, mark)).collect();
+        let drawn = region.members.iter().filter_map(|member| {
+            Some(shifted(marks.get(&member.key)?.bounds()?, (member.dx, member.dy)))
+        });
+        drawn.reduce(union).and_then(|rect| pixels(rect, self.area()))
+    }
+
+    pub(super) fn displace_ink(&mut self, moves: &[(u64, Option<usize>, (f64, f64))]) {
+        if moves.is_empty() {
+            return;
+        }
+        self.stale[1] = Stale::Rebuild;
+        let mut touched: Vec<usize> = Vec::new();
+        for &(key, region, (dx, dy)) in moves {
+            let Some(index) = region else {
+                if let Some(mark) = self.marks.iter_mut().find(|mark| mark.key == key) {
+                    mark.offset = (mark.offset.0 + dx, mark.offset.1 + dy);
+                }
+                continue;
+            };
+            for member in self.regions.list[index].members.iter_mut().filter(|member| member.key == key) {
+                (member.dx, member.dy) = (member.dx + dx, member.dy + dy);
+            }
+            if !touched.contains(&index) {
+                touched.push(index);
+            }
+        }
+        for index in touched {
+            let rect = self.framed(&self.regions.list[index]);
+            let id = self.regions.next();
+            let region = &mut self.regions.list[index];
+            region.rect = rect.unwrap_or(region.rect);
+            region.id = id;
+            self.regions.changed = true;
         }
     }
 
@@ -364,7 +413,7 @@ impl Surface {
             }
         }
         for mark in self.marks.iter().filter(|mark| mark.ink && !mark.erases && mark.key > self.regions.settled) {
-            let Some(rect) = mark.bounds() else { continue };
+            let Some(rect) = mark.bounds().map(|bounds| shifted(bounds, mark.offset)) else { continue };
             items.push(Cluster::new(Vec::new(), vec![mark.key], rect));
         }
         let mut waiting: Vec<bool> = vec![true; items.len()];
@@ -517,11 +566,11 @@ impl Surface {
             if !cluster.marks.is_empty() {
                 let (merged, moved): (Vec<_>, Vec<_>) = regions.into_iter().partition(|(_, region)| region.unmoved());
                 regions = moved;
-                let mut members: Vec<Member> =
-                    cluster.marks.iter().map(|key| Member { key: *key, dx: 0.0, dy: 0.0 }).collect();
+                let mut members: Vec<Member> = Vec::new();
                 let mut rect: Option<Rect> = None;
                 for mark in self.marks.iter().filter(|mark| cluster.marks.contains(&mark.key)) {
-                    let bounds = mark.bounds();
+                    members.push(Member { key: mark.key, dx: mark.offset.0, dy: mark.offset.1 });
+                    let bounds = mark.bounds().map(|bounds| shifted(bounds, mark.offset));
                     rect = rect.map_or(bounds, |all| bounds.map(|bounds| union(all, bounds)));
                 }
                 let mut rect = rect.and_then(|rect| pixels(rect, area));
@@ -569,10 +618,11 @@ impl Surface {
 
     fn erase(&mut self, regions: &mut [Region]) {
         for eraser in self.marks.iter().filter(|mark| mark.erases && mark.key > self.regions.settled) {
-            let Some(bounds) = eraser.bounds() else { continue };
+            let Some(bounds) = eraser.bounds().map(|bounds| shifted(bounds, eraser.offset)) else { continue };
+            let (ex, ey) = eraser.offset;
             for region in regions.iter_mut().filter(|region| !region.buried()) {
                 let earlier = region.members.iter().any(|member| member.key < eraser.key);
-                let (dx, dy) = region.offset;
+                let (dx, dy) = (region.offset.0 - ex, region.offset.1 - ey);
                 let meets = |member: &Member| {
                     let mark = self.marks.iter().find(|mark| mark.key == member.key && !mark.erases);
                     mark.is_some_and(|mark| touches(eraser, mark, (member.dx + dx, member.dy + dy), &region.covers))
@@ -584,7 +634,7 @@ impl Surface {
                     region.members.push(Member { key: eraser.key, dx: 0.0 - dx, dy: 0.0 - dy });
                     region
                         .cuts
-                        .extend(region.covers.iter().map(|cover| (eraser.key, shifted(*cover, (0.0 - dx, 0.0 - dy)))));
+                        .extend(region.covers.iter().map(|cover| (eraser.key, shifted(*cover, (-region.offset.0, -region.offset.1)))));
                     region.members.sort_by_key(|member| member.key);
                 }
             }

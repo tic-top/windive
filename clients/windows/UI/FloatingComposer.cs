@@ -33,6 +33,7 @@ sealed partial class Realtime
     UICore.ComposerLayout ShownLayout => (composerView ?? viewState.Composer(voiceCoach, prompt.Text, null)).Layout;
     string? composerPreview;
     Rectangle[] composerParts = [];
+    Rectangle[] IAnnotationObstacle.Obstacles => [RectangleToScreen(capsule.Bounds)];
     protected override bool ShowWithoutActivation => passive;
 
     protected override CreateParams CreateParams

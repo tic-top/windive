@@ -270,7 +270,7 @@ public static partial class UICore
         /// `Keys` is the open shortcut the shortcut step shows.
         public sealed record View(string Step, string Heading, string? Detail, string? Note, bool Back,
             IReadOnlyList<Action> Actions, bool VoiceCoach, string? Keys, double? Sky, bool Returning, string Saved, bool Composer,
-            Practice? Practice);
+            Practice? Practice, string? DetailLabel = null, string? Disclosure = null, bool Stopping = false, bool EscapeCloses = true);
 
         readonly Handle handle = new();
 
@@ -283,12 +283,12 @@ public static partial class UICore
                 ["requiresAccount"] = requiresAccount, ["practice"] = practice?.DeepClone() }));
 
         public View Facts(bool capture, bool control, bool checkingAccount, bool microphoneDenied, string? shortcut,
-            bool running = false, bool composerHidden = false, string? accountNotice = null) =>
+            bool running = false, bool composerHidden = false, string? accountNotice = null, string? stopShortcut = null) =>
             Decode(Send(new JsonObject
             {
                 ["op"] = "facts", ["capture"] = capture, ["control"] = control,
                 ["checkingAccount"] = checkingAccount, ["microphoneDenied"] = microphoneDenied,
-                ["shortcut"] = shortcut, ["running"] = running, ["composerHidden"] = composerHidden,
+                ["shortcut"] = shortcut, ["stopShortcut"] = stopShortcut, ["running"] = running, ["composerHidden"] = composerHidden,
                 ["accountNotice"] = accountNotice
             }));
 
@@ -318,7 +318,8 @@ public static partial class UICore
                     action["prominent"]!.GetValue<bool>(), action["width"]?.GetValue<double>())).ToArray(),
                 view["voiceCoach"]!.GetValue<bool>(), view["keys"]?.GetValue<string>(), view["sky"]?.GetValue<double>(),
                 view["returning"]!.GetValue<bool>(), view["saved"]!.GetValue<string>(), view["composer"]!.GetValue<bool>(),
-                Practice.Decode(view["practice"]));
+                Practice.Decode(view["practice"]), view["detailLabel"]?.GetValue<string>(), view["disclosure"]?.GetValue<string>(),
+                view["stopping"]!.GetValue<bool>(), view["escapeCloses"]!.GetValue<bool>());
         }
     }
 }

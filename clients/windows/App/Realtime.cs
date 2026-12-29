@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-sealed partial class Realtime : Form, ISessionHost
+sealed partial class Realtime : Form, ISessionHost, IAnnotationObstacle
 {
     [StructLayout(LayoutKind.Sequential)]
     struct Device

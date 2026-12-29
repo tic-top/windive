@@ -326,6 +326,11 @@ int skydive_abi_check(void) {
         fade = skydive_ink_button_fade(1.0, false, false, 0.14);
         ok = ok && fade.opacity == 0.0 && fade.scale == 0.8 && fade.settled && skydive_ink_button_fade(NAN, true, false, 0.0).settled;
         ok = ok && !skydive_ink_hover(NULL, pointer, NULL, 0).visible && skydive_ink_probed(NULL, alpha, 1).wait == -1.0;
+        SkydivePlatterSpring spring = {.start = 2.0, .initial_x = 0.0, .initial_y = -100.0};
+        SkydivePlatterOffset shifted = skydive_ink_platter_spring(spring, 2.05);
+        ok = ok && sizeof(SkydivePlatterSpring) == 40 && sizeof(SkydivePlatterOffset) == 24;
+        ok = ok && !shifted.settled && shifted.x == 0.0 && shifted.y > -73.37 && shifted.y < -73.36;
+        ok = ok && skydive_ink_platter_spring(spring, 2.71).settled && skydive_ink_platter_spring(spring, NAN).settled;
         {
         SkydiveInkText line = {20.0, 19.0, 5.0, 21.6, 100.0, 50.0, 1280.0, 720.0, true};
         SkydiveInkRow rows[2] = {{0.0, 69.0, 100.0, 0.0, true}, {0.0, 90.0, 40.0, 0.0, true}};
@@ -443,7 +448,7 @@ int skydive_abi_check(void) {
         ok = ok && skydive_flight_opens(flight) && !skydive_flight_opens(NULL);
         ok = ok && !skydive_flight_advance(flight, 1.09, 0.016, true, NULL, NULL);
         ok = ok && skydive_flight_anchor_rect(NULL).width == 0.0 && skydive_flight_anchor_rect(&plan.anchor).width > 30.0;
-        ok = ok && sizeof(SkydiveFlightAnchor) == 48 && sizeof(SkydiveFlightPlan) == 120 && sizeof(SkydiveFlightFrame) == 152;
+        ok = ok && sizeof(SkydiveFlightAnchor) == 48 && sizeof(SkydiveFlightPlan) == 120 && sizeof(SkydiveFlightFrame) == 176;
         skydive_flight_destroy(flight);
         skydive_flight_destroy(NULL);
         if (!ok) return 189;
@@ -655,6 +660,9 @@ int skydive_abi_check(void) {
         if (key.code != 32 || key.width != 29.0) return 107;
         if (skydive_visual_modifier_down(59, 1) != 1 || skydive_visual_modifier_down(49, 1) != -1) return 108;
         if (skydive_visual_key_look(true, false).fill != 0.16 || !skydive_visual_hint_shown(2.0, false)) return 109;
+        SkydiveVisualStopping stopping = skydive_visual_stopping(1.6, false);
+        if (sizeof stopping != 11 * sizeof(double) || stopping.pointer_x != -64.0 || !stopping.stop_pressed || stopping.esc_pressed) return 118;
+        if (!skydive_visual_stopping(0.0, true).esc_hinted || skydive_visual_stopping(3.25, false).esc_pressed != true) return 119;
         SkydiveBlossomWall wall;
         skydive_blossom_reset(&wall);
         skydive_blossom_touch(&wall, true, 23.0, 0.0, false);

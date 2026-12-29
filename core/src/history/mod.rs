@@ -992,7 +992,7 @@ impl History {
             return Err(Failure::Unavailable);
         }
         let restore = self.restore.as_mut().ok_or(Failure::Unavailable)?;
-        let keys = ["type", "event_id", "origin_revision", "page_index", "stream"];
+        let keys = ["type", "event_id", "origin_revision", "page_index", "max_bytes", "stream"];
         let index = restore.pages.index(event).filter(|_| j::only(event, &keys)).ok_or(Failure::InvalidRequest)?;
         if now >= restore.expires_at {
             self.restore = None;

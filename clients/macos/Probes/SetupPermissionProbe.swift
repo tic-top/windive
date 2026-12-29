@@ -69,9 +69,9 @@ enum SetupPermissionProbe {
         for (field, text) in [("month", "dec"), ("day", "14"), ("year", "26"), ("item-1-name", "Soup"), ("item-1-quantity", "2"),
                               ("item-1-amount", "$15.80"), ("subtotal", "15.80"), ("tax", "1.34")] { setup.practise(.edit(field: field, text: text)) }
         setup.practise(.leave(field: "month"))
-        setup.practise(.submit)
-        guard case .expense(let form) = practice()?.page, form.fields[0].text == "December", form.invalid == "total",
-              form.fields[8].error != nil, practice()?.advance == nil else { throw failure(#line) }
+        setup.practise(.edit(field: "total", text: "17.1x"))
+        guard case .expense(let form) = practice()?.page, form.fields[0].text == "December", form.fields[8].wrong,
+              !form.fields[7].wrong, practice()?.advance == nil else { throw failure(#line) }
         setup.send("advance")
         guard setup.step == .expenseForm else { throw failure(#line) }
         setup.practise(.edit(field: "total", text: "17.14"))
@@ -95,6 +95,11 @@ enum SetupPermissionProbe {
         guard setup.step == .removeDuplicates, case .ledger(let ledger) = practice()?.page, ledger.rows.count == 14,
               practice()?.achieved == true else { throw failure(#line) }
         setup.send("advance")
+        guard setup.step == .stopping, store.string(forKey: "OpenSkydive.setupStep") == "microphone",
+              setup.view(capture: true, control: .full, running: true).escapeCloses == false else { throw failure(#line) }
+        setup.send("skip")
+        guard setup.step == .stopping else { throw failure(#line) }
+        setup.send("stopped")
         guard setup.step == .ready, store.string(forKey: "OpenSkydive.setupStep") == "ready" else { throw failure(#line) }
         setup.send("closed")
         guard setup.step == .complete, let recording = UICore.recording, recording.bars.count == 144,
@@ -108,7 +113,7 @@ enum SetupPermissionProbe {
     }
 
     private static func checkExpenseFocus(_ failure: (Int) -> OpenSkydiveError) throws {
-        let setup = SetupState(store: nil, step: .microphone, practice: ["screens": ["expense_form"], "expense_item_count": 1] as [String: Any])
+        let setup = SetupState(store: nil, step: .microphone, practice: ["screens": ["expense_form"], "expense_item_count": 2] as [String: Any])
         setup.send("continueWithoutVoice")
         guard case .expense(let form) = setup.view(capture: true, control: .full).practice?.page else { throw failure(#line) }
         let size = NSSize(width: 540, height: 300)

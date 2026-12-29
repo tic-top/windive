@@ -277,7 +277,12 @@ static class SetupSceneProbe
         MotionClock.ProbeTime += 5;
         cover.Frame();
         Check(!cover.Visible, $"the paper is still folded at {cover.Bounds}");
-        Check(setup.Send("skip") && setup.View.Step == "ready", "the expense form does not lead to the last page");
+        Check(setup.Send("skip") && setup.View.Step == "stopping", "the expense form does not lead to the stopping page");
+        MotionClock.ProbeTime += 5;
+        The<SetupCurtain>().Tick();
+        Check(The<SetupDetail>().AccessibleName == setup.View.DetailLabel && The<SetupFooter>().Main is CapsuleButton { Text: "Continue" },
+            $"the stopping page reads {The<SetupDetail>().AccessibleName}");
+        Check(setup.Send("continue") && setup.View.Step == "ready", "the stopping page does not lead to the last page");
         MotionClock.ProbeTime += 0.1;
         var heading = The<SetupHeading>();
         Check(heading.Look.Opacity == 0, "the message shows before the parachute has fallen");

@@ -54,10 +54,15 @@ pub struct Task {
 }
 
 pub const STOP_REASONS: [&str; 3] = ["paused", "appQuit", "unexpectedExit"];
+const SUCCESS: &str = "success";
 
 impl Task {
     pub fn was_stopped(&self) -> bool {
         self.reason.as_deref().is_some_and(|reason| STOP_REASONS.contains(&reason))
+    }
+
+    pub fn finished_plainly(&self) -> bool {
+        self.reason.as_deref().is_none_or(|reason| reason == SUCCESS)
     }
 
     pub fn status(&self) -> &'static str {

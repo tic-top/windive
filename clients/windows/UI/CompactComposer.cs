@@ -3,8 +3,9 @@ using System.Drawing.Imaging;
 
 sealed partial class Realtime
 {
-    sealed class CompactComposer : TopmostForm
+    sealed class CompactComposer : TopmostForm, IAnnotationObstacle
     {
+        Rectangle[] IAnnotationObstacle.Obstacles => [Bounds];
         const int OrbSize = 54;
         /// The light compact glass (`glass(voice: false, compact: true)`) flattened to one colour.
         static readonly Color PillFill = Color.FromArgb(176, 176, 178);
@@ -364,10 +365,7 @@ sealed partial class Realtime
                         // `stopButton(diameter: 16)`: a white circle around a 6 pt square with 1.28 pt corners.
                         g.Clear(PillFill);
                         g.ScaleTransform(Width / 16f, Height / 16f);
-                        g.FillEllipse(Brushes.White, 0, 0, 16, 16);
-                        using (var square = RoundedSquare(5, 5, 6, 1.28f))
-                        using (var fill = new SolidBrush(Color.FromArgb(184, 184, 185)))
-                            g.FillPath(fill, square);
+                        CapsulePaint.StopSymbol(g, new RectangleF(0, 0, 16, 16));
                         break;
                     default: throw new InvalidDataException($"Unknown pill control {kind}");
                 }
@@ -465,18 +463,6 @@ sealed partial class Realtime
                     g.FillPath(light, circle);
                 }
                 g.Restore(state);
-            }
-
-            static GraphicsPath RoundedSquare(float x, float y, float side, float radius)
-            {
-                var path = new GraphicsPath();
-                float d = radius * 2;
-                path.AddArc(x, y, d, d, 180, 90);
-                path.AddArc(x + side - d, y, d, d, 270, 90);
-                path.AddArc(x + side - d, y + side - d, d, d, 0, 90);
-                path.AddArc(x, y + side - d, d, d, 90, 90);
-                path.CloseFigure();
-                return path;
             }
         }
     }

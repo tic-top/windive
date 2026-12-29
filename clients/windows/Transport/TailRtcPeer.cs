@@ -240,7 +240,7 @@ sealed class TailRtcPeer : IRealtimePeer
     internal Task<string> Offer => offered.Task;
     public bool Prepared => prepared;
     public TimeSpan OfferLifetime { get; init; } = TimeSpan.FromSeconds(8);
-    internal TimeProvider Time { get; init; } = TimeProvider.System;
+    internal TimeProvider Time { get => microphone.Time; init => microphone.Time = value; }
     public bool Expired => prepared && !CanReuse;
     public bool CanReuse => prepared && (OfferLifetime == Timeout.InfiniteTimeSpan || Time.GetElapsedTime(preparedAt) < OfferLifetime) && !helperExited && !worker.IsCompleted && !ready.Task.IsCompleted && Volatile.Read(ref stopped) == 0;
 
@@ -303,7 +303,8 @@ sealed class TailRtcPeer : IRealtimePeer
             using var process = StartHelper();
             process.Exited += (_, _) => helperExited = true;
             process.EnableRaisingEvents = true;
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            using var clock = new CancellationTokenSource(Timeout.InfiniteTimeSpan, Time);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, clock.Token);
             using var interrupt = timeout.Token.Register(() =>
             {
                 try { if (!process.HasExited) process.Kill(); }
@@ -328,30 +329,30 @@ sealed class TailRtcPeer : IRealtimePeer
                     }
                 };
                 process.BeginErrorReadLine();
-                timeout.CancelAfter(TimeSpan.FromSeconds(Limits.Candidates));
+                clock.CancelAfter(TimeSpan.FromSeconds(Limits.Candidates));
                 phase = "offer";
                 var stream = process.StandardOutput.BaseStream;
                 var offer = (await ReadHelperAsync(process, stream, phase, timeout.Token).ConfigureAwait(false)).ParseControl();
                 if (offer.GetProperty("type").GetString() != "offer" || offer.GetProperty("sdp").GetString() is not string description ||
                     !description.StartsWith("v=0", StringComparison.Ordinal)) throw new IOException("Expected RTC offer.");
                 phase = "signaling";
-                timeout.CancelAfter(Reserving ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(30));
+                clock.CancelAfter(Reserving ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(30));
                 offered.TrySetResult(description);
                 VoiceTiming?.Invoke("offer");
                 var signal = await signaling.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
                 phase = "answer";
-                timeout.CancelAfter(TimeSpan.FromSeconds(30));
+                clock.CancelAfter(TimeSpan.FromSeconds(30));
                 timeout.Token.ThrowIfCancellationRequested();
                 var sdp = await signal(description).WaitAsync(timeout.Token).ConfigureAwait(false);
                 VoiceTiming?.Invoke("answer");
                 await TailRtcFrame.Control(new { type = "answer", sdp }).WriteAsync(process.StandardInput.BaseStream, timeout.Token).ConfigureAwait(false);
                 phase = "ready reply";
-                timeout.CancelAfter(TimeSpan.FromSeconds(Limits.Channel));
+                clock.CancelAfter(TimeSpan.FromSeconds(Limits.Channel));
                 var response = (await ReadHelperAsync(process, stream, phase, timeout.Token).ConfigureAwait(false)).ParseControl();
                 if (response.GetProperty("type").GetString() == "refused")
                     throw new IOException($"Reserved connection refused: STUN {response.GetProperty("code").GetInt32()}.");
                 if (response.GetProperty("type").GetString() != "ready") throw new IOException("Expected RTC ready.");
-                timeout.CancelAfter(Timeout.Infinite);
+                clock.CancelAfter(Timeout.Infinite);
                 VoiceTiming?.Invoke("channel");
                 ready.TrySetResult();
                 var reader = ReceiveAsync(process, stream, timeout.Token);
@@ -439,7 +440,7 @@ sealed class TailRtcPeer : IRealtimePeer
         bool first = true;
         async Task Write(TailRtcFrame frame)
         {
-            await frame.WriteAsync(stream, token).WaitAsync(TimeSpan.FromSeconds(3), token).ConfigureAwait(false);
+            await frame.WriteAsync(stream, token).WaitAsync(TimeSpan.FromSeconds(3), Time, token).ConfigureAwait(false);
             if (first && frame.Audio != null)
             {
                 first = false;

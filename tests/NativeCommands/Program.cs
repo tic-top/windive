@@ -4,10 +4,10 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-using var ui = new UiContext();
+var ui = new UiContext();
 SynchronizationContext.SetSynchronizationContext(ui);
 var tests = args.Contains("--held-input") ? TestHeldInputAsync() : RunAllAsync();
-while (!tests.IsCompleted) ui.RunOne();
+ui.Run(tests);
 tests.GetAwaiter().GetResult();
 
 static async Task RunAllAsync() => await Task.WhenAll(Task.Run(TestSharedFixtures), RunTestsAsync());
@@ -1258,17 +1258,31 @@ sealed class Fixture
                                  wheel: new(() => (3, 3)));
 }
 
-sealed class UiContext : SynchronizationContext, IDisposable
+sealed class UiContext : SynchronizationContext
 {
     readonly BlockingCollection<(SendOrPostCallback Callback, object? State)> work = new();
 
     public override void Post(SendOrPostCallback callback, object? state) => work.Add((callback, state));
 
-    public void RunOne()
+    public void Run(Task tests)
     {
-        if (!work.TryTake(out var item, TimeSpan.FromSeconds(10))) throw new TimeoutException("UI pump stalled");
-        item.Callback(item.State);
+        tests.ContinueWith(_ => work.Add((_ => { }, null)), TaskScheduler.Default);
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        var used = process.TotalProcessorTime;
+        var quiet = 0;
+        while (!tests.IsCompleted)
+        {
+            if (work.TryTake(out var item, TimeSpan.FromSeconds(5)))
+            {
+                quiet = 0;
+                item.Callback(item.State);
+                continue;
+            }
+            process.Refresh();
+            var now = process.TotalProcessorTime;
+            quiet = now - used < TimeSpan.FromMilliseconds(50) ? quiet + 1 : 0;
+            used = now;
+            if (quiet >= 6) throw new TimeoutException($"UI pump stalled: nothing was posted and the process used no CPU for {quiet * 5} s");
+        }
     }
-
-    public void Dispose() => work.Dispose();
 }

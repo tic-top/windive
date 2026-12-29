@@ -370,7 +370,7 @@ static void TestDiagnostics()
     Check(serving.Wait(TimeSpan.FromSeconds(5)) && received.Count == 4 &&
           received.All(request => request.Method == "POST" && request.Path == "/v1/reports" &&
                                   request.Type == "application/json" && request.Body == body));
-    listener.Stop();
+    listener.Close();
     using var offlineClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
     var offline = SessionDiagnostics.Upload(offlineClient, new Uri("http://127.0.0.1:9/v1/reports"), body, CancellationToken.None).GetAwaiter().GetResult();
     Check(offline == new SessionDiagnostics.Result(null, "诊断发送失败：无法连接服务器，可重试。", true));

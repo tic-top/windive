@@ -6,7 +6,7 @@ import SwiftUI
 final class SetupState: ObservableObject {
     enum Step: String {
         case welcome, permissions, shortcut, account, microphone
-        case expenseForm, scheduleMeeting, podcastTrim, removeDuplicates, ready, complete
+        case expenseForm, scheduleMeeting, podcastTrim, removeDuplicates, stopping, ready, complete
     }
 
     private static let stepKey = "OpenSkydive.setupStep"
@@ -18,6 +18,7 @@ final class SetupState: ObservableObject {
     @Published private(set) var accountNotice: String?
     @Published private(set) var microphoneDenied = false
     @Published var shortcut: String?
+    @Published var stopShortcut: String?
     @Published var composerHidden = false
     private let microphoneStatus: @MainActor () -> AVAuthorizationStatus
     private let checkMicrophone: @MainActor () async -> Bool
@@ -47,7 +48,7 @@ final class SetupState: ObservableObject {
 
     func view(capture: Bool, control: DeviceControlAccess, running: Bool = false) -> UICore.Setup.View {
         core.view(capture: capture, control: control, checkingAccount: checkingAccount, microphoneDenied: microphoneDenied,
-                  requesting: requestedPermission?.id, shortcut: shortcut, running: running, composerHidden: composerHidden,
+                  requesting: requestedPermission?.id, shortcut: shortcut, stopShortcut: stopShortcut, running: running, composerHidden: composerHidden,
                   accountNotice: accountNotice)
     }
 
@@ -292,7 +293,11 @@ struct SkydiveSetup: View {
                 }
             }
             .font(.system(size: 28, weight: .medium))
-            if let detail = view.detail {
+            if let detail = view.detail, let label = view.detailLabel {
+                stopping(detail).font(.system(size: 14)).foregroundStyle(.secondary)
+                    .frame(maxWidth: 460).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .ignore).accessibilityLabel(label)
+            } else if let detail = view.detail {
                 VStack(spacing: 2) {
                     ForEach(Array(detail.components(separatedBy: "\n").enumerated()), id: \.offset) { index, line in
                         Text(line).font(.system(size: 15)).foregroundStyle(.secondary)
@@ -303,6 +308,9 @@ struct SkydiveSetup: View {
             if let note = view.note {
                 Text(note)
                     .font(.system(size: 13)).foregroundStyle(.secondary)
+            }
+            if setup.step != .permissions, let disclosure = view.disclosure {
+                Disclosure(text: disclosure, width: 540)
             }
         }
         .multilineTextAlignment(.center)
@@ -335,6 +343,7 @@ struct SkydiveSetup: View {
                 }
             }
             .padding(.horizontal, 38)
+            if let disclosure = view.disclosure { Disclosure(text: disclosure, width: 390).padding(.top, 18) }
         case .shortcut:
             OnboardingKeyboardView(shortcut: OnboardingKeyboardView.codes(view.keys ?? ""))
         case .account:
@@ -345,6 +354,8 @@ struct SkydiveSetup: View {
             MicrophoneArrow().frame(width: 100, height: 120).accessibilityHidden(true)
         case .expenseForm, .scheduleMeeting, .podcastTrim, .removeDuplicates:
             if let practice = view.practice { OnboardingPractice(page: practice.page, perform: setup.practise) }
+        case .stopping:
+            OnboardingStopping()
         case .ready, .complete:
             OnboardingParachute(showsReadyMessage: $showsReadyMessage)
         }
@@ -363,10 +374,10 @@ struct SkydiveSetup: View {
             HStack(spacing: 15) {
                 ForEach(view.actions) { item in
                     if item.prominent {
-                        button(item.title, prominent: true, width: item.width) { perform(item.action) }
+                        button(item.title, prominent: true, width: item.width) { perform(item.action, view) }
                             .keyboardShortcut(.defaultAction).disabled(!item.enabled)
                     } else {
-                        button(item.title, width: item.width) { perform(item.action) }.disabled(!item.enabled)
+                        button(item.title, width: item.width) { perform(item.action, view) }.disabled(!item.enabled)
                     }
                 }
             }
@@ -382,7 +393,11 @@ struct SkydiveSetup: View {
         controller.submit(suggestion: phrase)
     }
 
-    private func perform(_ action: UICore.Setup.Action) {
+    private func perform(_ action: UICore.Setup.Action, _ view: UICore.Setup.View) {
+        if view.stopping, action == .continue {
+            guard NSApp.currentEvent?.cgEvent?.getIntegerValueField(.eventSourceUserData) != RealtimeInput.marker else { return }
+            if controller.hasLiveSession { controller.stop() }
+        }
         switch action {
         case .continue, .continueWithoutVoice, .skip, .done: setup.send(action.rawValue)
         case .checkAgain: Task { await setup.checkAccount() }
@@ -392,6 +407,12 @@ struct SkydiveSetup: View {
 
     private func button(_ title: String, prominent: Bool = false, width: Double? = nil, action: @escaping () -> Void) -> some View {
         Button(title, action: action).buttonStyle(OnboardingCapsuleButtonStyle(prominent: prominent, width: width.map { CGFloat($0) }))
+    }
+
+    private func stopping(_ detail: String) -> Text {
+        let parts = detail.components(separatedBy: "{stop}")
+        guard parts.count == 2 else { return Text(detail) }
+        return Text("\(parts[0])\(Image(systemName: "stop.circle.fill"))\(parts[1])")
     }
 
     /// The microphone step shows the mic symbol where the core's heading says `{mic}`.

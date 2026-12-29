@@ -29,6 +29,8 @@ static class MemoryScenarios
 
         TaskLedger Open(string account) => new(location, account, target);
 
+        internal TaskLedger Hold(string account) => Open(account);
+
         internal void Fill(params string[] accounts)
         {
             foreach (string account in accounts)
@@ -82,6 +84,12 @@ static class MemoryScenarios
             "a running session keeps its memory");
         Stop(rig);
         Check(Clear(rig, () => false) == null, "cancelling is no problem");
+        stores.Holds("acct-1", [1, 2, 3]);
+        using (stores.Hold("acct-1"))
+        {
+            string? held = Clear(rig, () => true);
+            Check(held == UICore.Text("notice.otherSession"), $"another app's session is named: {held}");
+        }
         stores.Holds("acct-1", [1, 2, 3]);
         string? failure = Clear(rig, () => true);
         Check(failure == null, failure ?? "");

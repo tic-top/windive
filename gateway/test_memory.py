@@ -12,6 +12,7 @@ from harness import ENDED_CHARS, ENDED_ITEMS, Harness
 from memory import KEPT_SESSIONS, Memory
 from server import MEMORY, PEERS, forget, offer, resources, rtc_addresses
 from test_gateway import screen
+from waits import until
 
 HOST = {"Host": "127.0.0.1:8790"}
 
@@ -35,11 +36,6 @@ class ReconnectTests(unittest.IsolatedAsyncioTestCase):
         reader.feed(self.replies.pop(0) if self.replies else "")
         return {}
 
-    async def until(self, ready):
-        async with asyncio.timeout(10):
-            while not ready():
-                await asyncio.sleep(0.001)
-
     async def connect(self):
         before = set(self.app[PEERS])
         client = RTCPeerConnection(RTCConfiguration(iceServers=[]))
@@ -59,14 +55,14 @@ class ReconnectTests(unittest.IsolatedAsyncioTestCase):
             "transport": {"type": "webrtc", "dcid": 0, "sdp": client.localDescription.sdp}})
         self.assertEqual(response.status, 200)
         await client.setRemoteDescription(RTCSessionDescription((await response.json())["transport"]["sdp"], "answer"))
-        await self.until(lambda: channel.readyState == "open")
+        await until(lambda: channel.readyState == "open")
         session, = self.app[PEERS] - before
         session.latest = screen("green", 1)
         return client, channel, session
 
     async def disconnect(self, client, session):
         await client.close()
-        await self.until(lambda: session not in self.app[PEERS])
+        await until(lambda: session not in self.app[PEERS])
 
     def type(self, channel, text):
         channel.send(json.dumps({"type": "input.text.append", "event_id": text, "text": text}))
@@ -74,7 +70,7 @@ class ReconnectTests(unittest.IsolatedAsyncioTestCase):
     async def first_turn(self, channel, text):
         asked = len(self.asked)
         self.type(channel, text)
-        await self.until(lambda: len(self.asked) > asked)
+        await until(lambda: len(self.asked) > asked)
         return self.asked[asked][0]
 
     async def test_the_next_connection_is_told_what_was_done(self):
@@ -83,7 +79,7 @@ class ReconnectTests(unittest.IsolatedAsyncioTestCase):
         first = await self.first_turn(channel, "Open Notes")
         self.assertNotIn("earlier sessions", first)
         self.assertFalse(session.voice)
-        await self.until(lambda: not session.pending and not session.book.open_tasks())
+        await until(lambda: not session.pending and not session.book.open_tasks())
         await self.disconnect(client, session)
 
         _, channel, _ = await self.connect()
@@ -109,12 +105,12 @@ class ReconnectTests(unittest.IsolatedAsyncioTestCase):
 
         async def fail(talk, limit, reader):
             reader.feed("move5,6\ntext hello")
-            await self.until(lambda: session.receipts.confirmed_actions())
+            await until(lambda: session.receipts.confirmed_actions())
             raise RuntimeError("lost")
 
         session.stream.ask = fail
         self.type(channel, "Open Notes")
-        await self.until(lambda: session.finished)
+        await until(lambda: session.finished)
         await self.disconnect(client, session)
         _, channel, _ = await self.connect()
         self.assertIn("Done: move5,6", await self.first_turn(channel, "What did you just do?"))
@@ -133,9 +129,9 @@ class ReconnectTests(unittest.IsolatedAsyncioTestCase):
         self.type(channel, "Open Notes")
         await started.wait()
         await client.close()
-        await self.until(lambda: session not in self.app[PEERS])
+        await until(lambda: session not in self.app[PEERS])
         gate.set()
-        await self.until(lambda: session.stream.harness.ended and any(item.kind == "reply" for item in session.stream.harness.items))
+        await until(lambda: session.stream.harness.ended and any(item.kind == "reply" for item in session.stream.harness.items))
         reply, = [item for item in session.stream.harness.items if item.kind == "reply"]
         self.assertEqual(reply.task, "task1")
 

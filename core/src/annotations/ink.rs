@@ -238,7 +238,7 @@ fn label_above(value: &Map<String, Value>, last: Option<u64>, surface: &Surface)
         surface.marks.iter().partition(|mark| id.is_some() && mark.id.as_deref() == id);
     let candidates = last.into_iter().chain(replaced.iter().filter_map(|mark| mark.after));
     candidates.into_iter().find(|key| {
-        kept.iter().any(|mark| mark.key == *key && follows(&mark.value, value, surface.regions.displacement(*key)))
+        kept.iter().any(|mark| mark.key == *key && follows(&mark.value, value, surface.displacement(*key)))
     })
 }
 
@@ -287,7 +287,7 @@ pub(super) fn rewrite(
     let written = surface.marks[previous].motion.map_or(before.graphemes(true).count(), |motion| motion.drawn as usize);
     let motion = Motion::text(TEXT, written, text.graphemes(true).count());
     value["label"]["text"] = json!(text);
-    let (dx, dy) = surface.regions.displacement(label);
+    let (dx, dy) = surface.displacement(label);
     if let Some([x, y]) = value["at"].as_array_mut().map(Vec::as_mut_slice) {
         *x = json!(x.as_f64().ok_or(Unsupported)? + dx);
         *y = json!(y.as_f64().ok_or(Unsupported)? + dy);

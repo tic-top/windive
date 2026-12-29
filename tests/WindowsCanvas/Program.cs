@@ -103,6 +103,45 @@ using (var sketching = new RealtimeAnnotations(presentWindows: false, clock: tim
     Check(sketching.Desktop.Marks.Count == 2);
     Console.WriteLine("PASS streamed ink keeps drawing through its final command");
 }
+foreach (bool reduced in new[] { false, true })
+{
+    var clock = new SyntheticTime { Milliseconds = 10_000 };
+    using var avoiding = new RealtimeAnnotations(presentWindows: false, clock: clock) { DisplayOrigin = new Point(-1280, -200) };
+    Check(avoiding.TryPerform(JsonSerializer.SerializeToElement(new { type = "computer.platter", from = new[] { 50, 280 },
+        to = new[] { 150, 320 } }), frame, screen, out _, out _));
+    Check(avoiding.TryPerform(JsonSerializer.SerializeToElement(new { type = "computer.label", text = "on it",
+        at = new[] { 60, 290 } }), frame, screen, out _, out _));
+    var avoided = avoiding.Desktop!;
+    float Top() => avoided.Marks.First(mark => mark.Kind == AnnotationKind.Platter).Bounds.Y;
+    float Written() => avoided.Marks.Last().Points.Single().Y;
+    var (home, written) = (Top(), Written());
+    avoiding.Avoid(avoiding.DesktopBounds, [new Rectangle(-1200, 240, 400, 80)], reduced);
+    Check(Top() == (reduced ? home + 112 : home) && avoided.Playing != reduced);
+    clock.Milliseconds += 150;
+    avoiding.Play();
+    Check(reduced ? Top() == home + 112 : Top() > home && Top() < home + 112);
+    clock.Milliseconds += 850;
+    Check(!avoiding.Play() && !avoided.Playing);
+    Check(Math.Abs(Top() - home - 112) < 1e-3 && Math.Abs(Written() - written - 112) < 1e-3);
+}
+Console.WriteLine("PASS platters glide clear of the composer and settle 112 pixels below it");
+foreach (bool reduced in new[] { false, true })
+{
+    var clock = new SyntheticTime { Milliseconds = 10_000 };
+    using var avoiding = new RealtimeAnnotations(presentWindows: false, clock: clock) { DisplayOrigin = new Point(-1280, -200) };
+    Check(avoiding.TryPerform(JsonSerializer.SerializeToElement(new { type = "computer.ink", tool = "pen",
+        points = new[] { "50,300", "150,300" }, size = 8 }), frame, screen, out _, out _));
+    var avoided = avoiding.Desktop!;
+    var stroke = avoided.Marks.Single();
+    avoiding.Avoid(avoiding.DesktopBounds, [new Rectangle(-1200, 240, 400, 80)], reduced);
+    var pushed = avoided.Marks.Single();
+    Check(pushed.Points.SequenceEqual(stroke.Points) && pushed.Offset.Y > 0 && pushed.Offset.X == 0);
+    Check(reduced ? avoided.Displacement(pushed.Key) == pushed.Offset : avoided.Displacement(pushed.Key).Y < pushed.Offset.Y);
+    clock.Milliseconds += 1000;
+    avoiding.Play();
+    Check(avoided.Displacement(pushed.Key) == pushed.Offset && avoided.Marks.Single().Points.SequenceEqual(stroke.Points));
+}
+Console.WriteLine("PASS ink keeps its points and is drawn at its offset after gliding clear of the composer");
 Check(!annotations.TryPerform(JsonSerializer.SerializeToElement(new { type = "computer.click" }),
     frame, screen, out var unused, out var error) && unused == null && error == null);
 Check(ListJson() == """{"canvases":[]}""");

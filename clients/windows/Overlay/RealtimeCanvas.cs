@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Text.Json.Nodes;
 
 /// The window state of one core canvas (`Key`); placement, limits and
 /// lifetime are decided by the core (core/src/annotations).
@@ -35,6 +36,40 @@ struct InkProgress
 {
     public ulong Key;
     public double Drawn, Length;
+}
+
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+struct PlatterSpring
+{
+    public double Start, InitialX, InitialY, VelocityX, VelocityY;
+
+    public static PlatterSpring Of(JsonObject spring) => new()
+    {
+        Start = spring["start"]!.GetValue<double>(),
+        InitialX = spring["initial"]![0]!.GetValue<double>(), InitialY = spring["initial"]![1]!.GetValue<double>(),
+        VelocityX = spring["velocity"]![0]!.GetValue<double>(), VelocityY = spring["velocity"]![1]!.GetValue<double>(),
+    };
+}
+
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+struct PlatterOffset
+{
+    public double X, Y;
+    byte settled;
+
+    public readonly bool Settled => settled != 0;
+}
+
+readonly record struct Settle(bool Settles, PlatterSpring? Spring)
+{
+    public static Settle Of(JsonObject effect) => !effect.ContainsKey("spring") ? default
+        : effect["spring"] is JsonObject spring ? new(true, PlatterSpring.Of(spring))
+        : effect["spring"] == null ? new(true, null) : throw new InvalidDataException("Invalid platter spring");
+}
+
+interface IAnnotationObstacle
+{
+    Rectangle[] Obstacles { get; }
 }
 
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
@@ -88,6 +123,7 @@ sealed record AnnotationMark(AnnotationKind Kind, PointF[] Points)
     public long? After { get; init; }
     public InkBrush? Brush { get; init; }
     public PointF Shift { get; init; }
+    public PointF Offset { get; init; }
     public string? FontName { get; init; }
     public string Weight { get; init; } = "regular";
     public InkNote? Note { get; set; }
@@ -131,7 +167,8 @@ readonly record struct NoteLine(int Start, string Text);
 /// The native marks of the desktop or one canvas, keyed by the core.
 sealed class AnnotationSurface(AnnotationMap map, InkCore core, ulong canvas = 0)
 {
-    bool active;
+    bool active, glided;
+    readonly Dictionary<long, (PlatterSpring Spring, PointF Shown)> glides = [];
 
     public AnnotationMap Map { get; set; } = map;
     public List<AnnotationMark> Marks { get; } = [];
@@ -155,7 +192,29 @@ sealed class AnnotationSurface(AnnotationMap map, InkCore core, ulong canvas = 0
         foreach (var region in Regions)
             foreach (var member in region.Members)
                 if (member.Key == key) return member.Y + region.Offset.Y;
-        return 0;
+        return Marks.Find(mark => mark.Key == key)?.Offset.Y ?? 0;
+    }
+
+    public PointF Shown(long key) => glides.TryGetValue(key, out var glide) ? glide.Shown : PointF.Empty;
+
+    public PointF Displacement(AnnotationMark mark)
+    {
+        var shown = Shown(mark.Key);
+        return new(mark.Offset.X + shown.X, mark.Offset.Y + shown.Y);
+    }
+
+    public PointF Displacement(long key)
+    {
+        if (Marks.Find(mark => mark.Key == key) is not { } mark) return PointF.Empty;
+        if (key <= Settled)
+            foreach (var region in Regions)
+                foreach (var member in region.Members)
+                    if (member.Key == key)
+                    {
+                        var shown = Shown(key);
+                        return new(member.X + region.Offset.X + shown.X, member.Y + region.Offset.Y + shown.Y);
+                    }
+        return Displacement(mark);
     }
 
     public InkLayer[] InkLayers()
@@ -166,13 +225,33 @@ sealed class AnnotationSurface(AnnotationMap map, InkCore core, ulong canvas = 0
                 .Where(member => marks.ContainsKey(member.Key)).SelectMany(member => member.Cuts.Select(AnnotationMark.Cut)
                     .Prepend(marks[member.Key].Moved(member.X, member.Y))).Select(mark => mark.Moved(region.Offset.X, region.Offset.Y)).ToArray(),
                 region.Covers.ToArray()))
-            .Append(new InkLayer(LiveInk, [])).ToArray();
+            .Append(new InkLayer(LiveInk.Select(mark => mark.Moved(mark.Offset.X, mark.Offset.Y)).ToArray(), [])).ToArray();
     }
 
-    public void Displace(HashSet<long> keys, PointF by, bool front)
+    public void Displace(HashSet<long> keys, PointF by, bool front, Settle settle = default)
     {
         for (int index = 0; index < Marks.Count; index++)
-            if (keys.Contains(Marks[index].Key)) Marks[index] = Marks[index].Moved(by.X, by.Y);
+        {
+            long key = Marks[index].Key;
+            if (!keys.Contains(key)) continue;
+            var shown = glides.TryGetValue(key, out var glide) ? glide.Shown : PointF.Empty;
+            var (x, y) = (by.X, by.Y);
+            if (settle.Spring is { } spring)
+            {
+                var initial = new PointF((float)spring.InitialX, (float)spring.InitialY);
+                (x, y) = (x + initial.X - shown.X, y + initial.Y - shown.Y);
+                glides[key] = (spring, initial);
+            }
+            else if (settle.Settles)
+            {
+                (x, y) = (x - shown.X, y - shown.Y);
+                glides.Remove(key);
+            }
+            glided |= settle.Settles;
+            Marks[index] = Marks[index].Ink
+                ? Marks[index] with { Offset = new PointF(Marks[index].Offset.X + by.X, Marks[index].Offset.Y + by.Y) }
+                : Marks[index].Moved(x, y);
+        }
         if (!front) return;
         var raised = Marks.Where(mark => keys.Contains(mark.Key)).ToArray();
         Marks.RemoveAll(mark => keys.Contains(mark.Key));
@@ -190,13 +269,36 @@ sealed class AnnotationSurface(AnnotationMap map, InkCore core, ulong canvas = 0
     }
 
     public bool Drawing => Marks.Any(mark => mark.Drawn != null);
-    public bool Playing => active || Cursor.Moving || Drawing || Selection.Length >= 2;
+    public bool Playing => active || Cursor.Moving || Drawing || Selection.Length >= 2 || glides.Count > 0;
 
     public bool Play(double now)
     {
         Advance(core.Frame(canvas, now, out active));
         Cursor.Move(Marks, new NoteLayout(this), now);
-        return active;
+        Glide(now);
+        return active || glides.Count > 0;
+    }
+
+    void Glide(double now)
+    {
+        if (glides.Count == 0) return;
+        glided = true;
+        foreach (var (key, (spring, shown)) in glides.ToArray())
+        {
+            var offset = core.PlatterOffset(spring, now);
+            var next = offset.Settled ? PointF.Empty : new PointF((float)offset.X, (float)offset.Y);
+            int index = Marks.FindIndex(mark => mark.Key == key);
+            if (index >= 0 && !Marks[index].Ink) Marks[index] = Marks[index].Moved(next.X - shown.X, next.Y - shown.Y);
+            if (offset.Settled) glides.Remove(key);
+            else glides[key] = (spring, next);
+        }
+    }
+
+    public bool TakeGlided()
+    {
+        bool was = glided;
+        glided = false;
+        return was;
     }
 
     public InkPlan Plan(bool fresh) => core.Plan(canvas, fresh);

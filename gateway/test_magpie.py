@@ -12,6 +12,7 @@ from magpie import MagpieSession
 from server import ServerState, Session
 from sglang_session import ReplyReader, TurnInput
 from test_gateway import FakeResponse, first, screen
+from waits import elapse, until
 
 
 class MagpieTests(unittest.IsolatedAsyncioTestCase):
@@ -93,13 +94,17 @@ class MagpieTests(unittest.IsolatedAsyncioTestCase):
         session.channel = Mock(readyState="open")
         session.latest = screen("green", 1)
         session.stream.ask = AsyncMock(return_value={})
+        looked = []
+        moved = session.moved
+        session.moved = lambda before, after: looked.append(after) or moved(before, after)
         session.submit("Wait for the page")
+        await until(lambda: session.state is ServerState.WATCHING)
         for stamp in range(2, 40):
-            session.latest = screen("green", stamp)
-            await asyncio.sleep(0.01)
+            session.latest = frame = screen("green", stamp)
+            await until(lambda: frame in looked)
         self.assertEqual(session.stream.ask.await_count, 1)
         session.latest = screen("blue", 50)
-        await asyncio.sleep(0.1)
+        await until(lambda: session.stream.ask.await_count >= 2)
         self.assertEqual(session.stream.ask.await_count, 2)
 
     async def test_an_upstream_error_fails_the_turn(self):
@@ -154,7 +159,7 @@ class MagpieSessionCase(unittest.IsolatedAsyncioTestCase):
 
     async def ask(self, talk, limit, reader):
         self.asked.append([part["text"] for part in talk[-1]["content"] if part["type"] == "text"][-1])
-        await asyncio.sleep(0.01)
+        await elapse(0.01)
         reader.feed(self.replies.pop(0) if self.replies else "")
         return {}
 
@@ -172,11 +177,6 @@ class MagpieSessionCase(unittest.IsolatedAsyncioTestCase):
     def event(self, kind, **fields):
         self.session.receive(json.dumps({"type": kind, **fields}))
 
-    async def until(self, ready):
-        async with asyncio.timeout(10):
-            while not ready():
-                await asyncio.sleep(0.001)
-
     def commands(self):
         return [update["command"]["type"] for event in self.sent for update in event.get("updates", ()) if update["op"] == "ready"]
 
@@ -185,81 +185,93 @@ class MagpieSessionTests(MagpieSessionCase):
     async def test_nothing_is_asked_once_the_work_is_done(self):
         self.replies = ["move5,6\nclick", "stop task1 success"]
         self.event("input.text.append", event_id="e", text="Open A")
-        await asyncio.sleep(0.4)
+        await until(lambda: not self.replies and not self.session.busy())
         asked = len(self.asked)
         self.assertLessEqual(asked, 3)
         for stamp in range(100, 120):
             self.session.latest = screen(("white", "blue")[stamp % 2], stamp)
-            await asyncio.sleep(0.01)
+            await asyncio.sleep(0)
+        self.assertFalse(self.session.busy())
         self.assertEqual((len(self.asked), self.session.state), (asked, ServerState.IDLE))
         self.event("input.text.append", event_id="f", text="Open B")
-        await asyncio.sleep(0.1)
-        self.assertGreater(len(self.asked), asked)
+        await until(lambda: len(self.asked) > asked)
 
     async def test_what_follows_the_last_stop_is_reported(self):
         self.replies = ["stop task1\nrequest v1 Open the mail\nmove5,6"]
         self.event("input.text.append", event_id="e", text="Open A")
-        await asyncio.sleep(0.3)
+        await until(lambda: self.asked and self.session.reply is None)
         self.event("input.text.append", event_id="f", text="hello")
-        await asyncio.sleep(0.3)
+        await until(lambda: len(self.asked) == 2)
         self.assertIn("The last task was stopped, so what followed was not run: request v1 Open the mail, move.", "\n".join(self.asked))
 
     async def test_a_reply_with_only_task_commands_is_continued_at_once(self):
         self.replies = ["request v1 Open Safari", "move5,6\nclick"]
         self.session.transcript("Open Safari", True)
-        await asyncio.sleep(0.4)
+        await until(lambda: len(self.commands()) >= 2)
         self.assertEqual(self.commands(), ["computer.move", "computer.click"])
 
     async def test_endless_task_commands_stop_costing_money(self):
         self.replies = [f"title task1 Name {number}" for number in range(40)]
         self.event("input.text.append", event_id="e", text="Open A")
-        await asyncio.sleep(0.6)
+        await until(lambda: self.session.state is ServerState.WATCHING or not self.session.busy())
         self.assertLessEqual(len(self.asked), 8)
 
     async def test_a_waiting_task_outlives_the_idle_limit(self):
         self.session.quiet_idle_s = 0.05
         self.replies = ["", "move5,6\nclick"]
         self.event("input.text.append", event_id="e", text="Click OK when the build is done")
-        await asyncio.sleep(0.3)
+        await until(lambda: self.session.state is ServerState.WATCHING)
+        await elapse(self.session.quiet_idle_s * 2)
+        self.assertEqual(self.session.state, ServerState.WATCHING)
         self.session.latest = screen("white", 50)
-        await asyncio.sleep(0.2)
+        await until(lambda: len(self.commands()) >= 2)
         self.assertEqual(self.commands(), ["computer.move", "computer.click"])
 
     async def test_unfinished_speech_is_withdrawn_when_the_user_types(self):
         self.session.transcript("delete the", False)
         self.event("input.text.append", event_id="e", text="open mail")
-        await asyncio.sleep(0.1)
+        await until(lambda: self.asked)
         self.assertNotIn("delete the", "".join(self.asked))
         self.assertIn("open mail", self.asked[0])
 
     async def test_speech_already_sent_is_taken_back(self):
         self.session.transcript("delete the", False)
-        await asyncio.sleep(0.6)
+        await until(lambda: self.asked)
         self.event("input.text.append", event_id="e", text="open mail")
-        await asyncio.sleep(0.1)
+        await until(lambda: len(self.asked) == 2)
         self.assertIn("The user did not finish saying “delete the”. Do not act on it.", self.asked[-1])
         self.session.transcript("delete the draft", True)
-        await asyncio.sleep(0.1)
+        await until(lambda: len(self.asked) == 3)
         self.assertIn("User said: delete the draft", self.asked[-1])
 
     async def test_noise_does_not_end_the_typed_task(self):
         self.replies = ["", "", "move5,6\nclick"]
         for end in (lambda: self.session.transcript("", True), lambda: self.event("audio_clear")):
+            before = len(self.asked)
             self.event("input.text.append", event_id=str(end), text="Open A")
-            await asyncio.sleep(0.05)
+            await until(lambda: len(self.asked) > before and self.session.reply is None)
             asked = len(self.asked)
             self.session.transcript("uh", False)
             end()
-            await asyncio.sleep(0.1)
+            await until(lambda: len(self.asked) > asked)
             self.assertGreater(len(self.asked), asked)
 
     async def test_noise_does_not_lose_the_sentence_before_it(self):
         self.replies = ["move5,6\nclick"]
+        answer = self.session.stream.ask
+
+        async def answering(talk, limit, reader):
+            if self.asked:
+                return await answer(talk, limit, reader)
+            self.asked.append("Open A")
+            await asyncio.Event().wait()
+
+        self.session.stream.ask = answering
         self.session.transcript("Open A", True)
-        await self.until(lambda: self.asked)
+        await until(lambda: self.asked)
         self.session.transcript("uh", False)
         self.session.transcript("", True)
-        await self.until(self.commands)
+        await until(self.commands)
         self.assertEqual(self.commands(), ["computer.move", "computer.click"])
 
 
@@ -274,9 +286,9 @@ class ReviewTests(MagpieSessionCase):
     async def test_an_objection_reaches_the_model_while_the_review_runs(self):
         self.replies = ["confirm 5000 5,6 : send", "confirm cancel"]
         self.event("input.text.append", event_id="e", text="Send it")
-        await asyncio.sleep(0.1)
+        await until(self.commands)
         self.session.transcript("No, don't send it", True)
-        await asyncio.sleep(0.1)
+        await until(lambda: len(self.commands()) == 2)
         self.assertIn("User said: No, don't send it", self.asked[-1])
         self.assertIn("confirm in flight", self.asked[-1])
         self.assertEqual(self.commands(), ["computer.confirm", "computer.confirm.cancel"])
@@ -284,12 +296,11 @@ class ReviewTests(MagpieSessionCase):
     async def test_a_review_goes_on_when_only_the_mouse_moves(self):
         self.replies = ["confirm 5000 5,6 : send", "click"]
         self.event("input.text.append", event_id="e", text="Send it")
-        await asyncio.sleep(0.1)
+        await until(lambda: self.commands() and self.session.reply is None)
         self.event("computer.input.nack", nack="NACK user-input scope=pointer since=1.000000 latest=1.000000", held_modifiers=[])
-        await asyncio.sleep(0.1)
         self.assertEqual(len(self.asked), 1)
         self.succeed(list(self.session.pending))
-        await asyncio.sleep(0.2)
+        await until(lambda: len(self.commands()) >= 2)
         self.assertEqual(self.commands(), ["computer.confirm", "computer.click"])
 
     async def test_an_objection_is_carried_out_even_if_the_screen_changes(self):
@@ -301,44 +312,45 @@ class ReviewTests(MagpieSessionCase):
         self.session.stream.ask = ask
         self.replies = ["confirm 5000 5,6 : send", "confirm cancel\nmove5,6"]
         self.event("input.text.append", event_id="e", text="Send it")
-        await self.until(self.commands)
+        await until(self.commands)
         self.session.transcript("No, don't send it", True)
-        await self.until(lambda: len(self.commands()) > 1)
+        await until(lambda: len(self.commands()) > 1)
         self.assertEqual(self.commands(), ["computer.confirm", "computer.confirm.cancel"])
 
     async def test_moving_the_mouse_while_the_model_writes_a_review_holds_it(self):
         self.replies = ["confirm 5000 5,6 : send", "confirm 5000 7,8 : send"]
         self.event("input.text.append", event_id="e", text="Send it")
-        await self.until(self.commands)
+        await until(self.commands)
         self.session.transcript("Yes", True)
-        await self.until(lambda: len(self.asked) == 2)
+        await until(lambda: len(self.asked) == 2)
         self.event("computer.input.nack", nack="NACK user-input scope=pointer since=1.000000 latest=1.000000", held_modifiers=[])
-        await self.until(lambda: self.session.reply is None)
+        await until(lambda: self.session.reply is None)
         self.succeed(list(self.session.pending))
-        await self.until(lambda: len(self.asked) == 3)
+        await until(lambda: len(self.asked) == 3)
         self.assertEqual(self.commands(), ["computer.confirm"])
         self.assertIn("Held until the next picture: confirm (the user did something first)", self.asked[-1])
 
     async def test_after_the_user_took_over_the_old_picture_is_not_used(self):
         self.replies = ["sleep5000", "click"]
+        refresh = self.session.request_video_refresh = AsyncMock()
         self.event("input.text.append", event_id="e", text="Open A")
-        await self.until(self.commands)
+        await until(self.commands)
         self.event("computer.command.results", results=[{"command_id": name, "status": "interrupted", "code": "user_input"} for name in self.session.pending])
-        await asyncio.sleep(1.2)
+        await until(lambda: refresh.await_count)
         self.assertEqual(len(self.asked), 1)
         self.session.latest = screen("green", 50)
-        await self.until(lambda: len(self.commands()) > 1)
+        await until(lambda: len(self.commands()) > 1)
         self.assertEqual(self.commands(), ["computer.sleep", "computer.click"])
 
     async def test_nothing_is_clicked_while_the_review_runs(self):
         self.replies = ["confirm 5000 5,6 : send", "click", "click"]
         self.event("input.text.append", event_id="e", text="Send it")
-        await self.until(self.commands)
+        await until(self.commands)
         self.session.transcript("Yes, go ahead", True)
-        await self.until(lambda: len(self.replies) == 1 and self.session.reply is None)
+        await until(lambda: len(self.replies) == 1 and self.session.reply is None)
         self.assertEqual(self.commands(), ["computer.confirm"])
         self.succeed(list(self.session.pending))
-        await self.until(lambda: len(self.commands()) > 1)
+        await until(lambda: len(self.commands()) > 1)
         self.assertIn("Held until the next picture: click (the review is still running)", self.asked[-1])
         self.assertEqual(self.commands(), ["computer.confirm", "computer.click"])
 
@@ -346,12 +358,12 @@ class ReviewTests(MagpieSessionCase):
         self.replies = ["sleep5000\nmove5,6\nclick"]
         self.session.channel.send = lambda data: self.sent.append(json.loads(data))
         self.event("input.text.append", event_id="e", text="Open A")
-        await self.until(self.commands)
+        await until(self.commands)
         ids = set(self.session.pending)
         self.session.transcript("No, don't", False)
         self.assertEqual(self.session.pending, ids)
         self.session.transcript("No, don't", True)
-        await self.until(lambda: len(self.asked) == 2)
+        await until(lambda: len(self.asked) == 2)
         withdrawn = {update["command_id"] for event in self.sent for update in event.get("updates", ()) if update["op"] == "cancelled"}
         self.assertEqual((withdrawn, len(ids)), (ids, 3))
         self.assertIn("User said: No, don't", self.asked[-1])
@@ -360,20 +372,28 @@ class ReviewTests(MagpieSessionCase):
     async def test_an_objection_before_the_review_opens_is_heard_during_it(self):
         self.replies = ["sleep2000\nconfirm 9000 5,6 : send", "confirm cancel"]
         self.event("input.text.append", event_id="e", text="Send it")
-        await self.until(self.commands)
+        await until(self.commands)
+        waits = []
+        wait_acked = self.session.wait_acked
+
+        async def waiting():
+            waits.append(self.session.worker)
+            await wait_acked()
+
+        self.session.wait_acked = waiting
         self.session.transcript("No, don't send it", True)
-        await asyncio.sleep(0.1)
+        await until(lambda: self.session.worker in waits)
         self.assertEqual(len(self.asked), 1)
         self.succeed([name for name in self.session.pending if self.session.issued[name]["type"] == "computer.sleep"])
-        await self.until(lambda: "computer.confirm.cancel" in self.commands())
+        await until(lambda: "computer.confirm.cancel" in self.commands())
 
     async def test_finishing_a_task_is_never_withdrawn(self):
         self.replies = ["sleep2000\nstop task1 success"]
         self.session.channel.send = lambda data: self.sent.append(json.loads(data))
         self.event("input.text.append", event_id="e", text="Open A")
-        await self.until(self.commands)
+        await until(self.commands)
         self.session.transcript("Thanks", True)
-        await asyncio.sleep(0.05)
+        await until(lambda: any(update["op"] == "cancelled" for event in self.sent for update in event.get("updates", ())))
         names = {update["command_id"]: update["command"]["type"] for event in self.sent for update in event.get("updates", ()) if update["op"] == "ready"}
         withdrawn = [names[update["command_id"]] for event in self.sent for update in event.get("updates", ()) if update["op"] == "cancelled"]
         self.assertEqual(withdrawn, ["computer.sleep"])
@@ -387,57 +407,57 @@ class ReviewTests(MagpieSessionCase):
         self.session.stream.ask = ask
         self.replies = ["stop task1\nrequest v1 Open the mail", "request v1 Open the mail\nmove5,6"]
         self.event("input.text.append", event_id="e", text="Forget it, open the mail instead")
-        await self.until(lambda: "computer.move" in self.commands())
+        await until(lambda: "computer.move" in self.commands())
 
     async def test_typing_during_a_task_only_reply_waits_for_a_new_picture(self):
         self.session.interruptible = False
         self.session.video_flows = lambda: True
         self.replies = ["title task1 Alpha", "move5,6"]
         self.event("input.text.append", event_id="e", text="Open A")
-        await self.until(lambda: self.asked)
+        await until(lambda: self.asked)
         first = self.session.latest
         self.event("input.text.append", event_id="f", text="Now B")
-        await self.until(lambda: len(self.replies) == 1 and self.session.reply is None)
-        await asyncio.sleep(0.1)
+        await until(lambda: len(self.replies) == 1 and self.session.reply is None)
+        await until(lambda: self.session.state is ServerState.PERCEIVING)
         self.assertEqual(len(self.asked), 1)
         self.session.latest = screen("green", first.stamp + 1)
-        await self.until(self.commands)
+        await until(self.commands)
 
     async def test_a_sentence_whose_last_guess_was_right_is_not_lost(self):
         self.replies = ["sleep5000"]
         self.event("input.text.append", event_id="e", text="Open A")
-        await self.until(self.commands)
+        await until(self.commands)
         self.session.transcript("wait a moment", False)
         self.event("computer.command.results", results=[{"command_id": name, "status": "interrupted", "code": "user_input"} for name in self.session.pending])
         self.session.latest = screen("green", 50)
         self.session.transcript("wait a moment", True)
-        await self.until(lambda: len(self.asked) == 2)
+        await until(lambda: len(self.asked) == 2)
         self.assertIn("User said: wait a moment", self.asked[-1])
 
     async def test_a_request_written_after_the_last_stop_is_asked_for_again(self):
         self.replies = ["stop task1\nrequest v1 Open the mail", "request v1 Open the mail\nmove5,6"]
         self.event("input.text.append", event_id="e", text="Forget it, open the mail instead")
-        await self.until(lambda: "computer.move" in self.commands())
+        await until(lambda: "computer.move" in self.commands())
 
     async def test_half_a_sentence_is_never_carried_out(self):
         self.session.interruptible = False
         self.replies = ["enter"]
         self.session.transcript("delete the", False)
-        await self.until(lambda: not self.replies)
+        await until(lambda: not self.replies)
         self.event("computer.input.nack", nack="NACK user-input scope=pointer since=1.000000 latest=1.000000", held_modifiers=[])
         self.session.latest = screen("green", 50)
-        await self.until(lambda: len(self.asked) == 2 and not self.session.busy())
+        await until(lambda: len(self.asked) == 2 and not self.session.busy())
         self.assertEqual(self.commands(), [])
 
     async def test_a_review_written_before_the_user_typed_is_held(self):
         self.session.interruptible = False
         self.replies = ["confirm 5000 5,6 : send"]
         self.event("input.text.append", event_id="e", text="Send it")
-        await self.until(lambda: self.asked)
+        await until(lambda: self.asked)
         self.event("input.text.append", event_id="f", text="No, open A")
-        await self.until(lambda: self.session.pending_hold)
+        await until(lambda: self.session.pending_hold)
         self.session.latest = screen("green", 50)
-        await self.until(lambda: len(self.asked) == 2)
+        await until(lambda: len(self.asked) == 2)
         self.assertEqual(self.commands(), [])
         self.assertIn("Held until the next picture: confirm (the user did something first)", self.asked[-1])
 
@@ -445,10 +465,10 @@ class ReviewTests(MagpieSessionCase):
         self.session.interruptible = False
         self.replies = ["", "move5,6"]
         self.session.transcript("uh", False)
-        await self.until(lambda: len(self.replies) == 1)
+        await until(lambda: len(self.replies) == 1)
         self.event("input.text.append", event_id="e", text="Open A")
         self.session.transcript("", True)
-        await self.until(self.commands)
+        await until(self.commands)
         self.assertIn("User (task1): Open A", "\n".join(self.asked))
 
     async def test_a_user_who_types_slowly_does_not_end_the_session(self):
@@ -457,18 +477,18 @@ class ReviewTests(MagpieSessionCase):
         refresh = self.session.request_video_refresh = AsyncMock()
         with patch("server.time", wraps=time) as clock:
             self.event("input.text.append", event_id="e", text="Open A")
-            await self.until(lambda: self.commands() and not self.session.pending and refresh.await_count)
+            await until(lambda: self.commands() and not self.session.pending and refresh.await_count)
             count = refresh.await_count
             clock.monotonic.side_effect = lambda: time.monotonic() + 60.0
-            await self.until(lambda: self.session.finished or refresh.await_count > count)
+            await until(lambda: self.session.finished or refresh.await_count > count)
             self.assertFalse(self.session.finished)
             self.session.latest = screen("white", 50, received=clock.monotonic())
-            await self.until(lambda: "computer.move" in self.commands())
+            await until(lambda: "computer.move" in self.commands())
 
     async def test_a_goodbye_after_the_last_stop_still_hangs_up(self):
         self.replies = ["stop task1\nhangup"]
         self.event("input.text.append", event_id="e", text="That's all, bye")
-        await asyncio.sleep(0.1)
+        await until(lambda: "computer.hangup" in self.commands())
         self.assertEqual(self.commands()[-1], "computer.hangup")
         self.assertTrue(self.session.finished)
 

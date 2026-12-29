@@ -148,14 +148,16 @@ fn between(points: &[(f64, f64)], from: f64, to: f64) -> Area {
 impl Mark {
     fn changed(&self, from: f64, to: f64, whole: Area) -> Area {
         let margin = self.width / 2.0 + 2.0;
-        match &self.reach {
-            Reach::Whole => whole,
-            Reach::Below(x, y) => Area { left: x - 2.0, top: y - 2.0, ..whole },
+        let (dx, dy) = self.offset;
+        let area = match &self.reach {
+            Reach::Whole => return whole,
+            Reach::Below(x, y) => return Area { left: x - 2.0 + dx, top: y - 2.0 + dy, ..whole },
             Reach::Along(points) => between(points, from, to).grown(margin),
             Reach::Around(rect) => {
                 Area { left: rect.x, top: rect.y, right: rect.max_x(), bottom: rect.max_y() }.grown(margin)
             }
-        }
+        };
+        Area { left: area.left + dx, top: area.top + dy, right: area.right + dx, bottom: area.bottom + dy }
     }
 }
 
@@ -183,9 +185,12 @@ impl Surface {
             dirty.add(moved.x, moved.y);
             dirty.add(moved.max_x(), moved.max_y());
         }
-        if let Some(moved) = self.writers.cursors.dirty() {
-            dirty.add(moved.x, moved.y);
-            dirty.add(moved.max_x(), moved.max_y());
+        if let Some((moved, labels)) = self.writers.cursors.dirty() {
+            let shifts = labels.into_iter().flatten().map(|key| self.displacement(key));
+            for (dx, dy) in std::iter::once((0.0, 0.0)).chain(shifts) {
+                dirty.add(moved.x + dx, moved.y + dy);
+                dirty.add(moved.max_x() + dx, moved.max_y() + dy);
+            }
         }
         for (x, y) in &self.selection {
             dirty.add(x - 1.0, y - 1.0);

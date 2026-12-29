@@ -1,0 +1,29 @@
+--- a/python/sglang/srt/multimodal/processors/qwen_vl.py
++++ b/python/sglang/srt/multimodal/processors/qwen_vl.py
+@@ -25,7 +25,10 @@
+     Qwen3_5MoeForConditionalGeneration,
+ )
+ from sglang.srt.models.qwen3_5_mtp import Qwen3_5ForCausalLMMTP
+-from sglang.srt.models.qwen3_omni_moe import Qwen3OmniMoeForConditionalGeneration
++from sglang.srt.models.qwen3_omni_moe import (
++    EARLIER_FRAMES,
++    Qwen3OmniMoeForConditionalGeneration,
++)
+ from sglang.srt.models.qwen3_vl import Qwen3VLForConditionalGeneration
+ from sglang.srt.models.qwen3_vl_moe import Qwen3VLMoeForConditionalGeneration
+ from sglang.srt.models.qwen4_exp import Qwen4ExpForConditionalGeneration
+@@ -1045,10 +1048,10 @@
+         audio_feature_lengths = None
+ 
+         if self.model_type == "qwen3_omni_moe":
+-            audio_item = next((mm for mm in mm_items if mm.is_audio()), None)
+-            if audio_item:
+-                audio_feature_lengths = torch.sum(
+-                    audio_item.feature_attention_mask, dim=1
++            masks = [mm.feature_attention_mask for mm in mm_items if mm.is_audio()]
++            if masks:
++                audio_feature_lengths = (
++                    torch.cat([mask.sum(dim=1) for mask in masks]) - EARLIER_FRAMES
+                 )
+ 
+         second_per_grid_ts = self._get_processor_output_value(ret, "second_per_grid_ts")

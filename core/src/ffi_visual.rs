@@ -3,6 +3,7 @@ use crate::visual::blossom::{self, Wall};
 use crate::visual::keyboard::{self, Key, KeyLook};
 use crate::visual::onboarding::{self, Capsule, Content, Phase, Spring, Timings};
 use crate::visual::sky::{self, Sky};
+use crate::visual::stopping::{self, Stopping};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -92,6 +93,11 @@ pub extern "C" fn skydive_visual_key_look(hinted: bool, pressed: bool) -> KeyLoo
 #[unsafe(no_mangle)]
 pub extern "C" fn skydive_visual_hint_shown(seconds: f64, reduce_motion: bool) -> bool {
     keyboard::hint_shown(seconds, reduce_motion)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn skydive_visual_stopping(seconds: f64, reduce_motion: bool) -> Stopping {
+    stopping::stopping(seconds, reduce_motion)
 }
 
 #[allow(clippy::missing_safety_doc)]

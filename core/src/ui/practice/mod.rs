@@ -185,7 +185,6 @@ impl Page {
                 return if expense.edit(field, name(request, "text")?) { Ok(()) } else { Err(format!("no field {field}")) };
             }
             (Self::Expense(expense), "leave") => expense.leave(name(request, "field")?),
-            (Self::Expense(expense), "submit") => expense.submit(),
             (Self::Calendar(calendar), "day") => {
                 calendar.show(if yes(request, "second")? { calendar::Day::Second } else { calendar::Day::First });
             }

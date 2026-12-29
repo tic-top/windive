@@ -35,7 +35,10 @@ static class HelperExitChecks
 
     static async Task Expect(string written, int code, string bytes, CancellationToken token)
     {
-        await using var peer = new TailRtcPeer(true, NativeLoopback.Executable, processLauncher: start => Process.Start(Imitate(start, written, code.ToString())));
+        await using var peer = new TailRtcPeer(true, NativeLoopback.Executable, processLauncher: start => Process.Start(Imitate(start, written, code.ToString())))
+        {
+            Time = new ManualTime()
+        };
         peer.PrepareOffer();
         Exception? failure = null;
         try { await peer.StartAsync(_ => throw new InvalidOperationException("An exited helper reached signaling."), token); }

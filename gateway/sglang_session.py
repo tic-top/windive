@@ -13,8 +13,6 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
-import av
-import numpy as np
 from aiohttp import ClientOSError, ConnectionTimeoutError, ServerDisconnectedError
 
 import capabilities
@@ -57,6 +55,9 @@ def performed(actions, lines, succeeded):
 CHATML = ("<|im_start|>system\n{system}<|im_end|>\n<|im_start|>user\n{body}<|im_end|>\n<|im_start|>assistant\n",
           "<|im_end|>\n<|im_start|>user\n{body}<|im_end|>\n<|im_start|>assistant\n")
 QWEN_IMAGE = "<|vision_start|><|image_pad|><|vision_end|>"
+SLOT_BYTES = 16000 * 2 * 240 // 1000
+CONTEXT_BYTES = 16000 * 2 * 2
+SLOT_TOKENS = 5
 
 
 @dataclass(frozen=True)
@@ -130,6 +131,7 @@ class TurnInput:
     is_inspect: bool = False
     unchanged: bool = False
     audio_pcm: bytes = b""
+    audio_before: bytes = b""
     audio_sample_rate: int = 16000
     succeeded: tuple = ()
     command_receipts: str = ""
@@ -206,20 +208,6 @@ def encode_jpeg_data_url(image, quality=90):
     return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
-def encode_opus_data_url(pcm_bytes, sample_rate):
-    buffer = io.BytesIO()
-    samples = np.frombuffer(pcm_bytes, dtype=np.int16).reshape(1, -1)
-    frame = av.AudioFrame.from_ndarray(samples, format="s16", layout="mono")
-    frame.sample_rate = sample_rate
-    with av.open(buffer, mode="w", format="ogg") as container:
-        stream = container.add_stream("libopus", rate=sample_rate)
-        stream.codec_context.layout = "mono"
-        stream.codec_context.bit_rate = 24000
-        container.mux(stream.encode(frame))
-        container.mux(stream.encode(None))
-    return "data:audio/ogg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
-
-
 def encode_wav_data_url(pcm_bytes, sample_rate=16000):
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as wav_file:
@@ -230,11 +218,11 @@ def encode_wav_data_url(pcm_bytes, sample_rate=16000):
     return "data:audio/wav;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
-def estimate_audio_tokens(pcm_bytes, sample_rate=16000):
-    if not pcm_bytes or sample_rate <= 0:
-        return 0
-    seconds = len(pcm_bytes) / (sample_rate * 2)
-    return max(1, math.ceil(seconds * 10))
+def sound_slots(before, new):
+    if len(new) % SLOT_BYTES:
+        raise ValueError(f"sound comes in {SLOT_BYTES}-byte slots, got {len(new)} bytes")
+    known = before[-CONTEXT_BYTES:].rjust(CONTEXT_BYTES, b"\0") + new
+    return [known[end - SLOT_BYTES - CONTEXT_BYTES:end] for end in range(CONTEXT_BYTES + SLOT_BYTES, len(known) + 1, SLOT_BYTES)]
 
 
 UNREADABLE_SHOWN = 120
@@ -584,8 +572,7 @@ class SglangStreamSession:
             image_encoder = encode_webp_data_url if self.compress_media else encode_jpeg_data_url
             payload["image_data"] = [image_encoder(turn.image)]
         if turn.audio_pcm:
-            encoder = encode_opus_data_url if self.compress_media else encode_wav_data_url
-            payload["audio_data"] = [encoder(turn.audio_pcm, turn.audio_sample_rate)]
+            payload["audio_data"] = [encode_wav_data_url(slot, turn.audio_sample_rate) for slot in sound_slots(turn.audio_before, turn.audio_pcm)]
 
     async def _prefill_session(self, sid, rid, text, turn=None):
         payload = {
@@ -683,7 +670,7 @@ class SglangStreamSession:
         return "\n\n".join(filter(None, [official_prompt.render(self.abilities, self.platform, self.thousand), context]))
 
     def build_chunk(self, turn, is_first_turn):
-        user_parts = []
+        user_parts = [self.profile.image] if turn.image is not None else []
         if is_first_turn:
             user_parts.append(self.harness.window_reset_body(self.facts) if self.harness.window > harness.FIRST_WINDOW
                               else self.harness.session_opening())
@@ -700,9 +687,7 @@ class SglangStreamSession:
         spoken = [f"User: {turn.user_text}"] * bool(turn.user_text) + [f"User said: {turn.speech_text}"] * bool(turn.speech_text)
         user_parts.append("\n".join(turn.words or spoken))
         if turn.audio_pcm:
-            user_parts.append(self.profile.audio)
-        if turn.image is not None:
-            user_parts.append(self.profile.image)
+            user_parts.append(self.profile.audio * (len(turn.audio_pcm) // SLOT_BYTES))
         return self.profile.write(self.system_prompt(), "\n\n".join(filter(None, user_parts)), is_first_turn)
 
     async def step(self, turn, listener=None):
@@ -760,7 +745,7 @@ class SglangStreamSession:
         if self.image_known(turn):
             turn = replace(turn, image=None)
         frame_tokens = visual_blocks(turn.image_size) if turn.image is not None else 0
-        audio_tokens = estimate_audio_tokens(turn.audio_pcm, turn.audio_sample_rate)
+        audio_tokens = len(turn.audio_pcm) // SLOT_BYTES * SLOT_TOKENS
         preview_chunk = self.build_chunk(turn, self.turns == 0)
         incoming_tokens = frame_tokens + audio_tokens + estimate_text_tokens(preview_chunk)
         if self.needs_rollover(incoming_tokens):

@@ -7,6 +7,7 @@ import scheduler
 import sglang_session
 from server import ServerState, Session
 from test_gateway import FakeResponse, acts, screen
+from waits import elapse, until
 
 
 class SchedulerTests(unittest.IsolatedAsyncioTestCase):
@@ -17,6 +18,15 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.session.latest = screen("green", 1)
         self.session.watch_heartbeat_s = 10.0
         self.session.quiet_wake_s = 0.02
+        self.polls = 0
+        audio_ready = self.session.audio_ready
+
+        def polled():
+            if self.session.state == ServerState.WATCHING:
+                self.polls += 1
+            return audio_ready()
+
+        self.session.audio_ready = polled
 
     def listen(self, *actions):
         replies = iter(actions)
@@ -37,18 +47,37 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
     def events(self):
         return [json.loads(call.args[0]) for call in self.session.channel.send.call_args_list]
 
-    async def feed(self, count, *, color="green", first=2, gap=0.03):
-        for stamp in range(first, first + count):
+    def commands(self):
+        return [event for event in self.events() if event["type"] == "computer.commands"]
+
+    def acknowledge(self):
+        for update in self.events()[0]["updates"]:
+            self.event("computer.command.results", results=[{"command_id": update["command_id"], "status": "succeeded"}])
+
+    async def watching(self):
+        await until(lambda: self.session.state == ServerState.WATCHING)
+
+    async def watched_for(self, seconds):
+        await self.watching()
+        await elapse(seconds)
+        polls = self.polls
+        await until(lambda: self.polls > polls or self.session.state != ServerState.WATCHING)
+
+    async def feed(self, done, *, color="green", first=2):
+        stamp = first
+        while not done():
+            polls = self.polls
             self.session.latest = screen(color, stamp)
-            await asyncio.sleep(gap)
+            stamp += 1
+            await until(lambda: self.polls > polls or done())
 
     async def test_a_new_frame_of_an_unchanged_screen_wakes_the_model(self):
         turns = self.listen()
         self.session.submit("watch")
-        await asyncio.sleep(0.1)
+        await self.watching()
         self.assertEqual((len(turns), self.session.state), (1, ServerState.WATCHING))
         self.session.latest = screen("green", 2)
-        await asyncio.sleep(0.1)
+        await until(lambda: len(turns) >= 2)
         self.assertEqual(len(turns), 2)
         self.assertEqual((turns[1].capture_ntp_ms, turns[1].unchanged), (2, True))
         self.assertFalse(turns[0].unchanged)
@@ -57,7 +86,7 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
     async def test_no_new_frame_means_no_wake_before_the_heartbeat(self):
         turns = self.listen()
         self.session.submit("watch")
-        await asyncio.sleep(0.4)
+        await self.watched_for(self.session.quiet_wake_s)
         self.assertEqual(len(turns), 1)
         self.session.interrupt()
 
@@ -65,9 +94,9 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.session.quiet_wake_s = 30
         turns = self.listen()
         self.session.submit("watch")
-        await asyncio.sleep(0.1)
+        await self.watching()
         self.session.latest = screen("white", 2)
-        await asyncio.sleep(0.1)
+        await until(lambda: len(turns) >= 2)
         self.assertEqual((len(turns), turns[1].capture_ntp_ms, turns[1].unchanged), (2, 2, False))
         self.session.interrupt()
 
@@ -75,10 +104,10 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.session.quiet_wake_s = 0.1
         turns = self.listen()
         self.session.submit("watch")
-        started = asyncio.get_running_loop().time()
-        await self.feed(60, gap=0.005)
-        elapsed = asyncio.get_running_loop().time() - started
-        self.assertTrue(2 <= len(turns) <= elapsed / 0.1 + 2, (len(turns), elapsed))
+        await self.feed(lambda: len(turns) >= 4)
+        gaps = [after.monotonic_s - before.monotonic_s for before, after in zip(turns, turns[1:])]
+        self.assertTrue(all(gap >= 0.1 - 1e-6 for gap in gaps), gaps)
+        self.assertTrue(all(turn.unchanged for turn in turns[1:]))
         self.session.interrupt()
 
     async def test_the_quiet_interval_counts_from_the_end_of_the_last_reply(self):
@@ -87,12 +116,12 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
 
         async def step(turn, reply):
             stamps.append(asyncio.get_running_loop().time())
-            await asyncio.sleep(0.2)
+            await elapse(0.2)
             return 0.2
 
         self.session.stream = Mock(close=AsyncMock(), closing=set(), hears=True, turns=1, step=step, profile_name="qwen3_omni")
         self.session.submit("watch")
-        await self.feed(40, gap=0.01)
+        await self.feed(lambda: len(stamps) >= 3)
         self.assertGreaterEqual(len(stamps), 2)
         gaps = [after - before for before, after in zip(stamps, stamps[1:])]
         self.assertTrue(all(gap >= 0.2 + 0.15 - 0.03 for gap in gaps), gaps)
@@ -102,19 +131,21 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.session.quiet_idle_s = 0.15
         turns = self.listen()
         self.session.submit("watch")
-        await self.feed(15)
+        await self.feed(lambda: not self.session.busy())
         self.assertEqual(self.session.state, ServerState.IDLE)
         self.assertFalse(self.session.finished)
         self.assertTrue(self.session.worker is None or self.session.worker.done())
         woken = len(turns)
-        await self.feed(3, first=40)
+        for stamp in range(40, 43):
+            self.session.latest = screen("green", stamp)
+            await elapse(self.session.quiet_wake_s)
         self.assertEqual(len(turns), woken)
 
     async def test_the_quiet_time_runs_out_even_when_no_frame_arrives(self):
         self.session.quiet_idle_s = 0.1
         turns = self.listen()
         self.session.submit("watch")
-        await asyncio.sleep(0.4)
+        await until(lambda: not self.session.busy())
         self.assertEqual(len(turns), 1)
         self.assertEqual(self.session.state, ServerState.IDLE)
 
@@ -123,16 +154,11 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         click = "move5,6\nclick"
         turns = self.listen(click)
         self.session.submit("watch")
-        await asyncio.sleep(0.05)
+        await until(self.commands)
         loop = asyncio.get_running_loop()
-        for update in self.events()[0]["updates"]:
-            self.event("computer.command.results", results=[{"command_id": update["command_id"], "status": "succeeded"}])
+        self.acknowledge()
         acted = loop.time()
-        stamp = 2
-        while self.session.state != ServerState.IDLE and loop.time() - acted < 3:
-            self.session.latest = screen("green", stamp)
-            stamp += 1
-            await asyncio.sleep(0.02)
+        await self.feed(lambda: not self.session.busy())
         self.assertEqual(self.session.state, ServerState.IDLE)
         self.assertGreaterEqual(loop.time() - acted, 0.3 - 0.05)
         self.assertGreaterEqual(len(turns), 3)
@@ -141,22 +167,22 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.session.quiet_wake_s = 30
         turns = self.listen()
         self.session.submit("watch")
-        await asyncio.sleep(0.1)
+        await self.watching()
         self.session.latest = screen("green", 7)
-        self.session.push_audio_pcm(bytes(3200))
-        await asyncio.sleep(0.1)
+        self.session.push_audio_pcm(bytes(7680))
+        await until(lambda: len(turns) >= 2)
         self.assertEqual(len(turns), 2)
-        self.assertEqual((turns[1].capture_ntp_ms, turns[1].unchanged, len(turns[1].audio_pcm)), (7, True, 3200))
+        self.assertEqual((turns[1].capture_ntp_ms, turns[1].unchanged, len(turns[1].audio_pcm)), (7, True, 7680))
         self.session.interrupt()
 
     async def test_typed_text_wakes_with_the_newest_frame(self):
         self.session.quiet_wake_s = 30
         turns = self.listen()
         self.session.submit("watch")
-        await asyncio.sleep(0.1)
+        await self.watching()
         self.session.latest = screen("green", 8)
         self.event("input.text.append", text="now click", event_id="t")
-        await asyncio.sleep(0.1)
+        await until(lambda: len(turns) >= 2)
         self.assertEqual(turns[-1].capture_ntp_ms, 8)
         self.assertEqual(turns[-1].user_text, "now click")
         self.session.interrupt()
@@ -166,12 +192,12 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.session.request_video_refresh = AsyncMock()
         turns = self.listen()
         self.session.submit("watch")
-        await asyncio.sleep(0.4)
+        await until(lambda: self.session.request_video_refresh.await_count >= 3)
         self.assertEqual(len(turns), 1)
         self.assertGreaterEqual(self.session.request_video_refresh.await_count, 3)
         self.assertEqual(self.session.state, ServerState.WATCHING)
         self.session.latest = screen("green", 9)
-        await asyncio.sleep(0.1)
+        await until(lambda: len(turns) >= 2)
         self.assertEqual((len(turns), turns[1].capture_ntp_ms), (2, 9))
         self.session.interrupt()
 
@@ -181,26 +207,28 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         click = "move5,6\nclick"
         turns = self.listen(click, "", click)
         self.session.submit("watch")
-        await asyncio.sleep(0.05)
-        for update in self.events()[0]["updates"]:
-            self.event("computer.command.results", results=[{"command_id": update["command_id"], "status": "succeeded"}])
+        await until(self.commands)
+        self.acknowledge()
         self.session.latest = screen("green", 2)
-        await asyncio.sleep(0.2)
-        sent = len([event for event in self.events() if event["type"] == "computer.commands"])
-        await asyncio.sleep(0.3)
-        self.assertEqual(len([event for event in self.events() if event["type"] == "computer.commands"]), sent)
+        sent = len(self.commands())
+        await until(lambda: len(turns) >= 2)
+        await self.watching()
+        refreshed = self.session.request_video_refresh.await_count
+        await until(lambda: self.session.request_video_refresh.await_count >= refreshed + 3)
+        self.assertEqual(len(self.commands()), sent)
         self.assertEqual(len(turns), 2)
         self.session.interrupt()
 
     async def test_takeover_while_watching_waits_for_a_frame_after_it(self):
+        self.session.request_video_refresh = AsyncMock()
         turns = self.listen()
         self.session.submit("watch")
-        await asyncio.sleep(0.1)
+        await self.watching()
         self.event("computer.input.nack")
-        await asyncio.sleep(0.1)
+        await until(lambda: self.session.request_video_refresh.await_count >= 1)
         self.assertEqual(len(turns), 1)
         self.session.latest = screen("green", 5)
-        await asyncio.sleep(0.15)
+        await until(lambda: len(turns) >= 2)
         self.assertGreaterEqual(len(turns), 2)
         self.assertEqual(turns[1].capture_ntp_ms, 5)
         self.session.interrupt()
@@ -208,9 +236,9 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_session_that_ends_stops_watching(self):
         self.listen()
         self.session.submit("watch")
-        await asyncio.sleep(0.1)
+        await self.watching()
         self.event("session.close")
-        await asyncio.sleep(0.05)
+        await until(lambda: self.session.finished)
         self.assertTrue(self.session.finished)
 
     async def test_thumbnails_are_made_once_per_frame(self):

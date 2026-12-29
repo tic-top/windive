@@ -36,6 +36,7 @@ final class TaskLedger {
     struct Refusal: Error {
         let name: String
         let replies: [[String: Any]]
+        var cause: (any Error)?
     }
 
     private static let process = UUID().uuidString
@@ -221,9 +222,9 @@ final class TaskLedger {
     private func call(_ op: String, _ fields: [String: Any] = [:]) throws -> [String: Any] {
         let response = try respond(op, fields)
         if let failure = response["error"] as? String {
-            if let replies = response["replies"] as? [[String: Any]], !replies.isEmpty {
-                throw Refusal(name: failure, replies: replies)
-            }
+            let replies = response["replies"] as? [[String: Any]] ?? []
+            let cause = storage.cause
+            if !replies.isEmpty || cause != nil { throw Refusal(name: failure, replies: replies, cause: cause) }
             throw failure == "otherWriter" ? Failure.otherSession : Failure.refused(failure)
         }
         return response
